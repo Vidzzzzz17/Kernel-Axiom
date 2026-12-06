@@ -41,3 +41,17 @@ use the editor.
 - Sidebar pinning uses an optional task field, and reusable prompts use `prompts/` memory paths; library views reuse Dexie rather than separate storage so existing backups preserve them.
 - Normalize built-in free-provider settings before saving and calling models; keep custom provider settings intact. Why: stale endpoints and unsupported names must not break the default chat.
 - Desktop free-model calls use a fixed allowlisted native transport without Origin or credentials; hosted tools still use the remote bridge. Why: free desktop chat must work before site publication.
+
+## Autonomous platform directive (2026-12-06)
+
+The owner explicitly authorized cloud inference, Supabase migrations, account isolation and server workers. This supersedes the older local-only/no-database and Lovable-only gateway constraints above. Preserve published git history and never commit secrets. Read docs/IMPLEMENTATION.md before continuing.
+
+Architecture: src/lib/server contains server-only cloud auth, model gateway and bounded worker; src/routes/api/cloud is the authenticated REST surface; src/routes/api/worker is service-authenticated. src/lib/kernel and Dexie retain local chats/tools. CloudWorkspace is integrated into Settings, not a separate app. Desktop IPC remains consent-gated.
+
+Commands: bun install --frozen-lockfile; bun run test:platform; bun run test:computer; bun run test; bun run build (generates route types); bunx tsc --noEmit; bunx tsc -p tsconfig.electron.json; bun run lint. Windows: install NSIS, bun run electron:build. CI must smoke-test the packaged app before producing a release installer.
+
+Database: database/platform.sql is an unapplied bootstrap specification. Inspect live schema first. Generate migration filenames with supabase migration new; apply to disposable Supabase, test RLS/leases/idempotency, then commit/apply through migrations. database/ci-auth.sql is a CI fixture only, never apply it to Supabase.
+
+Security: all public account data tables require RLS; clients never receive service/provider credentials. Worker claims/finalization are service-only and lease-conditional. Cloud workers currently perform text analysis only; adding external tools requires a typed registry, durable approvals, token isolation, idempotency and audit records. No arbitrary shell or public desktop-control endpoints. Never represent trusted local commands as sandboxed.
+
+Completion: a feature needs tests and live evidence where external systems are involved. Update the ledger with evidence and blockers. Build success does not establish working inference, installed migrations, active schedules or production readiness. Keep browser-close execution checks separate from UI tests. Use neutral accessible components; no Design Lab, fake results, simulated agents or fake integrations.

@@ -1,0 +1,83 @@
+import { useEffect, useState } from "react";
+import { KButton } from "./ui";
+
+type Agent = { id: string; name: string; instructions: string };
+type Job = { id: string; prompt: string; status: string; result?: string; error?: string; run_at: string };
+type Memory = { id: string; content: string; category: string };
+const field = "w-full rounded-xl border border-input bg-background/70 p-3 text-sm";
+async function api(path: string, method = "GET", body?: unknown) {
+  const response = await fetch(`/api/cloud/${path}`, { method, credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Cloud request failed.");
+  return result;
+}
+
+/** Actual cloud records only. A missing backend is displayed as a configuration error. */
+export function CloudWorkspace() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signedIn, setSignedIn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [notifications, setNotifications] = useState<{id:string;title:string;read_at:string|null}[]>([]);
+  const [name, setName] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [agentId, setAgentId] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [due, setDue] = useState("");
+  const [memory, setMemory] = useState("");
+  const refresh = async () => {
+    const values = await Promise.all([api("agents"), api("jobs"), api("memories"), api("notifications")]);
+    setAgents(values[0]); setJobs(values[1]); setMemories(values[2]); setNotifications(values[3]);
+  };
+  const action = async (run: () => Promise<unknown>) => {
+    setBusy(true); setError(""); setStatus("");
+    try { await run(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  useEffect(() => {
+    let live = true;
+    api("session").then(session => { if (live) { setSignedIn(true); setEmail(session.email ?? ""); void refresh().catch(e => { if (live) setError(e.message); }); } }).catch(e => { if (live) setStatus(e.message); });
+    return () => { live = false; };
+  }, []);
+
+  return <div className="space-y-6">
+    <div><h3 className="text-lg">Cloud workspace</h3><p className="text-sm text-muted-foreground">Persistent agents, saved memory and scheduled text analysis. Background tasks require the server worker to be configured.</p></div>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {status && <p role="status" className="text-sm text-muted-foreground">{status}</p>}
+    {!signedIn ? <form className="space-y-3" onSubmit={e => { e.preventDefault(); void action(async () => { await api("session", "POST", { email, password }); setPassword(""); setSignedIn(true); await refresh(); }); }}>
+      <label className="block text-sm">Email<input className={field} type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+      <label className="block text-sm">Password<input className={field} type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
+      <KButton type="submit" disabled={busy}>Sign in</KButton>
+      <p className="text-xs text-muted-foreground">Use an existing account in this deployment’s Supabase project. Cloud provider keys are configured on the server.</p>
+    </form> : <>
+      <div className="flex flex-wrap items-center gap-2"><span className="text-sm">{email}</span>
+        <KButton disabled={busy} onClick={() => void action(refresh)}>Refresh</KButton>
+        <KButton disabled={busy} onClick={() => void action(async () => { const h = await api("health"); setStatus(h.providers.length ? h.providers.map((p: {provider:string;reachable:boolean}) => `${p.provider}: ${p.reachable ? "reachable" : "unavailable"}`).join(" · ") : "No cloud providers configured."); })}>Check providers</KButton>
+        <KButton disabled={busy} onClick={() => void action(async () => { await api("session", "DELETE"); setSignedIn(false); setAgents([]); setJobs([]); setMemories([]); setNotifications([]); })}>Sign out</KButton>
+      </div>
+      <form className="space-y-3 border-t border-border pt-4" onSubmit={e => { e.preventDefault(); void action(async () => { await api("agents", "POST", { name, instructions }); setName(""); setInstructions(""); await refresh(); }); }}>
+        <h4>Personal agents</h4>
+        <input aria-label="Agent name" placeholder="Agent name" className={field} required maxLength={80} value={name} onChange={e => setName(e.target.value)} />
+        <textarea aria-label="Agent instructions" placeholder="Identity, personality and persistent instructions" className={field} required maxLength={12000} value={instructions} onChange={e => setInstructions(e.target.value)} />
+        <KButton type="submit" disabled={busy}>Create agent</KButton>
+      </form>
+      {agents.map(a => <div key={a.id} className="rounded-xl border border-border p-3"><strong>{a.name}</strong><p className="whitespace-pre-wrap text-sm text-muted-foreground">{a.instructions}</p><KButton disabled={busy} onClick={() => { if (window.confirm(`Delete ${a.name} and its tasks?`)) void action(async () => { await api(`agents/${a.id}`, "DELETE"); await refresh(); }); }}>Delete agent</KButton></div>)}
+      <form className="space-y-3 border-t border-border pt-4" onSubmit={e => { e.preventDefault(); void action(async () => { await api("jobs", "POST", { agent_id: agentId, prompt, ...(due ? { run_at: new Date(due).toISOString() } : {}), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, idempotency_key: crypto.randomUUID() }); setPrompt(""); await refresh(); }); }}>
+        <h4>Background text task</h4>
+        <select aria-label="Task agent" className={field} value={agentId} required onChange={e => setAgentId(e.target.value)}><option value="">Choose an agent</option>{agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+        <textarea aria-label="Task instructions" className={field} required maxLength={16000} placeholder="Analyze, draft or plan using saved context" value={prompt} onChange={e => setPrompt(e.target.value)} />
+        <label className="block text-sm">Run at (your local timezone; blank means now)<input type="datetime-local" className={field} value={due} onChange={e => setDue(e.target.value)} /></label>
+        <KButton type="submit" disabled={busy || !agents.length}>Schedule task</KButton>
+      </form>
+      {jobs.map(j => <article key={j.id} className="space-y-2 rounded-xl border border-border p-3"><div className="flex justify-between gap-3"><p className="text-sm">{j.prompt}</p><span className="text-xs">{j.status}</span></div><time className="text-xs text-muted-foreground">{new Date(j.run_at).toLocaleString()}</time>{j.result && <p className="whitespace-pre-wrap text-sm">{j.result}</p>}{j.error && <p className="text-sm text-destructive">{j.error}</p>}<div className="flex gap-2">{["queued", "running", "paused"].includes(j.status) && <>{(j.status === "paused" ? ["resume", "terminate"] : ["pause", "terminate"]).map(control => <KButton key={control} disabled={busy} onClick={() => void action(async () => { await api(`jobs/${j.id}`, "PATCH", { action: control }); await refresh(); })}>{control}</KButton>)}</>}</div></article>)}
+      <form className="space-y-3 border-t border-border pt-4" onSubmit={e => { e.preventDefault(); void action(async () => { await api("memories", "POST", { content: memory, category: "personal" }); setMemory(""); await refresh(); }); }}><h4>Cloud memory</h4><textarea aria-label="New memory" className={field} required maxLength={16000} value={memory} onChange={e => setMemory(e.target.value)} /><KButton type="submit" disabled={busy}>Save memory</KButton></form>
+      {memories.map(m => <div key={m.id} className="rounded-xl border border-border p-3"><p className="whitespace-pre-wrap text-sm">{m.content}</p><div className="flex gap-2"><KButton disabled={busy} onClick={() => { const content = window.prompt("Edit memory", m.content); if (content) void action(async () => { await api(`memories/${m.id}`, "PATCH", { content, category: m.category }); await refresh(); }); }}>Edit</KButton><KButton disabled={busy} onClick={() => void action(async () => { await api(`memories/${m.id}`, "DELETE"); await refresh(); })}>Delete</KButton></div></div>)}
+      <div className="space-y-2 border-t border-border pt-4"><h4>Notifications</h4>{notifications.filter(n => !n.read_at).map(n => <div key={n.id} className="flex justify-between gap-2 text-sm"><span>{n.title}</span><KButton disabled={busy} onClick={() => void action(async () => { await api(`notifications/${n.id}`, "PATCH", {}); await refresh(); })}>Mark read</KButton></div>)}</div>
+      <KButton disabled={busy} onClick={() => void action(async () => { const data = await api("export"); const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })); const a = document.createElement("a"); a.href = url; a.download = "kernel-cloud-export.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); })}>Export cloud data</KButton>
+    </>}
+  </div>;
+}

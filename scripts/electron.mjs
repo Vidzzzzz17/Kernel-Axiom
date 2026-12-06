@@ -31,6 +31,7 @@ copyFileSync("electron/computer.ps1", "dist-electron/computer.ps1");
 if (mode === "dev") run("npx", ["electron", "."]);
 if (mode === "build") {
   run("npx", ["vite", "build"], { KERNEL_ELECTRON: "1" });
-  run("npx", ["electron-builder", "--win", "--x64", "--publish", process.env.CI ? "always" : "never"]);
+  run("node", ["scripts/package-windows.mjs", "package"]);
+  run("node", ["scripts/package-windows.mjs", "installer"]);
 }
 

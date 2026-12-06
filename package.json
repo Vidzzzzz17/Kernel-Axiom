@@ -16,7 +16,8 @@
     "test:computer": "node --experimental-strip-types --test electron/computer-policy.node.test.ts electron/api-proxy.node.test.ts",
     "electron:compile": "node scripts/electron.mjs compile",
     "electron:dev": "node scripts/electron.mjs dev",
-    "electron:build": "node scripts/electron.mjs build"
+    "electron:build": "node scripts/electron.mjs build",
+    "test:platform": "node --experimental-strip-types --test tests/*.node.test.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"

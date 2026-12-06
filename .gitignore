@@ -32,3 +32,9 @@ dist-ssr
 *.sw?
 dist-electron
 release
+
+.env
+.env.*
+!.env.example
+.desktop-stage/
+.smoke-tools/

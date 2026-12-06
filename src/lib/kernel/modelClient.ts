@@ -1,8 +1,10 @@
 import type { ProviderKind, Settings } from "./types";
 import { secrets } from "./bridge";
 import { normalizeProviderSettings } from "./providerSettings";
+import { readSSE } from "./sse";
 
 export const PROVIDER_PRESETS: Record<ProviderKind, { label: string; baseUrl: string; model: string; needsKey: boolean }> = {
+  cloud: { label: "Cloud workspace (server keys)", baseUrl: "/api/cloud", model: "auto", needsKey: false },
   opensource: { label: "GPT-OSS · Free, no key", baseUrl: "/api/opensource", model: "openai-fast", needsKey: false },
   openrouterfree: { label: "Gemma (free, free key)", baseUrl: "https://openrouter.ai/api/v1", model: "google/gemma-4-31b-it:free", needsKey: true },
   kernel: { label: "Kernel AI (built in)", baseUrl: "/api/kernel", model: "openai/gpt-6-astra", needsKey: false },
@@ -94,7 +96,7 @@ export async function streamChat(opts: {
 }): Promise<StreamResult> {
   const settings = normalizeProviderSettings(opts.settings);
   const preset = PROVIDER_PRESETS[settings.provider];
-  const key = opts.apiKey || await secrets.get(apiKeyName(settings.provider));
+  const key = preset.needsKey ? opts.apiKey || await secrets.get(apiKeyName(settings.provider)) : undefined;
   if (preset.needsKey && !key) throw new Error("No API key set for this provider. Add it in Settings.");
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -107,6 +109,7 @@ export async function streamChat(opts: {
     signal: opts.signal ?? null,
     body: JSON.stringify({
       model: settings.model || preset.model,
+      ...(settings.provider === "cloud" ? { provider: settings.model } : {}),
       messages: opts.messages,
       tools: opts.tools?.length ? opts.tools : undefined,
       stream: true,
@@ -117,23 +120,11 @@ export async function streamChat(opts: {
     throw new ModelError(friendlyMessage(settings.provider, res.status, `Provider error ${res.status}: ${body.slice(0, 200)}`), res.status);
   }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
   let text = "";
   const calls: ToolCall[] = [];
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") continue;
+  let completed = false;
+  for await (const data of readSSE(res.body, opts.signal)) {
+      if (data === "[DONE]") { completed = true; break; }
       try {
         const json = JSON.parse(data);
         if (json.error) throw new ModelError(friendlyMessage(settings.provider, json.error.status, json.error.message ?? "Model error"), json.error.status);
@@ -145,6 +136,7 @@ export async function streamChat(opts: {
         }
         for (const tc of delta.tool_calls ?? []) {
           const i = tc.index ?? 0;
+          if (!Number.isInteger(i) || i < 0 || i >= 32) throw new ModelError("Invalid model tool call index.");
           calls[i] ??= { id: tc.id ?? `call_${i}`, type: "function", function: { name: "", arguments: "" } };
           if (tc.id) calls[i].id = tc.id;
           if (tc.function?.name) calls[i].function.name += tc.function.name;
@@ -152,10 +144,10 @@ export async function streamChat(opts: {
         }
       } catch (e) {
         if (e instanceof ModelError) throw e;
-        /* partial frame; ignore */
+        throw new ModelError("The model returned an invalid stream. Retry the response.");
       }
-    }
   }
+  if (!completed) throw new ModelError("The model connection ended early. Retry the response.");
   if (!text.trim() && !calls.some(c => c.function.name)) throw new ModelError("The model returned an empty reply. Try again or check your model connection.");
   return { text, toolCalls: calls.filter(Boolean) };
 }

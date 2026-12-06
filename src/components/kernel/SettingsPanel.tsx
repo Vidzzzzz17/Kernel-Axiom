@@ -3,13 +3,13 @@ import { motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { X } from "lucide-react";
 import { db, deleteAllChats, exportAll, importAll, saveSettings } from "@/lib/kernel/db";
-import { ORB_STATES, type Settings } from "@/lib/kernel/types";
+import { type Settings } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
-import { Orb } from "./Orb";
+import { CloudWorkspace } from "./CloudWorkspace";
 import { ProviderForm } from "./ProviderForm";
 import { IconButton, KButton, spring } from "./ui";
 
-type Tab = "Model" | "Memory" | "Data" | "Orb";
+type Tab = "Model" | "Cloud" | "Memory" | "Data";
 
 export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -52,7 +52,7 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
           </IconButton>
         </header>
         <div role="tablist" className="flex gap-1 px-3 pt-3">
-          {(["Model", "Memory", "Data", "Orb"] as Tab[]).map((t) => (
+          {(["Model", "Cloud", "Memory", "Data"] as Tab[]).map((t) => (
             <button
               key={t}
               role="tab"
@@ -60,7 +60,7 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
               onClick={() => setTab(t)}
               className={cn("min-h-11 rounded-xl px-4 text-sm", tab === t ? "bg-primary text-primary-foreground" : "hover:bg-foreground/5")}
             >
-              {t === "Orb" ? "Orb states" : t}
+              {t}
             </button>
           ))}
         </div>
@@ -93,7 +93,7 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
           {tab === "Data" && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                Everything lives on this device. Export a JSON backup of tasks, chats, memory and settings, or restore one.
+                Local chats and notes live on this device. Cloud records are managed in the Cloud tab. Export a JSON backup of tasks, chats, memory and settings, or restore one.
               </p>
               <div className="flex flex-wrap gap-2">
                 <KButton variant="primary" onClick={doExport}>
@@ -130,16 +130,7 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
               </div>
             </div>
           )}
-          {tab === "Orb" && (
-            <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-              {ORB_STATES.map((s) => (
-                <li key={s} className="flex flex-col items-center gap-2 rounded-2xl border border-border p-3">
-                  <Orb size={44} state={s} />
-                  <span className="label-mono text-center text-[10px] text-muted-foreground">{s}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {tab === "Cloud" && <CloudWorkspace />}
           {msg && (
             <p className="mt-4 text-sm" role="status">
               {msg}

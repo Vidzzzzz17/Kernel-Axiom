@@ -21,7 +21,6 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
   try {
-    if (input.settings.provider === "demo") return await runDemo(input);
     return await runModel(input);
   } finally { input.signal.removeEventListener("abort", stopComputer); }
 }
@@ -51,85 +50,6 @@ function stepper(emit: RunAgentInput["emit"]) {
     },
   };
 }
-
-async function streamText(text: string, emit: RunAgentInput["emit"], signal: AbortSignal) {
-  for (const word of text.split(/(\s+)/)) {
-    emit({ type: "text", delta: word });
-    await sleep(28, signal);
-  }
-}
-
-async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
-  const st = stepper(emit);
-  const topic = prompt.replace(/\s+/g, " ").trim().slice(0, 60);
-
-  emit({ type: "status", orb: "thinking", label: "Planning" });
-  const plan = st.start("Planning the approach", "Break down, research, verify");
-  await sleep(1400, signal);
-  st.finish(plan, { title: "Planned the approach", detail: "Research, compare, verify, save" });
-
-  emit({ type: "status", orb: "searching", label: "Searching" });
-  emit({ type: "workspace", patch: { url: "search.local/?q=" + encodeURIComponent(topic), status: "Searching", readingLine: -1 } });
-  const search = st.start("Searching the web", topic.toLowerCase());
-  await sleep(1600, signal);
-  st.finish(search, { title: "Searched the web" });
-
-  emit({ type: "status", orb: "reading", label: "Reading" });
-  const read = st.start("Reading page 1 of 3", "Sources and documentation");
-  for (let page = 1; page <= 3; page++) {
-    read.title = `Reading page ${page} of 3`;
-    emit({ type: "step", step: { ...read } });
-    emit({ type: "workspace", patch: { url: `example.com/source-${page}/overview`, status: "Reading" } });
-    for (let line = 0; line < 9; line += 2) {
-      emit({ type: "workspace", patch: { readingLine: line } });
-      await sleep(220, signal);
-    }
-  }
-  st.finish(read, { title: "Read 3 pages" });
-
-  const steer = takeSteer();
-  if (steer.length) {
-    const s = st.start("Adjusting to your note", steer.join(" · "));
-    await sleep(600, signal);
-    st.finish(s, { title: "Adjusted to your note" });
-  }
-
-  emit({ type: "status", orb: "writing-code", label: "Running code" });
-  const code = `# verify.py\nsources = ["source-1", "source-2", "source-3"]\nfor s in sources:\n    print(s, "ok")\n`;
-  emit({ type: "workspace", patch: { code, status: "Running code" } });
-  const run = st.start("Running code in sandbox", "verify.py");
-  await sleep(1500, signal);
-  st.finish(run, { title: "Ran code in sandbox" });
-
-  emit({ type: "status", orb: "speaking", label: "Writing" });
-  await streamText(
-    `I went through three sources and checked the findings with a short script. Saving the summary writes a file, so I need your approval first.`,
-    emit,
-    signal,
-  );
-
-  const path = "notes/summary.md";
-  const content = `# ${topic || "Summary"}\n\n1. Source 1: clear overview, well maintained\n2. Source 2: deeper detail, good examples\n3. Source 3: useful cross-check\n`;
-  emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
-  const req: ApprovalRequest = { id: uid(), kind: "write-file", title: `Write a file to ${path}`, preview: content };
-  const ok = await requestApproval(req);
-  emit({ type: "approval-result", record: { ...req, decision: ok ? "allowed" : "denied" } });
-
-  if (ok) {
-    emit({ type: "status", orb: "saving-memory", label: "Saving" });
-    const save = st.start("Saving to notes", path);
-    await sleep(900, signal);
-    await writeMemory(path, content);
-    st.finish(save, { title: "Saved to notes" });
-    await streamText(`\n\nDone. The summary is in ${path}.`, emit, signal);
-    emit({ type: "status", orb: "celebrating", label: "Done" });
-  } else {
-    await streamText(`\n\nUnderstood, I did not write anything.`, emit, signal);
-    emit({ type: "status", orb: "done", label: "Done" });
-  }
-}
-
-/* ------------------------------------------------------------------ */
 
 const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[]): ToolDef => ({
   type: "function",

@@ -99,12 +99,11 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
           <optgroup label="Other connections">
             {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
           </optgroup>
-          <optgroup label="Preview only"><option value="demo">{PROVIDER_PRESETS.demo.label}</option></optgroup>
         </select>
         {provider !== "opensource" && <KButton className="mt-2" type="button" disabled={busy} onClick={() => pick("opensource")}>Use free GPT-OSS</KButton>}
       </fieldset>
 
-      {provider === "kernel" ? (
+      {provider === "cloud" ? (<div className="space-y-2"><p className="text-sm text-muted-foreground">Sign in under Settings → Cloud. Provider API keys stay on the server.</p><select aria-label="Cloud model selection" className={field} value={model} onChange={e => setModel(e.target.value)}>{["auto","groq","openrouter","gemini","compatible"].map(p => <option key={p} value={p}>{p === "auto" ? "Automatic fallback" : p}</option>)}</select></div>) : provider === "kernel" ? (
         <p className="text-sm text-muted-foreground">
           Uses Kernel Axiom's hosted connection. Test it below to check availability and tool calling.
         </p>

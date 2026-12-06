@@ -19,6 +19,9 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: bun run test
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: bun run build
+        env:
+          KERNEL_ELECTRON: "1"
       - run: bunx tsc --noEmit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: bunx tsc -p tsconfig.electron.json
@@ -36,7 +39,7 @@ jobs:
       - name: Package Windows app
         id: package
         if: ${{ !cancelled() && steps.compile.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: bunx electron-builder --win --x64 --dir --publish never
+        run: node scripts/package-windows.mjs package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Install isolated desktop smoke-test driver
@@ -45,8 +48,9 @@ jobs:
       - name: Smoke-test packaged Windows app
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: node scripts/desktop-smoke.cjs
+      - run: choco install nsis --no-progress -y
       - name: Build installer from tested app
-        run: bunx electron-builder --win --x64 --prepackaged release/win-unpacked --publish never
+        run: node scripts/package-windows.mjs installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v4

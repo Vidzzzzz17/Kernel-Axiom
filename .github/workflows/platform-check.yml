@@ -1,0 +1,48 @@
+name: Platform checks
+on:
+  pull_request:
+  push:
+    branches: ["codex/autonomous-platform"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-password
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci-password
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -f database/ci-auth.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/platform.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun run test:platform
+      - run: bun run test
+      - run: bun run build
+      - run: bunx tsc --noEmit
+      - run: bun run lint
+        id: lint
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generated-route-types
+          path: src/routeTree.gen.ts
