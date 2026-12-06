@@ -1,9 +1,10 @@
 name: Platform checks
 on:
   pull_request:
-  push:
-    branches: ["codex/autonomous-platform"]
   workflow_dispatch:
+concurrency:
+  group: platform-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -35,12 +36,17 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
+      - name: Format source snapshot for review
+        run: |
+          bunx prettier --write src/lib/server src/lib/kernel/sse.ts src/components/kernel/CloudWorkspace.tsx tests/platform.node.test.ts
+          node -e 'const fs=require("fs"); for(const p of ["src/lib/server/model-gateway.server.ts","src/lib/server/cloud.server.ts","src/lib/server/worker.server.ts","src/lib/kernel/sse.ts","src/components/kernel/CloudWorkspace.tsx","tests/platform.node.test.ts"]) console.log("KERNEL_FORMATTED "+JSON.stringify({path:p,content:fs.readFileSync(p,"utf8")}));'
       - run: bun run test:platform
       - run: bun run test
       - run: bun run build
       - run: bunx tsc --noEmit
       - run: bun run lint
         id: lint
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

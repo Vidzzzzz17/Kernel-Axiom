@@ -92,7 +92,7 @@ export async function gatewayStream(input: unknown, providers: Provider[], signa
             const next = await active.next();
             if (next.done) throw new GatewayError("The model connection ended early. Retry the response.");
             if (next.value === "[DONE]") {
-              finished = true; controller.enqueue(send("[DONE]")); controller.close(); cleanup(); await active.return(); return;
+              finished = true; controller.enqueue(send("[DONE]")); controller.close(); cleanup(); await active.return(undefined); return;
             }
             const parsed = JSON.parse(next.value);
             if (parsed.error) throw new GatewayError("The model stopped responding. Retry the response.");
@@ -100,13 +100,13 @@ export async function gatewayStream(input: unknown, providers: Provider[], signa
           } catch {
             finished = true;
             controller.enqueue(send(JSON.stringify({ error: { message: "The model connection was interrupted. Retry the response.", status: 502 } })));
-            controller.close(); cleanup(); await active.return();
+            controller.close(); cleanup(); await active.return(undefined);
           }
         },
-        async cancel() { finished = true; cleanup(); await active.return(); },
+        async cancel() { finished = true; cleanup(); await active.return(undefined); },
       }), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Kernel-Provider": provider.id } });
     } catch {
-      cleanup(); await iterator?.return();
+      cleanup(); await iterator?.return(undefined);
       signal.throwIfAborted();
       if (Date.now() - started >= 45000) break;
     }
