@@ -1,7 +1,8 @@
 import { packager } from "@electron/packager";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { uninstallManifest } from "./uninstall-manifest.mjs";
 
 if (process.platform !== "win32") throw new Error("Windows packaging requires a Windows host.");
 const mode = process.argv[2];
@@ -52,11 +53,21 @@ if (mode === "package") {
   ].filter(Boolean);
   const nsis = candidates.find(existsSync);
   if (!nsis) throw new Error("Install NSIS or set NSIS_HOME.");
+  const collect = (dir = "") =>
+    readdirSync(join(app, dir), { withFileTypes: true }).flatMap((entry) => {
+      const relative = join(dir, entry.name);
+      return entry.isDirectory() ? collect(relative) : [relative];
+    });
+  const manifest = resolve("release/uninstall-files.nsh");
+  writeFileSync(manifest, uninstallManifest(collect()));
+  const version = JSON.parse(readFileSync("package.json", "utf8")).version;
   const result = spawnSync(
     nsis,
     [
       `/DAPP_DIR=${app}`,
       `/DOUTPUT=${resolve("release/KernelAxiom-Setup-x64.exe")}`,
+      `/DUNINSTALL_MANIFEST=${manifest}`,
+      `/DAPP_VERSION=${version}`,
       "scripts/windows-installer.nsi",
     ],
     { stdio: "inherit", shell: false, windowsHide: true },

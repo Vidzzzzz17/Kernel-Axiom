@@ -64,9 +64,16 @@ export async function branchConversation(taskId: string, messageId: string) {
     if (!task) throw new Error("Conversation no longer exists.");
     const messages = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
     const branch = selectBranch(messages, messageId);
-    const id = uid(), now = Date.now();
-    await db.tasks.add({ id, title: `${task.title.slice(0,40)} · branch`, parentTaskId: taskId, createdAt: now, updatedAt: now });
-    await db.messages.bulkAdd(branch.history.map(m => ({ ...m, id: uid(), taskId: id })));
+    const id = uid(),
+      now = Date.now();
+    await db.tasks.add({
+      id,
+      title: `${task.title.slice(0, 40)} · branch`,
+      parentTaskId: taskId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.messages.bulkAdd(branch.history.map((m) => ({ ...m, id: uid(), taskId: id })));
     return { id, prompt: branch.prompt };
   });
 }
@@ -84,14 +91,27 @@ export async function exportAll() {
     db.memory.toArray(),
     db.settings.toArray(),
   ]);
-  return { app: "kernel-axiom", version: 1, exportedAt: new Date().toISOString(), tasks, messages, memory, settings };
+  return {
+    app: "kernel-axiom",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    tasks,
+    messages,
+    memory,
+    settings,
+  };
 }
 
 export async function importAll(data: unknown) {
   const d = data as Awaited<ReturnType<typeof exportAll>>;
   if (!d || d.app !== "kernel-axiom") throw new Error("This file is not a Kernel Axiom export.");
   await db.transaction("rw", [db.tasks, db.messages, db.memory, db.settings], async () => {
-    await Promise.all([db.tasks.clear(), db.messages.clear(), db.memory.clear(), db.settings.clear()]);
+    await Promise.all([
+      db.tasks.clear(),
+      db.messages.clear(),
+      db.memory.clear(),
+      db.settings.clear(),
+    ]);
     await db.tasks.bulkPut(d.tasks ?? []);
     await db.messages.bulkPut(d.messages ?? []);
     await db.memory.bulkPut(d.memory ?? []);

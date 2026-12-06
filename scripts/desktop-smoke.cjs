@@ -44,7 +44,9 @@ const { spawn } = require("node:child_process");
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
     await page.getByRole("button", { name: "PC setup", exact: true }).click();
     await page.getByRole("dialog", { name: "Set up your assistant" }).waitFor();
-    if ((await page.getByRole("combobox", { name: "Model provider" }).inputValue()) !== "opensource")
+    if (
+      (await page.getByRole("combobox", { name: "Model provider" }).inputValue()) !== "opensource"
+    )
       throw new Error("Saved model was not restored");
     await page.keyboard.press("Escape");
     if (errors.length) throw new Error("Renderer errors: " + errors.join("; "));

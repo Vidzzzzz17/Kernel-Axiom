@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   database:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17
@@ -29,7 +29,7 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
       - run: cmp database/platform.sql supabase/migrations/*_kernel_platform.sql
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -37,15 +37,9 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      - name: Format source snapshot for review
-        run: |
-          bunx eslint . --fix || true
-          node -e 'const fs=require("fs"),cp=require("child_process"); for(const p of cp.execFileSync("git",["diff","--name-only"],{encoding:"utf8"}).trim().split("\n").filter(Boolean)) console.log("KERNEL_FORMATTED_B64 "+JSON.stringify({path:p,base64:fs.readFileSync(p).toString("base64")}));'
       - run: bun run test:platform
       - run: bun run test
       - run: bun run build
-      - name: Capture generated route types
-        run: node -e 'const fs=require("fs"); console.log("KERNEL_FORMATTED_B64 "+JSON.stringify({path:"src/routeTree.gen.ts",base64:fs.readFileSync("src/routeTree.gen.ts").toString("base64")}));'
       - run: bunx tsc --noEmit
       - run: bun run lint
         id: lint

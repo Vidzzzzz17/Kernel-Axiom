@@ -19,9 +19,24 @@ export type OrbState =
   | "surprised";
 
 export const ORB_STATES: OrbState[] = [
-  "idle", "looking", "reading", "thinking", "needs-approval", "done", "listening", "speaking",
-  "searching", "writing-code", "saving-memory", "confused", "error", "paused", "sleeping",
-  "offline", "celebrating", "surprised",
+  "idle",
+  "looking",
+  "reading",
+  "thinking",
+  "needs-approval",
+  "done",
+  "listening",
+  "speaking",
+  "searching",
+  "writing-code",
+  "saving-memory",
+  "confused",
+  "error",
+  "paused",
+  "sleeping",
+  "offline",
+  "celebrating",
+  "surprised",
 ];
 
 export type StepStatus = "pending" | "running" | "done" | "failed";
@@ -72,7 +87,16 @@ export interface MemoryNote {
   updatedAt: number;
 }
 
-export type ProviderKind = "cloud" | "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama";
+export type ProviderKind =
+  | "cloud"
+  | "opensource"
+  | "openrouterfree"
+  | "kernel"
+  | "demo"
+  | "openai"
+  | "openrouter"
+  | "together"
+  | "ollama";
 
 export interface Settings {
   id: "settings";
