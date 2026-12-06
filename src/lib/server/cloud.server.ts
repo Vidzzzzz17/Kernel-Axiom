@@ -40,7 +40,8 @@ export async function readJSON(request: Request, limit = 1048576) {
     text += decoder.decode();
     try {
       const value = JSON.parse(text);
-      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected object");
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new Error("Expected object");
       return value;
     } catch {
       throw new GatewayError("Invalid JSON.", 400);
@@ -117,7 +118,8 @@ export async function cloudHandler(
         body = await readJSON(request, 8192);
       const email = textField(body, "email", 320),
         password = body.password;
-      if (typeof password !== "string" || !password || password.length > 1024) throw new GatewayError("Invalid password.", 400);
+      if (typeof password !== "string" || !password || password.length > 1024)
+        throw new GatewayError("Invalid password.", 400);
       const result = await fetcher(`${config.url}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: { apikey: config.key, "Content-Type": "application/json" },
@@ -300,4 +302,3 @@ export async function cloudHandler(
     );
   }
 }
-

@@ -43,4 +43,3 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, signal?: AbortS
     reader.releaseLock();
   }
 }
-

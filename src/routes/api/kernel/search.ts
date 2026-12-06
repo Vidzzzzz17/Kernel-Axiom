@@ -13,12 +13,19 @@ export const Route = createFileRoute("/api/kernel/search")({
         const apiKey = process.env["LOVABLE_API_KEY"];
         if (!apiKey) return Response.json({ error: "Search is not configured." }, { status: 500 });
         const { query } = (await request.json()) as { query?: string };
-        const q = String(query ?? "").trim().slice(0, 300);
+        const q = String(query ?? "")
+          .trim()
+          .slice(0, 300);
         if (!q) return Response.json({ error: "Empty query" }, { status: 400 });
 
         const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "Lovable-API-Key": apiKey, Authorization: `Bearer ${apiKey}`, "X-Lovable-AIG-SDK": "fetch" },
+          headers: {
+            "Content-Type": "application/json",
+            "Lovable-API-Key": apiKey,
+            Authorization: `Bearer ${apiKey}`,
+            "X-Lovable-AIG-SDK": "fetch",
+          },
           signal: request.signal,
           body: JSON.stringify({
             model: SEARCH_MODEL,
@@ -33,7 +40,12 @@ export const Route = createFileRoute("/api/kernel/search")({
           }),
         });
         if (!res.ok || !res.body) {
-          const msg = res.status === 402 ? "AI credits are used up." : res.status === 429 ? "Search is rate limited, try again shortly." : `Search failed (${res.status}).`;
+          const msg =
+            res.status === 402
+              ? "AI credits are used up."
+              : res.status === 429
+                ? "Search is rate limited, try again shortly."
+                : `Search failed (${res.status}).`;
           return Response.json({ error: msg }, { status: res.status });
         }
         const reader = res.body.getReader();

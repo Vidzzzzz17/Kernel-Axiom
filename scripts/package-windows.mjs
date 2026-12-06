@@ -8,22 +8,58 @@ const mode = process.argv[2];
 const root = process.cwd();
 if (mode === "package") {
   const stage = resolve(root, ".desktop-stage");
-  if (existsSync(stage)) throw new Error("Use a clean checkout for packaging; .desktop-stage already exists.");
+  if (existsSync(stage))
+    throw new Error("Use a clean checkout for packaging; .desktop-stage already exists.");
   mkdirSync(stage, { recursive: true });
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-  writeFileSync(join(stage, "package.json"), JSON.stringify({ name: pkg.name, productName: pkg.productName, version: pkg.version, main: pkg.main, description: pkg.description, author: pkg.author }));
-  for (const [source, target] of [[".output/public", "dist/client"], ["dist-electron", "dist-electron"], ["build", "build"]]) {
+  writeFileSync(
+    join(stage, "package.json"),
+    JSON.stringify({
+      name: pkg.name,
+      productName: pkg.productName,
+      version: pkg.version,
+      main: pkg.main,
+      description: pkg.description,
+      author: pkg.author,
+    }),
+  );
+  for (const [source, target] of [
+    [".output/public", "dist/client"],
+    ["dist-electron", "dist-electron"],
+    ["build", "build"],
+  ]) {
     if (!existsSync(source)) throw new Error(`Build output missing: ${source}`);
     cpSync(source, join(stage, target), { recursive: true });
   }
-  const paths = await packager({ dir: stage, out: "release/packaged", name: "Kernel Axiom", platform: "win32", arch: "x64", electronVersion: JSON.parse(readFileSync("node_modules/electron/package.json", "utf8")).version, asar: false, prune: false });
+  const paths = await packager({
+    dir: stage,
+    out: "release/packaged",
+    name: "Kernel Axiom",
+    platform: "win32",
+    arch: "x64",
+    electronVersion: JSON.parse(readFileSync("node_modules/electron/package.json", "utf8")).version,
+    asar: false,
+    prune: false,
+  });
   cpSync(paths[0], "release/win-unpacked", { recursive: true });
 } else if (mode === "installer") {
   const app = resolve("release/win-unpacked");
-  if (!existsSync(join(app, "Kernel Axiom.exe"))) throw new Error("Package and smoke-test the app before creating the installer.");
-  const candidates = [process.env.NSIS_HOME && join(process.env.NSIS_HOME, "makensis.exe"), join(process.env["ProgramFiles(x86)"] || "C:/Program Files (x86)", "NSIS", "makensis.exe")].filter(Boolean);
+  if (!existsSync(join(app, "Kernel Axiom.exe")))
+    throw new Error("Package and smoke-test the app before creating the installer.");
+  const candidates = [
+    process.env.NSIS_HOME && join(process.env.NSIS_HOME, "makensis.exe"),
+    join(process.env["ProgramFiles(x86)"] || "C:/Program Files (x86)", "NSIS", "makensis.exe"),
+  ].filter(Boolean);
   const nsis = candidates.find(existsSync);
   if (!nsis) throw new Error("Install NSIS or set NSIS_HOME.");
-  const result = spawnSync(nsis, [`/DAPP_DIR=${app}`, `/DOUTPUT=${resolve("release/KernelAxiom-Setup-x64.exe")}`, "scripts/windows-installer.nsi"], { stdio: "inherit", shell: false, windowsHide: true });
+  const result = spawnSync(
+    nsis,
+    [
+      `/DAPP_DIR=${app}`,
+      `/DOUTPUT=${resolve("release/KernelAxiom-Setup-x64.exe")}`,
+      "scripts/windows-installer.nsi",
+    ],
+    { stdio: "inherit", shell: false, windowsHide: true },
+  );
   if (result.status !== 0) throw new Error("NSIS installer build failed.");
 } else throw new Error("Choose package or installer.");

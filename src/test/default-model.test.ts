@@ -6,7 +6,11 @@ import { normalizeProviderSettings } from "@/lib/kernel/providerSettings";
 
 describe("Default model", () => {
   it("repairs a stale free-provider model and browser-blocked endpoint", () => {
-    const result = normalizeProviderSettings({ ...DEFAULT_SETTINGS, baseUrl: "https://text.pollinations.ai/openai", model: "mistral" });
+    const result = normalizeProviderSettings({
+      ...DEFAULT_SETTINGS,
+      baseUrl: "https://text.pollinations.ai/openai",
+      model: "mistral",
+    });
     expect(result.baseUrl).toBe("/api/opensource");
     expect(result.model).toBe("openai-fast");
   });

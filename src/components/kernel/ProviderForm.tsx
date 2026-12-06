@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { PROVIDER_PRESETS, apiKeyName, listFreeOpenRouterModels, listOllamaModels, listOpenSourceModels, streamChat } from "@/lib/kernel/modelClient";
+import {
+  PROVIDER_PRESETS,
+  apiKeyName,
+  listFreeOpenRouterModels,
+  listOllamaModels,
+  listOpenSourceModels,
+  streamChat,
+} from "@/lib/kernel/modelClient";
 import { secrets, isDesktop } from "@/lib/kernel/bridge";
 import type { ProviderKind, Settings } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
@@ -9,10 +16,20 @@ import { normalizeProviderSettings } from "@/lib/kernel/providerSettings";
 const field =
   "min-h-11 w-full rounded-xl border border-input bg-background/70 px-3 text-sm outline-none focus-visible:border-foreground";
 
-export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { settings: Settings; onSave: (s: Partial<Settings>) => void | Promise<void>; submitLabel?: string }) {
+export function ProviderForm({
+  settings,
+  onSave,
+  submitLabel = "Save",
+}: {
+  settings: Settings;
+  onSave: (s: Partial<Settings>) => void | Promise<void>;
+  submitLabel?: string;
+}) {
   const initial = normalizeProviderSettings(settings);
   const [provider, setProvider] = useState<ProviderKind>(initial.provider);
-  const [baseUrl, setBaseUrl] = useState(initial.baseUrl || PROVIDER_PRESETS[initial.provider].baseUrl);
+  const [baseUrl, setBaseUrl] = useState(
+    initial.baseUrl || PROVIDER_PRESETS[initial.provider].baseUrl,
+  );
   const [model, setModel] = useState(initial.model || PROVIDER_PRESETS[initial.provider].model);
   const [key, setKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
@@ -26,8 +43,17 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
   useEffect(() => {
     let live = true;
     setHasKey(false);
-    secrets.get(apiKeyName(provider)).then((k) => { if (live) setHasKey(!!k); }).catch(() => { if (live) setHasKey(false); });
-    return () => { live = false; };
+    secrets
+      .get(apiKeyName(provider))
+      .then((k) => {
+        if (live) setHasKey(!!k);
+      })
+      .catch(() => {
+        if (live) setHasKey(false);
+      });
+    return () => {
+      live = false;
+    };
   }, [provider]);
   useEffect(() => () => testController.current?.abort(), []);
 
@@ -50,29 +76,69 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
     const timer = setTimeout(() => ctrl.abort(), 90000);
     try {
       const result = await streamChat({
-        settings: { ...settings, provider, baseUrl, model }, apiKey: key,
-        signal: ctrl.signal, onToken: () => undefined,
-        messages: [{ role: "user", content: "Connection test. Call connection_check with no arguments. Do not perform any other action." }],
-        tools: [{ type: "function", function: { name: "connection_check", description: "Verify tool calling without taking any action.", parameters: { type: "object", properties: {}, required: [], additionalProperties: false } } }],
+        settings: { ...settings, provider, baseUrl, model },
+        apiKey: key,
+        signal: ctrl.signal,
+        onToken: () => undefined,
+        messages: [
+          {
+            role: "user",
+            content:
+              "Connection test. Call connection_check with no arguments. Do not perform any other action.",
+          },
+        ],
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "connection_check",
+              description: "Verify tool calling without taking any action.",
+              parameters: {
+                type: "object",
+                properties: {},
+                required: [],
+                additionalProperties: false,
+              },
+            },
+          },
+        ],
       });
-      setFeedback(result.toolCalls.some(c => c.function.name === "connection_check") ? "Connected. Chat and tool calling work." : "Chat connected. Tool calling was not confirmed for this model.");
+      setFeedback(
+        result.toolCalls.some((c) => c.function.name === "connection_check")
+          ? "Connected. Chat and tool calling work."
+          : "Chat connected. Tool calling was not confirmed for this model.",
+      );
     } catch (error) {
-      setModelErr(ctrl.signal.aborted ? "Connection test timed out or was cancelled." : (error as Error).message);
-    } finally { clearTimeout(timer); setBusy(false); testController.current = null; }
+      setModelErr(
+        ctrl.signal.aborted
+          ? "Connection test timed out or was cancelled."
+          : (error as Error).message,
+      );
+    } finally {
+      clearTimeout(timer);
+      setBusy(false);
+      testController.current = null;
+    }
   };
 
   const loadModels = async () => {
     setModelErr("");
     try {
-      const m = provider === "opensource" ? await listOpenSourceModels() : provider === "openrouterfree" ? await listFreeOpenRouterModels() : await listOllamaModels(baseUrl);
+      const m =
+        provider === "opensource"
+          ? await listOpenSourceModels()
+          : provider === "openrouterfree"
+            ? await listFreeOpenRouterModels()
+            : await listOllamaModels(baseUrl);
       setModels(m);
       if (m[0] && !m.includes(model)) setModel(m[0]);
     } catch {
       setModelErr(
         provider === "opensource"
           ? "Couldn't reach the open-source model list. Check your connection and try again."
-          : provider === "openrouterfree" ? "Couldn't reach OpenRouter's free model list. Check your connection and try again."
-          : "Couldn't reach Ollama. Is it running, with OLLAMA_ORIGINS allowing this app?",
+          : provider === "openrouterfree"
+            ? "Couldn't reach OpenRouter's free model list. Check your connection and try again."
+            : "Couldn't reach Ollama. Is it running, with OLLAMA_ORIGINS allowing this app?",
       );
     }
   };
@@ -88,24 +154,67 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
           if (key) await secrets.set(apiKeyName(provider), key);
           await onSave({ provider, baseUrl: baseUrl.trim(), model: model.trim() });
           setFeedback("Model saved.");
-        } catch (error) { setModelErr((error as Error).message); }
-        finally { setBusy(false); }
+        } catch (error) {
+          setModelErr((error as Error).message);
+        } finally {
+          setBusy(false);
+        }
       }}
     >
       <fieldset>
         <legend className="label-mono text-muted-foreground">Provider</legend>
-        <select aria-label="Model provider" disabled={busy} className={cn(field, "mt-2")} value={provider} onChange={e => pick(e.target.value as ProviderKind)}>
+        <select
+          aria-label="Model provider"
+          disabled={busy}
+          className={cn(field, "mt-2")}
+          value={provider}
+          onChange={(e) => pick(e.target.value as ProviderKind)}
+        >
           <option value="opensource">{PROVIDER_PRESETS.opensource.label}</option>
           <optgroup label="Other connections">
-            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
+            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[])
+              .filter((p) => p !== "opensource" && p !== "demo")
+              .map((p) => (
+                <option key={p} value={p}>
+                  {PROVIDER_PRESETS[p].label}
+                </option>
+              ))}
           </optgroup>
         </select>
-        {provider !== "opensource" && <KButton className="mt-2" type="button" disabled={busy} onClick={() => pick("opensource")}>Use free GPT-OSS</KButton>}
+        {provider !== "opensource" && (
+          <KButton
+            className="mt-2"
+            type="button"
+            disabled={busy}
+            onClick={() => pick("opensource")}
+          >
+            Use free GPT-OSS
+          </KButton>
+        )}
       </fieldset>
 
-      {provider === "cloud" ? (<div className="space-y-2"><p className="text-sm text-muted-foreground">Sign in under Settings → Cloud. Provider API keys stay on the server.</p><select aria-label="Cloud model selection" className={field} value={model} onChange={e => setModel(e.target.value)}>{["auto","groq","openrouter","gemini","compatible"].map(p => <option key={p} value={p}>{p === "auto" ? "Automatic fallback" : p}</option>)}</select></div>) : provider === "kernel" ? (
+      {provider === "cloud" ? (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            Sign in under Settings → Cloud. Provider API keys stay on the server.
+          </p>
+          <select
+            aria-label="Cloud model selection"
+            className={field}
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          >
+            {["auto", "groq", "openrouter", "gemini", "compatible"].map((p) => (
+              <option key={p} value={p}>
+                {p === "auto" ? "Automatic fallback" : p}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : provider === "kernel" ? (
         <p className="text-sm text-muted-foreground">
-          Uses Kernel Axiom's hosted connection. Test it below to check availability and tool calling.
+          Uses Kernel Axiom's hosted connection. Test it below to check availability and tool
+          calling.
         </p>
       ) : provider === "demo" ? (
         <p className="text-sm text-muted-foreground">
@@ -115,40 +224,62 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         <>
           {provider === "opensource" && (
             <p className="text-sm text-muted-foreground">
-              GPT-OSS 20B. Free, no key or account. Chat and approved tasks use the same model. Replies may take about 45 seconds; multi-step tasks wait automatically. Requires internet.
+              GPT-OSS 20B. Free, no key or account. Chat and approved tasks use the same model.
+              Replies may take about 45 seconds; multi-step tasks wait automatically. Requires
+              internet.
             </p>
           )}
           {provider === "openrouterfree" && (
             <p className="text-sm text-muted-foreground">
-              Google's Gemma and other free models through OpenRouter. Add your OpenRouter key, then use Find models to choose a model. Availability and rate limits vary; test tool calling before PC tasks.
+              Google's Gemma and other free models through OpenRouter. Add your OpenRouter key, then
+              use Find models to choose a model. Availability and rate limits vary; test tool
+              calling before PC tasks.
             </p>
           )}
-          {provider !== "opensource" && <><label className="block">
-            <span className="label-mono text-muted-foreground">Base URL</span>
-            <input className={cn(field, "mt-1.5 font-mono text-xs")} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-          </label>
-          <label className="block">
-            <span className="label-mono text-muted-foreground">Model</span>
-            <div className="mt-1.5 flex gap-2">
-              {models.length > 0 ? (
-                <select className={cn(field, "font-mono text-xs")} value={model} onChange={(e) => setModel(e.target.value)}>
-                  {models.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              ) : (
-                <input className={cn(field, "font-mono text-xs")} value={model} onChange={(e) => setModel(e.target.value)} />
-              )}
-              {(provider === "ollama" || provider === "openrouterfree") && (
-                <KButton type="button" className="shrink-0 rounded-xl" onClick={loadModels}>
-                  Find models
-                </KButton>
-              )}
-            </div>
-          </label></>}
+          {provider !== "opensource" && (
+            <>
+              <label className="block">
+                <span className="label-mono text-muted-foreground">Base URL</span>
+                <input
+                  className={cn(field, "mt-1.5 font-mono text-xs")}
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                />
+              </label>
+              <label className="block">
+                <span className="label-mono text-muted-foreground">Model</span>
+                <div className="mt-1.5 flex gap-2">
+                  {models.length > 0 ? (
+                    <select
+                      className={cn(field, "font-mono text-xs")}
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                    >
+                      {models.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className={cn(field, "font-mono text-xs")}
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                    />
+                  )}
+                  {(provider === "ollama" || provider === "openrouterfree") && (
+                    <KButton type="button" className="shrink-0 rounded-xl" onClick={loadModels}>
+                      Find models
+                    </KButton>
+                  )}
+                </div>
+              </label>
+            </>
+          )}
           {preset.needsKey && (
             <label className="block">
-              <span className="label-mono text-muted-foreground">API key {hasKey && "· saved"}</span>
+              <span className="label-mono text-muted-foreground">
+                API key {hasKey && "· saved"}
+              </span>
               <input
                 type="password"
                 autoComplete="off"
@@ -166,15 +297,36 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
           )}
         </>
       )}
-      {modelErr && <p role="alert" className="text-sm text-destructive">{modelErr}</p>}
-      {feedback && <p role="status" className="text-sm text-muted-foreground">{feedback}</p>}
+      {modelErr && (
+        <p role="alert" className="text-sm text-destructive">
+          {modelErr}
+        </p>
+      )}
+      {feedback && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {feedback}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
-        {provider !== "demo" && <KButton type="button" onClick={testConnection} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>{busy ? "Connecting…" : "Test connection"}</KButton>}
-        <KButton variant="primary" type="submit" disabled={busy || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)}>
+        {provider !== "demo" && (
+          <KButton
+            type="button"
+            onClick={testConnection}
+            disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}
+          >
+            {busy ? "Connecting…" : "Test connection"}
+          </KButton>
+        )}
+        <KButton
+          variant="primary"
+          type="submit"
+          disabled={
+            busy || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)
+          }
+        >
           {submitLabel}
         </KButton>
       </div>
     </form>
   );
 }
-

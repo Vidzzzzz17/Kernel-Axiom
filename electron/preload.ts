@@ -36,4 +36,3 @@ contextBridge.exposeInMainWorld("kernel", {
     return () => ipcRenderer.removeListener("kernel:focus-command-bar", listener);
   },
 });
-

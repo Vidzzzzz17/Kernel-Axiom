@@ -3,16 +3,59 @@ import { secrets } from "./bridge";
 import { normalizeProviderSettings } from "./providerSettings";
 import { readSSE } from "./sse";
 
-export const PROVIDER_PRESETS: Record<ProviderKind, { label: string; baseUrl: string; model: string; needsKey: boolean }> = {
-  cloud: { label: "Cloud workspace (server keys)", baseUrl: "/api/cloud", model: "auto", needsKey: false },
-  opensource: { label: "GPT-OSS · Free, no key", baseUrl: "/api/opensource", model: "openai-fast", needsKey: false },
-  openrouterfree: { label: "Gemma (free, free key)", baseUrl: "https://openrouter.ai/api/v1", model: "google/gemma-4-31b-it:free", needsKey: true },
-  kernel: { label: "Kernel AI (built in)", baseUrl: "/api/kernel", model: "openai/gpt-6-astra", needsKey: false },
+export const PROVIDER_PRESETS: Record<
+  ProviderKind,
+  { label: string; baseUrl: string; model: string; needsKey: boolean }
+> = {
+  cloud: {
+    label: "Cloud workspace (server keys)",
+    baseUrl: "/api/cloud",
+    model: "auto",
+    needsKey: false,
+  },
+  opensource: {
+    label: "GPT-OSS · Free, no key",
+    baseUrl: "/api/opensource",
+    model: "openai-fast",
+    needsKey: false,
+  },
+  openrouterfree: {
+    label: "Gemma (free, free key)",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "google/gemma-4-31b-it:free",
+    needsKey: true,
+  },
+  kernel: {
+    label: "Kernel AI (built in)",
+    baseUrl: "/api/kernel",
+    model: "openai/gpt-6-astra",
+    needsKey: false,
+  },
   demo: { label: "Demo (simulated)", baseUrl: "", model: "", needsKey: false },
-  openai: { label: "OpenAI-compatible", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needsKey: true },
-  openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", needsKey: true },
-  together: { label: "Together", baseUrl: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", needsKey: true },
-  ollama: { label: "Local (Ollama)", baseUrl: "http://localhost:11434/v1", model: "llama3.1", needsKey: false },
+  openai: {
+    label: "OpenAI-compatible",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    needsKey: true,
+  },
+  openrouter: {
+    label: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "openai/gpt-4o-mini",
+    needsKey: true,
+  },
+  together: {
+    label: "Together",
+    baseUrl: "https://api.together.xyz/v1",
+    model: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    needsKey: true,
+  },
+  ollama: {
+    label: "Local (Ollama)",
+    baseUrl: "http://localhost:11434/v1",
+    model: "llama3.1",
+    needsKey: false,
+  },
 };
 
 /** Built-in calls stay same-origin; Electron's app:// handler forwards them server-side. */
@@ -39,17 +82,25 @@ export interface ToolDef {
 }
 
 /** Turn a raw provider failure into something the user can act on. */
-export function friendlyMessage(provider: ProviderKind, status: number | undefined, raw: string): string {
+export function friendlyMessage(
+  provider: ProviderKind,
+  status: number | undefined,
+  raw: string,
+): string {
   if (provider === "opensource" && (status === 402 || status === 429)) {
     return "The free open-source model is rate limited. Wait about 45 seconds and try again. Availability depends on the free service.";
   }
-  if (status === 402) return "AI credits are used up for this workspace. Add credits to keep going.";
+  if (status === 402)
+    return "AI credits are used up for this workspace. Add credits to keep going.";
   if (status === 429) return "Too many requests right now. Wait a moment and try again.";
   return raw;
 }
 
 export class ModelError extends Error {
-  constructor(message: string, public status?: number) {
+  constructor(
+    message: string,
+    public status?: number,
+  ) {
     super(message);
   }
 }
@@ -96,12 +147,16 @@ export async function streamChat(opts: {
 }): Promise<StreamResult> {
   const settings = normalizeProviderSettings(opts.settings);
   const preset = PROVIDER_PRESETS[settings.provider];
-  const key = preset.needsKey ? opts.apiKey || await secrets.get(apiKeyName(settings.provider)) : undefined;
-  if (preset.needsKey && !key) throw new Error("No API key set for this provider. Add it in Settings.");
+  const key = preset.needsKey
+    ? opts.apiKey || (await secrets.get(apiKeyName(settings.provider)))
+    : undefined;
+  if (preset.needsKey && !key)
+    throw new Error("No API key set for this provider. Add it in Settings.");
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (key) headers["Authorization"] = `Bearer ${key}`;
-  if (settings.provider === "openrouter" || settings.provider === "openrouterfree") headers["X-Title"] = "Kernel Axiom";
+  if (settings.provider === "openrouter" || settings.provider === "openrouterfree")
+    headers["X-Title"] = "Kernel Axiom";
 
   const res = await fetch(`${resolveBase(settings.baseUrl || preset.baseUrl)}/chat/completions`, {
     method: "POST",
@@ -117,38 +172,63 @@ export async function streamChat(opts: {
   });
   if (!res.ok || !res.body) {
     const body = await res.text().catch(() => "");
-    throw new ModelError(friendlyMessage(settings.provider, res.status, `Provider error ${res.status}: ${body.slice(0, 200)}`), res.status);
+    throw new ModelError(
+      friendlyMessage(
+        settings.provider,
+        res.status,
+        `Provider error ${res.status}: ${body.slice(0, 200)}`,
+      ),
+      res.status,
+    );
   }
 
   let text = "";
   const calls: ToolCall[] = [];
   let completed = false;
   for await (const data of readSSE(res.body, opts.signal)) {
-      if (data === "[DONE]") { completed = true; break; }
-      try {
-        const json = JSON.parse(data);
-        if (json.error) throw new ModelError(friendlyMessage(settings.provider, json.error.status, json.error.message ?? "Model error"), json.error.status);
-        const delta = json.choices?.[0]?.delta ?? {};
-        if (delta.reasoning) opts.onReasoning?.(delta.reasoning);
-        if (delta.content) {
-          text += delta.content;
-          opts.onToken(delta.content);
-        }
-        for (const tc of delta.tool_calls ?? []) {
-          const i = tc.index ?? 0;
-          if (!Number.isInteger(i) || i < 0 || i >= 32) throw new ModelError("Invalid model tool call index.");
-          calls[i] ??= { id: tc.id ?? `call_${i}`, type: "function", function: { name: "", arguments: "" } };
-          if (tc.id) calls[i].id = tc.id;
-          if (tc.function?.name) calls[i].function.name += tc.function.name;
-          if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
-        }
-      } catch (e) {
-        if (e instanceof ModelError) throw e;
-        throw new ModelError("The model returned an invalid stream. Retry the response.");
+    if (data === "[DONE]") {
+      completed = true;
+      break;
+    }
+    try {
+      const json = JSON.parse(data);
+      if (json.error)
+        throw new ModelError(
+          friendlyMessage(
+            settings.provider,
+            json.error.status,
+            json.error.message ?? "Model error",
+          ),
+          json.error.status,
+        );
+      const delta = json.choices?.[0]?.delta ?? {};
+      if (delta.reasoning) opts.onReasoning?.(delta.reasoning);
+      if (delta.content) {
+        text += delta.content;
+        opts.onToken(delta.content);
       }
+      for (const tc of delta.tool_calls ?? []) {
+        const i = tc.index ?? 0;
+        if (!Number.isInteger(i) || i < 0 || i >= 32)
+          throw new ModelError("Invalid model tool call index.");
+        calls[i] ??= {
+          id: tc.id ?? `call_${i}`,
+          type: "function",
+          function: { name: "", arguments: "" },
+        };
+        if (tc.id) calls[i].id = tc.id;
+        if (tc.function?.name) calls[i].function.name += tc.function.name;
+        if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
+      }
+    } catch (e) {
+      if (e instanceof ModelError) throw e;
+      throw new ModelError("The model returned an invalid stream. Retry the response.");
+    }
   }
   if (!completed) throw new ModelError("The model connection ended early. Retry the response.");
-  if (!text.trim() && !calls.some(c => c.function.name)) throw new ModelError("The model returned an empty reply. Try again or check your model connection.");
+  if (!text.trim() && !calls.some((c) => c.function.name))
+    throw new ModelError(
+      "The model returned an empty reply. Try again or check your model connection.",
+    );
   return { text, toolCalls: calls.filter(Boolean) };
 }
-

@@ -8,7 +8,11 @@ import { copyFileSync, mkdirSync } from "node:fs";
 
 const mode = process.argv[2] ?? "compile";
 const run = (cmd, args, env = {}) => {
-  const r = spawnSync(cmd, args, { stdio: "inherit", shell: true, env: { ...process.env, ...env } });
+  const r = spawnSync(cmd, args, {
+    stdio: "inherit",
+    shell: true,
+    env: { ...process.env, ...env },
+  });
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 
@@ -19,7 +23,11 @@ await build({
   format: "cjs",
   target: "node20",
   external: ["electron"],
-  define: { "process.env.KERNEL_REMOTE_URL": JSON.stringify(process.env.VITE_KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app") },
+  define: {
+    "process.env.KERNEL_REMOTE_URL": JSON.stringify(
+      process.env.VITE_KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app",
+    ),
+  },
   outdir: "dist-electron",
   outExtension: { ".js": ".cjs" },
 });
@@ -34,4 +42,3 @@ if (mode === "build") {
   run("node", ["scripts/package-windows.mjs", "package"]);
   run("node", ["scripts/package-windows.mjs", "installer"]);
 }
-

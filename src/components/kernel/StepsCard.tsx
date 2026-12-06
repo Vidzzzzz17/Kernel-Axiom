@@ -15,7 +15,17 @@ function useNow(active: boolean) {
   return now;
 }
 
-export function StepsCard({ steps, startedAt, live, compact }: { steps: Step[]; startedAt?: number | undefined; live?: boolean | undefined; compact?: boolean }) {
+export function StepsCard({
+  steps,
+  startedAt,
+  live,
+  compact,
+}: {
+  steps: Step[];
+  startedAt?: number | undefined;
+  live?: boolean | undefined;
+  compact?: boolean;
+}) {
   const [open, setOpen] = useState(true);
   const now = useNow(!!live);
   const done = steps.filter((s) => s.status === "done").length;
@@ -35,7 +45,10 @@ export function StepsCard({ steps, startedAt, live, compact }: { steps: Step[]; 
           </span>
           <span className="flex items-center gap-2 font-mono text-sm">
             {startedAt ? fmtTime(end - startedAt) : null}
-            <ChevronUp className={cn("size-4 transition-transform", !open && "rotate-180")} aria-hidden />
+            <ChevronUp
+              className={cn("size-4 transition-transform", !open && "rotate-180")}
+              aria-hidden
+            />
           </span>
         </button>
       )}
@@ -71,12 +84,19 @@ export function StepsCard({ steps, startedAt, live, compact }: { steps: Step[]; 
                   >
                     {s.status === "done" && <Check className="size-3.5" aria-hidden />}
                     {s.status === "failed" && <X className="size-3.5" aria-hidden />}
-                    {s.status === "running" && <span className="size-1.5 rounded-full bg-foreground" />}
+                    {s.status === "running" && (
+                      <span className="size-1.5 rounded-full bg-foreground" />
+                    )}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{s.title}</span>
                     {s.detail && (
-                      <span className={cn("block truncate text-xs text-muted-foreground", s.status === "running" && /\.\w+$/.test(s.detail) && "font-mono")}>
+                      <span
+                        className={cn(
+                          "block truncate text-xs text-muted-foreground",
+                          s.status === "running" && /\.\w+$/.test(s.detail) && "font-mono",
+                        )}
+                      >
                         {s.detail}
                       </span>
                     )}

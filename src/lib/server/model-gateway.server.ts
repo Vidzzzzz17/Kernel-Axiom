@@ -72,8 +72,10 @@ export function validateChat(input: unknown): Record<string, unknown> {
   };
 }
 
-function meaningful(frame: { choices?: { delta?: { content?: string; tool_calls?: unknown[] } }[] }) {
-  return frame.choices?.some(c => c.delta?.content || c.delta?.tool_calls?.length);
+function meaningful(frame: {
+  choices?: { delta?: { content?: string; tool_calls?: unknown[] } }[];
+}) {
+  return frame.choices?.some((c) => c.delta?.content || c.delta?.tool_calls?.length);
 }
 
 /** Fail over only before a useful output frame; never concatenate different models. */
@@ -230,4 +232,3 @@ export async function providerHealth(providers: Provider[], fetcher: typeof fetc
     }),
   );
 }
-

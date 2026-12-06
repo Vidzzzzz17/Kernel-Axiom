@@ -27,16 +27,7 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f database/ci-auth.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
-      - uses: supabase/setup-cli@v1
-        with:
-          version: latest
-      - name: Generate migration with Supabase CLI
-        run: |
-          supabase --version
-          supabase init
-          supabase migration new kernel_platform
-          cp database/platform.sql supabase/migrations/*_kernel_platform.sql
-          python3 -c 'import glob,json,base64; [print("KERNEL_MIGRATION "+json.dumps({"path":p,"base64":base64.b64encode(open(p,"rb").read()).decode()})) for p in glob.glob("supabase/migrations/*_kernel_platform.sql")]'
+      - run: cmp database/platform.sql supabase/migrations/*_kernel_platform.sql
   web:
     runs-on: ubuntu-latest
     steps:
@@ -53,10 +44,20 @@ jobs:
       - run: bun run test:platform
       - run: bun run test
       - run: bun run build
+      - name: Capture generated route types
+        run: node -e 'const fs=require("fs"); console.log("KERNEL_FORMATTED_B64 "+JSON.stringify({path:"src/routeTree.gen.ts",base64:fs.readFileSync("src/routeTree.gen.ts").toString("base64")}));'
       - run: bunx tsc --noEmit
       - run: bun run lint
         id: lint
         if: ${{ !cancelled() }}
+      - run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
+      - run: .smoke-tools/node_modules/.bin/playwright install --with-deps chromium
+      - run: node scripts/web-smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: responsive-web-smoke
+          path: test-results/*.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

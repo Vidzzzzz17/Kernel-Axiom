@@ -23,7 +23,9 @@ export const Route = createFileRoute("/api/opensource/chat/completions")({
           return Response.json({ error: "Invalid request." }, { status: 400 });
         }
         const model =
-          typeof b.model === "string" && /^[a-z0-9._:-]{1,64}$/i.test(b.model) ? b.model : "openai-fast";
+          typeof b.model === "string" && /^[a-z0-9._:-]{1,64}$/i.test(b.model)
+            ? b.model
+            : "openai-fast";
 
         let upstream: Response;
         try {
@@ -45,7 +47,10 @@ export const Route = createFileRoute("/api/opensource/chat/completions")({
 
         if (!upstream.ok) {
           const text = (await upstream.text().catch(() => "")).slice(0, 300);
-          return Response.json({ error: text || `Open-source model error ${upstream.status}` }, { status: upstream.status });
+          return Response.json(
+            { error: text || `Open-source model error ${upstream.status}` },
+            { status: upstream.status },
+          );
         }
         return new Response(upstream.body, {
           headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },

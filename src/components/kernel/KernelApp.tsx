@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Copy, Download, Menu, Monitor, PanelRight, X } from "lucide-react";
 import ReactMarkdownLite from "./MessageText";
-import { db, DEFAULT_SETTINGS, deleteTask, getSettings, saveSettings, uid } from "@/lib/kernel/db";
+import { db, DEFAULT_SETTINGS, deleteTask, getSettings, saveSettings, uid, branchConversation } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
 import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -109,13 +109,13 @@ export function KernelApp() {
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, targetTaskId?: string) => {
       if (running) {
         steerRef.current.push(text);
         return;
       }
       const s = settings ?? DEFAULT_SETTINGS;
-      let taskId = activeId;
+      let taskId = targetTaskId ?? activeId;
       const ts = Date.now();
       if (!taskId) {
         taskId = uid();
@@ -318,6 +318,16 @@ export function KernelApp() {
                         ) : (
                           <AssistantBlock orb="idle" steps={m.steps ?? []} text={m.content} approvals={m.approvals ?? []} startedAt={m.steps?.[0]?.startedAt} />
                         )}
+                          <div className="mt-2 flex justify-end gap-2">
+                            <KButton disabled={running} variant="ghost" className="text-xs" onClick={async () => {
+                              try {
+                                const branch = await branchConversation(m.taskId, m.id);
+                                setActiveId(branch.id);
+                                if (m.role === "user") setDraft({ text: branch.prompt, nonce: Date.now() });
+                                else await send(branch.prompt, branch.id);
+                              } catch (error) { window.alert((error as Error).message); }
+                            }}>{m.role === "user" ? "Edit in new branch" : "Regenerate in new branch"}</KButton>
+                          </div>
                       </motion.div>
                     ))}
                   </AnimatePresence>
@@ -502,4 +512,3 @@ function Onboarding({ onDone }: { onDone: (p: Parameters<typeof saveSettings>[0]
     </div>
   );
 }
-

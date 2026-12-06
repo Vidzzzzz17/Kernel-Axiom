@@ -2,6 +2,7 @@ import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
 import type { ChatMessage, MemoryNote, Settings, Task } from "./types";
 import { normalizeProviderSettings } from "./providerSettings";
+import { selectBranch } from "./conversation-branch";
 
 class KernelDB extends Dexie {
   tasks!: Table<Task, string>;
@@ -54,6 +55,19 @@ export async function deleteAllChats() {
   await db.transaction("rw", [db.tasks, db.messages], async () => {
     await db.messages.clear();
     await db.tasks.clear();
+  });
+}
+
+export async function branchConversation(taskId: string, messageId: string) {
+  return db.transaction("rw", [db.tasks, db.messages], async () => {
+    const task = await db.tasks.get(taskId);
+    if (!task) throw new Error("Conversation no longer exists.");
+    const messages = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
+    const branch = selectBranch(messages, messageId);
+    const id = uid(), now = Date.now();
+    await db.tasks.add({ id, title: `${task.title.slice(0,40)} · branch`, parentTaskId: taskId, createdAt: now, updatedAt: now });
+    await db.messages.bulkAdd(branch.history.map(m => ({ ...m, id: uid(), taskId: id })));
+    return { id, prompt: branch.prompt };
   });
 }
 

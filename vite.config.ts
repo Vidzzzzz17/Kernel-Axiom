@@ -19,4 +19,3 @@ export default defineConfig({
     ...(process.env["KERNEL_ELECTRON"] ? { spa: { enabled: true } } : {}),
   },
 });
-

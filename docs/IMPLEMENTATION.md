@@ -6,9 +6,9 @@ There is a separate, newer `Vidzzzzz17/kernel` repository deployed to kernel-orc
 ## Verification ledger (2026-12-06)
 
 - [x] Audit source tree, current main, desktop implementation, package scripts, environment configuration and connected accounts.
-- [x] Dependency-free tests: 12 passed locally for streaming, cancellation, fallback, validation, auth boundary, owner spoofing and worker authorization.
-- [ ] Full lint, TypeScript, Vitest and production build: GitHub CI pending; local npm access denied and cache incomplete.
-- [ ] PostgreSQL integration tests: CI pending; no connected Supabase project available for this target.
+- [x] Dependency-free tests: 17 passed locally for streaming, cancellation, fallback, validation, auth boundary, owner spoofing and worker authorization.
+- [ ] Full lint, TypeScript, 20 Vitest tests and production build passed in run 47685192240 (lint used automatic formatting, now being committed); local npm access denied and cache incomplete.
+- [ ] PostgreSQL isolation, idempotency, service-role authorization, leases and notifications passed in run 47685192240. Live Supabase verification remains blocked.
 - [ ] Packaged Windows smoke test and installer build: CI pending.
 - [ ] Real AI response, real provider fallback, live auth/RLS and browser-closed execution: blocked on configured credentials and deployed database/worker.
 
@@ -18,10 +18,14 @@ There is a separate, newer `Vidzzzzz17/kernel` repository deployed to kernel-orc
 - Shared bounded SSE decoder fixes partial UTF-8/final-frame loss and detects truncated replies instead of silently accepting partial output.
 - Supabase password sign-in with HttpOnly, SameSite cookies; server-verified user identity; same-origin mutation checks; owner-scoped REST calls; atomic database quota.
 - Cloud settings workspace with actual agent, task, memory and notification records; one-time schedules stored in UTC with an IANA timezone; pause/resume/terminate; memory edit/delete; bounded data export.
-- Database bootstrap specification with RLS, composite owner foreign keys, private quota table, idempotent enqueue, service-only job claims, lease recovery, bounded retries and transactional completion notifications.
+- CLI-generated migration supabase/migrations/20261206182601_kernel_platform.sql with RLS, composite owner foreign keys, private quota table, idempotent enqueue, service-only job claims, lease recovery, bounded retries and transactional completion notifications.
 - Bounded server worker for **text analysis/planning only**. It has no external-action or desktop tools. A scheduler must call it; there are no simulated background timers.
 - Removed simulated agent execution and the orb showcase from Settings; old demo settings migrate to the existing free provider.
 - Repaired duplicated/malformed release workflow and switched Windows packaging to Electron Packager + system NSIS, preserving the native smoke-test gate.
+
+- Conversation editing and regeneration create a new local branch, preserving original messages. Pure branch-selection tests pass; browser E2E is pending.
+- Real Brave search adapter returns structured source records; cloud chat uses it when configured. Public website reads now validate DNS, pin the checked IP, reject private/reserved addresses and revalidate redirects. Three security/search tests pass.
+- Preview GET /api/cloud/session returns an explicit 503 configuration error without credentials, verified on Vercel.
 
 ## Remaining work (do not mark complete without evidence)
 
@@ -40,7 +44,7 @@ There is a separate, newer `Vidzzzzz17/kernel` repository deployed to kernel-orc
 ## Exact deployment requirements
 
 1. Attach a Supabase project to **kernel-axiom**. On audit, that Vercel project had zero env vars; the separate **kernel** project has Supabase settings. Do not silently share accounts/databases between them.
-2. Install the current Supabase CLI. Inspect existing hosted schema and migration history. Run `supabase migration new kernel_platform`; copy `database/platform.sql` into the generated file. Run against a disposable local Supabase instance, then run `database/platform.test.sql`, advisors and RLS checks. Commit the generated migration before applying through the normal migration workflow. The bootstrap has not been applied to a live project.
+2. Install the current Supabase CLI. Inspect existing hosted schema and migration history. The initial migration was generated with the Supabase CLI in CI and committed. For future schema changes, run `supabase migration new <name>` and add a new migration; do not rewrite applied migrations. Run against a disposable local Supabase instance, then run `database/platform.test.sql`, advisors and RLS checks. Apply the committed migration through the normal migration workflow after verification. The migration has not been applied to a live project. Set BRAVE_SEARCH_API_KEY for real search.
 3. Add server env vars from `.env.example`. At least one hosted provider key plus a model ID is required. Free-tier availability and quotas belong to the provider and are not guaranteed. No provider key is collected by the cloud UI.
 4. Create/verify a Supabase account using its official dashboard or auth flows. Sign in at Settings → Cloud, then choose Cloud workspace in Model settings. The existing direct providers remain for backwards compatibility; their optional user keys stay in native secure storage/browser memory, not in the new cloud gateway.
 5. Configure an external authenticated scheduler/worker invoker to POST `/api/worker` with `Authorization: Bearer <KERNEL_WORKER_SECRET>`. One invocation claims one due task. Allow at least 60 seconds request duration; lease is 90 seconds. Match cadence/capacity to hosting limits. No high-frequency Vercel Hobby cron is assumed or installed.

@@ -52,6 +52,7 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   pinned?: boolean;
+  parentTaskId?: string;
 }
 
 export interface ChatMessage {
@@ -94,4 +95,3 @@ export type AgentEvent =
   | { type: "text"; delta: string }
   | { type: "workspace"; patch: Partial<WorkspaceView> }
   | { type: "approval-result"; record: ApprovalRecord };
-
