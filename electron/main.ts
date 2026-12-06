@@ -160,8 +160,8 @@ app.on("window-all-closed", () => {
 });
 
 /* ---------- IPC ---------- */
-const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
-  ipcMain.handle(channel, (event, ...args) => { assertSender(event); return listener(event, ...args); });
+const handle = <Args extends unknown[]>(channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: Args) => unknown) =>
+  ipcMain.handle(channel, (event, ...args) => { assertSender(event); return listener(event, ...args as Args); });
 handle("computer:status", () => computer.status());
 handle("computer:enable", async () => {
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
@@ -185,7 +185,7 @@ handle("computer:execute", async (_event, action: unknown) => {
   finally { if (visible && !quitting) showWindow(); }
 });
 ipcMain.on("win:minimize", (e) => { assertSender(e); win?.minimize(); });
-ipcMain.on("win:toggle-maximize", (e) => { assertSender(e); win?.isMaximized() ? win.unmaximize() : win?.maximize(); });
+ipcMain.on("win:toggle-maximize", (e) => { assertSender(e); if (win?.isMaximized()) win.unmaximize(); else win?.maximize(); });
 ipcMain.on("win:close", (e) => { assertSender(e); win?.close(); });
 
 handle("secrets:get", (_e, name: string) => {

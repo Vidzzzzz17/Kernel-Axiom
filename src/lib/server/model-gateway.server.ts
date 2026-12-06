@@ -4,7 +4,10 @@ export type Environment = Record<string, string | undefined>;
 export type Provider = { id: string; baseURL: string; key: string; model: string };
 export class GatewayError extends Error {
   status: number;
-  constructor(message: string, status = 502) { super(message); this.status = status; }
+  constructor(message: string, status = 502) {
+    super(message);
+    this.status = status;
+  }
 }
 
 /** Provider credentials and model allowlist come only from server configuration. */
@@ -16,37 +19,79 @@ export function configuredProviders(env: Environment): Provider[] {
     ["compatible", "COMPATIBLE", env["COMPATIBLE_BASE_URL"] ?? ""],
   ];
   return definitions.flatMap(([id, prefix, baseURL]) => {
-    const key = env[`${prefix}_API_KEY`], model = env[`${prefix}_MODEL`];
+    const key = env[`${prefix}_API_KEY`],
+      model = env[`${prefix}_MODEL`];
     if (!id || !baseURL || !key || !model) return [];
     const url = new URL(baseURL);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new GatewayError("Invalid server provider URL.", 503);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+      throw new GatewayError("Invalid server provider URL.", 503);
     return [{ id, key, model, baseURL: baseURL.replace(/\/$/, "") }];
   });
 }
 
 export function validateChat(input: unknown): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new GatewayError("Expected a chat request.", 400);
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new GatewayError("Expected a chat request.", 400);
   const body = input as Record<string, unknown>;
-  if (!Array.isArray(body["messages"]) || !body["messages"].length || body["messages"].length > 200) throw new GatewayError("Provide 1–200 messages.", 400);
+  if (!Array.isArray(body["messages"]) || !body["messages"].length || body["messages"].length > 200)
+    throw new GatewayError("Provide 1–200 messages.", 400);
   for (const message of body["messages"]) {
-    if (!message || !["system", "user", "assistant", "tool"].includes(message.role)) throw new GatewayError("Invalid message role.", 400);
-    if (typeof message.content !== "string" && !(message.role === "assistant" && message.content === null && Array.isArray(message.tool_calls))) throw new GatewayError("Text messages are required by this endpoint.", 400);
-    if (message.role === "tool" && typeof message.tool_call_id !== "string") throw new GatewayError("Missing tool call ID.", 400);
+    if (!message || !["system", "user", "assistant", "tool"].includes(message.role))
+      throw new GatewayError("Invalid message role.", 400);
+    if (
+      typeof message.content !== "string" &&
+      !(
+        message.role === "assistant" &&
+        message.content === null &&
+        Array.isArray(message.tool_calls)
+      )
+    )
+      throw new GatewayError("Text messages are required by this endpoint.", 400);
+    if (message.role === "tool" && typeof message.tool_call_id !== "string")
+      throw new GatewayError("Missing tool call ID.", 400);
   }
-  if (body["tools"] !== undefined && (!Array.isArray(body["tools"]) || body["tools"].length > 32 || body["tools"].some(t => !t || t.type !== "function" || !/^[a-zA-Z0-9_-]{1,64}$/.test(t.function?.name ?? "") || !t.function?.parameters || typeof t.function.parameters !== "object"))) throw new GatewayError("Invalid tool definitions.", 400);
-  return { messages: body["messages"], ...(body["tools"] ? { tools: body["tools"] } : {}), stream: true, max_tokens: 4096 };
+  if (
+    body["tools"] !== undefined &&
+    (!Array.isArray(body["tools"]) ||
+      body["tools"].length > 32 ||
+      body["tools"].some(
+        (t) =>
+          !t ||
+          t.type !== "function" ||
+          !/^[a-zA-Z0-9_-]{1,64}$/.test(t.function?.name ?? "") ||
+          !t.function?.parameters ||
+          typeof t.function.parameters !== "object",
+      ))
+  )
+    throw new GatewayError("Invalid tool definitions.", 400);
+  return {
+    messages: body["messages"],
+    ...(body["tools"] ? { tools: body["tools"] } : {}),
+    stream: true,
+    max_tokens: 4096,
+  };
 }
 
-function meaningful(frame: Record<string, any>) {
-  return frame["choices"]?.some((c: any) => c.delta?.content || c.delta?.tool_calls?.length);
+function meaningful(frame: { choices?: { delta?: { content?: string; tool_calls?: unknown[] } }[] }) {
+  return frame.choices?.some(c => c.delta?.content || c.delta?.tool_calls?.length);
 }
 
 /** Fail over only before a useful output frame; never concatenate different models. */
-export async function gatewayStream(input: unknown, providers: Provider[], signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function gatewayStream(
+  input: unknown,
+  providers: Provider[],
+  signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
   const body = validateChat(input);
-  if (!providers.length) throw new GatewayError("No cloud model configured. Set a provider API key and model on the server.", 503);
+  if (!providers.length)
+    throw new GatewayError(
+      "No cloud model configured. Set a provider API key and model on the server.",
+      503,
+    );
   const requested = (input as Record<string, unknown>)["provider"];
-  const candidates = requested && requested !== "auto" ? providers.filter(p => p.id === requested) : providers;
+  const candidates =
+    requested && requested !== "auto" ? providers.filter((p) => p.id === requested) : providers;
   if (!candidates.length) throw new GatewayError("That provider is not configured.", 400);
   const started = Date.now();
   for (const provider of candidates) {
@@ -56,16 +101,28 @@ export async function gatewayStream(input: unknown, providers: Provider[], signa
     signal.addEventListener("abort", relay, { once: true });
     const firstTimer = setTimeout(() => aborter.abort(), 12000);
     const totalTimer = setTimeout(() => aborter.abort(), 55000 - (Date.now() - started));
-    const cleanup = () => { clearTimeout(firstTimer); clearTimeout(totalTimer); signal.removeEventListener("abort", relay); aborter.abort(); };
+    const cleanup = () => {
+      clearTimeout(firstTimer);
+      clearTimeout(totalTimer);
+      signal.removeEventListener("abort", relay);
+      aborter.abort();
+    };
     let iterator: AsyncGenerator<string> | undefined;
     try {
       const upstream = await fetcher(`${provider.baseURL}/chat/completions`, {
-        method: "POST", redirect: "error", signal: aborter.signal,
+        method: "POST",
+        redirect: "error",
+        signal: aborter.signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
         body: JSON.stringify({ ...body, model: provider.model }),
       });
-      if (!upstream.ok || !upstream.body || !upstream.headers.get("content-type")?.includes("text/event-stream")) {
-        await upstream.body?.cancel(); throw new GatewayError("Provider unavailable.");
+      if (
+        !upstream.ok ||
+        !upstream.body ||
+        !upstream.headers.get("content-type")?.includes("text/event-stream")
+      ) {
+        await upstream.body?.cancel();
+        throw new GatewayError("Provider unavailable.");
       }
       iterator = readSSE(upstream.body, aborter.signal);
       let first = "";
@@ -76,7 +133,10 @@ export async function gatewayStream(input: unknown, providers: Provider[], signa
         if (frame === "[DONE]") throw new GatewayError("Empty provider response.");
         const parsed = JSON.parse(frame);
         if (parsed.error) throw new GatewayError("Provider rejected the request.");
-        if (meaningful(parsed)) { first = frame; break; }
+        if (meaningful(parsed)) {
+          first = frame;
+          break;
+        }
       }
       if (!first) throw new GatewayError("Empty provider response.");
       clearTimeout(firstTimer);
@@ -84,42 +144,90 @@ export async function gatewayStream(input: unknown, providers: Provider[], signa
       let finished = false;
       const send = (value: string) => enc.encode(`data: ${value}\n\n`);
       const active = iterator;
-      return new Response(new ReadableStream<Uint8Array>({
-        start(controller) { controller.enqueue(send(first)); },
-        async pull(controller) {
-          if (finished) return;
-          try {
-            const next = await active.next();
-            if (next.done) throw new GatewayError("The model connection ended early. Retry the response.");
-            if (next.value === "[DONE]") {
-              finished = true; controller.enqueue(send("[DONE]")); controller.close(); cleanup(); await active.return(undefined); return;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(send(first));
+          },
+          async pull(controller) {
+            if (finished) return;
+            try {
+              const next = await active.next();
+              if (next.done)
+                throw new GatewayError("The model connection ended early. Retry the response.");
+              if (next.value === "[DONE]") {
+                finished = true;
+                controller.enqueue(send("[DONE]"));
+                controller.close();
+                cleanup();
+                await active.return(undefined);
+                return;
+              }
+              const parsed = JSON.parse(next.value);
+              if (parsed.error)
+                throw new GatewayError("The model stopped responding. Retry the response.");
+              controller.enqueue(send(next.value));
+            } catch {
+              finished = true;
+              controller.enqueue(
+                send(
+                  JSON.stringify({
+                    error: {
+                      message: "The model connection was interrupted. Retry the response.",
+                      status: 502,
+                    },
+                  }),
+                ),
+              );
+              controller.close();
+              cleanup();
+              await active.return(undefined);
             }
-            const parsed = JSON.parse(next.value);
-            if (parsed.error) throw new GatewayError("The model stopped responding. Retry the response.");
-            controller.enqueue(send(next.value));
-          } catch {
+          },
+          async cancel() {
             finished = true;
-            controller.enqueue(send(JSON.stringify({ error: { message: "The model connection was interrupted. Retry the response.", status: 502 } })));
-            controller.close(); cleanup(); await active.return(undefined);
-          }
+            cleanup();
+            await active.return(undefined);
+          },
+        }),
+        {
+          headers: {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-store",
+            "X-Accel-Buffering": "no",
+            "X-Kernel-Provider": provider.id,
+          },
         },
-        async cancel() { finished = true; cleanup(); await active.return(undefined); },
-      }), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Kernel-Provider": provider.id } });
+      );
     } catch {
-      cleanup(); await iterator?.return(undefined);
+      cleanup();
+      await iterator?.return(undefined);
       signal.throwIfAborted();
       if (Date.now() - started >= 45000) break;
     }
   }
-  throw new GatewayError("All configured cloud providers are unavailable. Check server credentials, model access and quotas.", 503);
+  throw new GatewayError(
+    "All configured cloud providers are unavailable. Check server credentials, model access and quotas.",
+    503,
+  );
 }
 
 export async function providerHealth(providers: Provider[], fetcher: typeof fetch = fetch) {
-  return Promise.all(providers.map(async p => {
-    try {
-      const response = await fetcher(`${p.baseURL}/models`, { headers: { Authorization: `Bearer ${p.key}` }, signal: AbortSignal.timeout(5000), redirect: "error" });
-      const ok = response.ok; await response.body?.cancel();
-      return { provider: p.id, model: p.model, reachable: ok, status: response.status };
-    } catch { return { provider: p.id, model: p.model, reachable: false, status: 0 }; }
-  }));
+  return Promise.all(
+    providers.map(async (p) => {
+      try {
+        const response = await fetcher(`${p.baseURL}/models`, {
+          headers: { Authorization: `Bearer ${p.key}` },
+          signal: AbortSignal.timeout(5000),
+          redirect: "error",
+        });
+        const ok = response.ok;
+        await response.body?.cancel();
+        return { provider: p.id, model: p.model, reachable: ok, status: response.status };
+      } catch {
+        return { provider: p.id, model: p.model, reachable: false, status: 0 };
+      }
+    }),
+  );
 }
+

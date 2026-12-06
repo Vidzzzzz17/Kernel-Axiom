@@ -20,7 +20,8 @@ export function validateComputerAction(value: unknown): ComputerAction {
       if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || Math.abs(a.x as number) > 100000 || Math.abs(a.y as number) > 100000 || !["left", "right"].includes(a.button as string) || ![1, 2].includes(a.count as number)) throw new Error("Invalid click.");
       return { action: "click", snapshotId, x: a.x as number, y: a.y as number, button: a.button as "left" | "right", count: a.count as number };
     case "type":
-      if (typeof a.text !== "string" || !a.text.length || a.text.length > 1000 || /[\x00-\x08\x0b-\x1f\x7f]/.test(a.text)) throw new Error("Text must be 1–1000 printable characters (tabs/newlines allowed).");
+      // Control bytes must be rejected before passing text to native input.
+      if (typeof a.text !== "string" || !a.text.length || a.text.length > 1000 || Array.from(a.text).some(c => { const code = c.charCodeAt(0); return code < 32 && code !== 9 && code !== 10 || code === 127; })) throw new Error("Text must be 1–1000 printable characters (tabs/newlines allowed).");
       return { action: "type", snapshotId, text: a.text };
     case "key": {
       if (!Array.isArray(a.keys) || !a.keys.length || a.keys.length > 4 || !a.keys.every(k => typeof k === "string" && keys.has(k))) throw new Error("Unsupported keyboard shortcut.");

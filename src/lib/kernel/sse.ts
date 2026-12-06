@@ -5,7 +5,9 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, signal?: AbortS
   let buffer = "";
   let data: string[] = [];
   let frameSize = 0;
-  const abort = () => { void reader.cancel().catch(() => undefined); };
+  const abort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
   signal?.addEventListener("abort", abort, { once: true });
   try {
     for (;;) {
@@ -21,7 +23,8 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, signal?: AbortS
         buffer = buffer.slice(end + 1);
         if (!line) {
           if (data.length) yield data.join("\n");
-          data = []; frameSize = 0;
+          data = [];
+          frameSize = 0;
         } else if (line.startsWith("data:")) {
           const part = line.slice(5).replace(/^ /, "");
           frameSize += part.length;
@@ -29,7 +32,10 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, signal?: AbortS
           data.push(part);
         }
       }
-      if (done) { if (data.length) yield data.join("\n"); break; }
+      if (done) {
+        if (data.length) yield data.join("\n");
+        break;
+      }
     }
   } finally {
     signal?.removeEventListener("abort", abort);
@@ -37,3 +43,4 @@ export async function* readSSE(body: ReadableStream<Uint8Array>, signal?: AbortS
     reader.releaseLock();
   }
 }
+

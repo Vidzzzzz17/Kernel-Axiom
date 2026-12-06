@@ -1,4 +1,4 @@
-import packager from "@electron/packager";
+import { packager } from "@electron/packager";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";

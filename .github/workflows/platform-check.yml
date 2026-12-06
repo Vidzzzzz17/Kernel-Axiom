@@ -27,6 +27,16 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f database/ci-auth.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Generate migration with Supabase CLI
+        run: |
+          supabase --version
+          supabase init
+          supabase migration new kernel_platform
+          cp database/platform.sql supabase/migrations/*_kernel_platform.sql
+          python3 -c 'import glob,json,base64; [print("KERNEL_MIGRATION "+json.dumps({"path":p,"base64":base64.b64encode(open(p,"rb").read()).decode()})) for p in glob.glob("supabase/migrations/*_kernel_platform.sql")]'
   web:
     runs-on: ubuntu-latest
     steps:
@@ -38,8 +48,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Format source snapshot for review
         run: |
-          bunx prettier --write src/lib/server src/lib/kernel/sse.ts src/components/kernel/CloudWorkspace.tsx tests/platform.node.test.ts
-          node -e 'const fs=require("fs"); for(const p of ["src/lib/server/model-gateway.server.ts","src/lib/server/cloud.server.ts","src/lib/server/worker.server.ts","src/lib/kernel/sse.ts","src/components/kernel/CloudWorkspace.tsx","tests/platform.node.test.ts"]) console.log("KERNEL_FORMATTED "+JSON.stringify({path:p,content:fs.readFileSync(p,"utf8")}));'
+          bunx eslint . --fix || true
+          node -e 'const fs=require("fs"),cp=require("child_process"); for(const p of cp.execFileSync("git",["diff","--name-only"],{encoding:"utf8"}).trim().split("\n").filter(Boolean)) console.log("KERNEL_FORMATTED_B64 "+JSON.stringify({path:p,base64:fs.readFileSync(p).toString("base64")}));'
       - run: bun run test:platform
       - run: bun run test
       - run: bun run build

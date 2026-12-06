@@ -24,7 +24,7 @@ test("SSE cancels the underlying reader when consumer stops", async () => {
   assert.equal(cancelled, true);
 });
 test("SSE rejects oversized frames", async () => {
-  await assert.rejects(async () => { for await (const _ of readSSE(new Response("data: " + "a".repeat(270000)).body!)) {} });
+  await assert.rejects(async () => { for await (const _ of readSSE(new Response("data: " + "a".repeat(270000)).body!)) { /* Consume until the size guard rejects. */ } });
 });
 test("gateway falls back before first useful token and retains all output", async () => {
   const calls: string[] = [];
