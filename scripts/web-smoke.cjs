@@ -46,6 +46,20 @@ server.stderr.on("data", (d) => {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByText(/Cloud workspace is not configured/).waitFor();
     await page.getByRole("button", { name: "Regenerate in new branch" }).click();
+    await page.waitForFunction(
+      () =>
+        new Promise((resolve) => {
+          const open = indexedDB.open("kernel-axiom");
+          open.onsuccess = () => {
+            const db = open.result;
+            const count = db.transaction("messages").objectStore("messages").count();
+            count.onsuccess = () => {
+              resolve(count.result === 4);
+              db.close();
+            };
+          };
+        }),
+    );
     await page.getByText(/Cloud workspace is not configured/).waitFor();
     await page.getByRole("button", { name: "Regenerate in new branch" }).waitFor();
     const counts = await page.evaluate(

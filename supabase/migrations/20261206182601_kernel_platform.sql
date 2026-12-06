@@ -118,8 +118,12 @@ end $$;
 -- Service-only worker functions. Browser clients cannot claim or finalize jobs.
 create function public.kernel_claim_job() returns setof public.kernel_jobs language plpgsql security definer set search_path = '' as $$
 begin
-  update public.kernel_jobs set status='failed',error='Worker retry budget exhausted',lease_token=null,lease_until=null,updated_at=now()
-  where status='running' and lease_until<now() and attempts>=3;
+  with exhausted as (
+    update public.kernel_jobs set status='failed',error='Worker retry budget exhausted',lease_token=null,lease_until=null,updated_at=now()
+    where status='running' and lease_until<now() and attempts>=3 returning id,user_id
+  )
+  insert into public.kernel_notifications(user_id,job_id,title)
+  select user_id,id,'Task failed' from exhausted on conflict(job_id) do nothing;
   return query
   update public.kernel_jobs j set status='running',attempts=j.attempts+1,lease_token=gen_random_uuid(),lease_until=now()+interval '90 seconds',updated_at=now()
   where j.id=(select id from public.kernel_jobs where attempts<3 and

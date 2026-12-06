@@ -30,7 +30,7 @@ export function CloudWorkspace() {
   if (isDesktop()) {
     return (
       <p className="text-sm text-muted-foreground">
-        Cloud accounts are available in the web app. Desktop tasks use the model selected in Settings.
+        Cloud accounts are available in the web app. Set the desktop model under Settings.
       </p>
     );
   }
