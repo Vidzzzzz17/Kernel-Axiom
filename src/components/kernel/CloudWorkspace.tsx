@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { KButton } from "./ui";
+import { isDesktop } from "@/lib/kernel/bridge";
 
 type Agent = { id: string; name: string; instructions: string };
 type Job = {
@@ -26,6 +27,17 @@ async function api(path: string, method = "GET", body?: unknown) {
 
 /** Actual cloud records only. A missing backend is displayed as a configuration error. */
 export function CloudWorkspace() {
+  if (isDesktop()) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Cloud accounts are available in the web app. Desktop tasks use the model selected in Settings.
+      </p>
+    );
+  }
+  return <CloudAccountWorkspace />;
+}
+
+function CloudAccountWorkspace() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [signedIn, setSignedIn] = useState(false);

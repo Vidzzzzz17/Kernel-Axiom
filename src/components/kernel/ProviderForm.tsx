@@ -173,7 +173,7 @@ export function ProviderForm({
           <option value="opensource">{PROVIDER_PRESETS.opensource.label}</option>
           <optgroup label="Other connections">
             {(Object.keys(PROVIDER_PRESETS) as ProviderKind[])
-              .filter((p) => p !== "opensource" && p !== "demo")
+              .filter((p) => p !== "opensource" && p !== "demo" && !(p === "cloud" && isDesktop()))
               .map((p) => (
                 <option key={p} value={p}>
                   {PROVIDER_PRESETS[p].label}
