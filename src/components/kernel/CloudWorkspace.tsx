@@ -1,3 +1,4 @@
+import { CloudSchedules } from "./CloudSchedules";
 import { useEffect, useState } from "react";
 import { KButton } from "./ui";
 import { isDesktop } from "@/lib/kernel/bridge";
@@ -177,6 +178,7 @@ function CloudAccountWorkspace() {
         </form>
       ) : (
         <>
+          <CloudSchedules agents={agents} api={api} />
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm">{email}</span>
             <KButton disabled={busy} onClick={() => void action(refresh)}>

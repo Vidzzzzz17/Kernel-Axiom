@@ -53,6 +53,17 @@ jobs:
           find supabase/migrations -name '*_semantic_memory.sql'
       - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.test.sql
+      - name: Generate unapplied schedules migration with CLI
+        run: |
+          if ! ls supabase/migrations/*_schedules.sql >/dev/null 2>&1; then
+            supabase migration new schedules
+            cp database/schedules.sql "$(find supabase/migrations -name '*_schedules.sql')"
+          fi
+          cmp database/schedules.sql supabase/migrations/*_schedules.sql
+          printf 'SCHEDULE_MIGRATION='
+          find supabase/migrations -name '*_schedules.sql'
+      - run: psql -v ON_ERROR_STOP=1 -f database/schedules.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/schedules.test.sql
       - uses: actions/upload-artifact@v4
         with:
           name: runtime-migration
@@ -66,7 +77,7 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      - run: bunx prettier --write src/lib/server tests src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx scripts/ci-format-runtime.mjs
+      - run: bunx prettier --write src/lib/server tests src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx src/components/kernel/CloudSchedules.tsx scripts/ci-format-runtime.mjs
       - run: node scripts/ci-format-runtime.mjs
       - run: bun run test:platform
       - run: bun run test

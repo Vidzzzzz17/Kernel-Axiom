@@ -1,3 +1,4 @@
+import { validateSchedule, nextOccurrence } from "./schedule.server.ts";
 import {
   configuredProviders,
   gatewayStream,
@@ -167,6 +168,28 @@ export async function cloudHandler(
       }
       return result.status === 204 ? null : result.json();
     };
+    if (path === "schedules" && request.method === "GET")
+      return reply(await database("kernel_schedules?select=id,agent_id,name,prompt,config,enabled,next_run,last_error&order=created_at.desc&limit=25"));
+    if (path === "schedules" && request.method === "POST") {
+      const body = await readJSON(request, 32768);
+      if (typeof body.agent_id !== "string" || !uuid.test(body.agent_id))
+        throw new GatewayError("Invalid agent.", 400);
+      let config;
+      try { config = validateSchedule(body.config); }
+      catch { throw new GatewayError("Invalid schedule configuration.", 400); }
+      return reply(await database("rpc/kernel_create_schedule", "POST", {
+        agent: body.agent_id, label: textField(body, "name", 80),
+        task: textField(body, "prompt", 16000), configuration: config,
+        due: nextOccurrence(config, new Date()).toISOString(),
+      }), 201);
+    }
+    if (path.startsWith("schedules/") && request.method === "PATCH") {
+      const id = path.slice("schedules/".length);
+      const body = await readJSON(request, 1024);
+      if (!uuid.test(id) || !["pause", "resume", "delete"].includes(body.action))
+        throw new GatewayError("Invalid schedule action.", 400);
+      return reply({ updated: await database("rpc/kernel_control_schedule", "POST", { schedule: id, action: body.action }) });
+    }
     if (path === "session" && request.method === "GET")
       return reply({ id: user.id, email: user.email });
     if (path === "session" && request.method === "DELETE") {

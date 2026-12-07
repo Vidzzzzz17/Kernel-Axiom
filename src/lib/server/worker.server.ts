@@ -1,3 +1,4 @@
+import { advanceSchedule } from "./schedule.server.ts";
 import { timingSafeEqual } from "node:crypto";
 import { configuredProviders, gatewayStream, type Environment } from "./model-gateway.server.ts";
 import {
@@ -40,6 +41,9 @@ export async function workerHandler(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   let job: Job | undefined;
   try {
+    if (new URL(request.url).searchParams.get("mode") === "schedules") {
+      return Response.json(await advanceSchedule(serviceDatabase(env, fetcher), AbortSignal.any([request.signal, AbortSignal.timeout(25000)])));
+    }
     const providers = configuredProviders(env);
     if (!providers.length)
       return Response.json({ error: "Worker configuration incomplete" }, { status: 503 });
