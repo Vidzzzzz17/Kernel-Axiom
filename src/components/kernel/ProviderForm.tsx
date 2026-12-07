@@ -224,9 +224,9 @@ export function ProviderForm({
         <>
           {provider === "opensource" && (
             <p className="text-sm text-muted-foreground">
-              Legacy Pollinations connection. Availability and authentication requirements may change.
-              For configured hosted models, use Cloud workspace in the web app. Test this connection
-              before starting a task.
+              Legacy Pollinations connection. Availability and authentication requirements may
+              change. For configured hosted models, use Cloud workspace in the web app. Test this
+              connection before starting a task.
             </p>
           )}
           {provider === "openrouterfree" && (
