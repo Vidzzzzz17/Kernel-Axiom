@@ -30,7 +30,7 @@ jobs:
       - run: cmp database/platform.sql supabase/migrations/*_kernel_platform.sql
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
       - name: Generate unapplied runtime migration with CLI
         run: |
           if ! ls supabase/migrations/*_agent_runtime.sql >/dev/null 2>&1; then

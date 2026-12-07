@@ -89,13 +89,35 @@ export async function workerHandler(
         if (name === "web_search") return searchWeb(args["query"], env, signal, fetcher);
         if (name === "read_web") return readPublicPage(String(args["url"]), signal);
         if (name === "memory_search") {
-          return recallMemory(current.user_id, current.agent_id, String(args["query"]), env, db, signal, fetcher);
+          return recallMemory(
+            current.user_id,
+            current.agent_id,
+            String(args["query"]),
+            env,
+            db,
+            signal,
+            fetcher,
+          );
         }
         if (name === "agents_list")
           return db(`kernel_agents?user_id=eq.${current.user_id}&select=id,name&limit=50`);
         if (name === "memory_save" || name === "delegate_task") {
-          const committed = await db<{ memory_id?: string }>("rpc/kernel_execute_write", { ...lease, call_id: receipt.id });
-          if (committed.memory_id) await indexMemory({ id: committed.memory_id, user_id: current.user_id, content: String(args["content"]) }, env, db, signal, fetcher);
+          const committed = await db<{ memory_id?: string }>("rpc/kernel_execute_write", {
+            ...lease,
+            call_id: receipt.id,
+          });
+          if (committed.memory_id)
+            await indexMemory(
+              {
+                id: committed.memory_id,
+                user_id: current.user_id,
+                content: String(args["content"]),
+              },
+              env,
+              db,
+              signal,
+              fetcher,
+            );
           return committed;
         }
         if (name === "task_results") {

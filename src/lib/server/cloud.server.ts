@@ -188,14 +188,30 @@ export async function cloudHandler(
     if (path === "memory/search" && request.method === "POST") {
       const body = await readJSON(request, 4096);
       if (body.agent_id && !uuid.test(body.agent_id)) throw new GatewayError("Invalid agent.", 400);
-      return reply(await recallMemory(user.id, body.agent_id || null, textField(body, "query", 500), env, serviceDatabase(env, fetcher), request.signal, fetcher));
+      return reply(
+        await recallMemory(
+          user.id,
+          body.agent_id || null,
+          textField(body, "query", 500),
+          env,
+          serviceDatabase(env, fetcher),
+          request.signal,
+          fetcher,
+        ),
+      );
     }
     if (path === "memory/reindex" && request.method === "POST") {
       const config = embeddingConfig(env);
       if (!config) throw new GatewayError("Configure the hosted embedding provider first.", 503);
-      const notes = await database(`kernel_memories?user_id=eq.${user.id}&or=(embedding_model.is.null,embedding_model.neq.${config.fingerprint})&select=id,user_id,content&limit=4`);
+      const notes = await database(
+        `kernel_memories?user_id=eq.${user.id}&or=(embedding_model.is.null,embedding_model.neq.${config.fingerprint})&select=id,user_id,content&limit=4`,
+      );
       const db = serviceDatabase(env, fetcher);
-      const results = await Promise.all(notes.map((note: { id: string; user_id: string; content: string }) => indexMemory(note, env, db, request.signal, fetcher)));
+      const results = await Promise.all(
+        notes.map((note: { id: string; user_id: string; content: string }) =>
+          indexMemory(note, env, db, request.signal, fetcher),
+        ),
+      );
       return reply({ processed: results.length, results });
     }
     if (path === "approvals" && request.method === "GET")
@@ -305,18 +321,29 @@ export async function cloudHandler(
         content: textField(body, "content", 16000),
         category: textField(body, "category", 80),
       };
-      if (body.agent_id !== undefined && body.agent_id !== null && !uuid.test(body.agent_id)) throw new GatewayError("Invalid memory agent.", 400);
+      if (body.agent_id !== undefined && body.agent_id !== null && !uuid.test(body.agent_id))
+        throw new GatewayError("Invalid memory agent.", 400);
       const saved = await database(id ? target : "kernel_memories", id ? "PATCH" : "POST", {
-          ...values,
-          ...(body.agent_id !== undefined ? { agent_id: body.agent_id } : {}),
-          ...(!id ? { user_id: user.id } : {}),
-        });
+        ...values,
+        ...(body.agent_id !== undefined ? { agent_id: body.agent_id } : {}),
+        ...(!id ? { user_id: user.id } : {}),
+      });
       if (saved[0]) {
         try {
           saved[0].indexing = embeddingConfig(env)
-            ? (await indexMemory(saved[0], env, serviceDatabase(env, fetcher), request.signal, fetcher)).status
+            ? (
+                await indexMemory(
+                  saved[0],
+                  env,
+                  serviceDatabase(env, fetcher),
+                  request.signal,
+                  fetcher,
+                )
+              ).status
             : "not_configured";
-        } catch { saved[0].indexing = "failed"; }
+        } catch {
+          saved[0].indexing = "failed";
+        }
       }
       return reply(saved);
     }

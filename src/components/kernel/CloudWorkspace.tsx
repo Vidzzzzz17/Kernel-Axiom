@@ -64,7 +64,9 @@ function CloudAccountWorkspace() {
   const [memory, setMemory] = useState("");
   const [memoryAgent, setMemoryAgent] = useState("");
   const [memoryQuery, setMemoryQuery] = useState("");
-  const [memoryMatches, setMemoryMatches] = useState<{ mode: string; records: Memory[] } | null>(null);
+  const [memoryMatches, setMemoryMatches] = useState<{ mode: string; records: Memory[] } | null>(
+    null,
+  );
   const refresh = async () => {
     const values = await Promise.all([
       api("agents"),
@@ -438,18 +440,36 @@ function CloudAccountWorkspace() {
             onSubmit={(e) => {
               e.preventDefault();
               void action(async () => {
-                const saved = await api("memories", "POST", { content: memory, category: "personal", agent_id: memoryAgent || null });
-                setStatus(`Memory saved. Embedding status: ${saved[0]?.indexing ?? "unavailable"}.`);
+                const saved = await api("memories", "POST", {
+                  content: memory,
+                  category: "personal",
+                  agent_id: memoryAgent || null,
+                });
+                setStatus(
+                  `Memory saved. Embedding status: ${saved[0]?.indexing ?? "unavailable"}.`,
+                );
                 setMemory("");
                 await refresh();
               });
             }}
           >
             <h4>Cloud memory</h4>
-            <p className="text-xs text-muted-foreground">When configured, the hosted embedding provider processes saved notes for semantic recall. Deleting a note removes its stored vector.</p>
-            <select aria-label="Memory scope" className={field} value={memoryAgent} onChange={e => setMemoryAgent(e.target.value)}>
+            <p className="text-xs text-muted-foreground">
+              When configured, the hosted embedding provider processes saved notes for semantic
+              recall. Deleting a note removes its stored vector.
+            </p>
+            <select
+              aria-label="Memory scope"
+              className={field}
+              value={memoryAgent}
+              onChange={(e) => setMemoryAgent(e.target.value)}
+            >
               <option value="">Shared across my agents</option>
-              {agents.map(a => <option key={a.id} value={a.id}>{a.name} only</option>)}
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} only
+                </option>
+              ))}
             </select>
             <textarea
               aria-label="New memory"
@@ -464,20 +484,58 @@ function CloudAccountWorkspace() {
             </KButton>
           </form>
           <div className="space-y-2">
-            <input aria-label="Search cloud memory" className={field} value={memoryQuery} onChange={e => setMemoryQuery(e.target.value)} placeholder="Recall a preference or project detail" maxLength={500} />
+            <input
+              aria-label="Search cloud memory"
+              className={field}
+              value={memoryQuery}
+              onChange={(e) => setMemoryQuery(e.target.value)}
+              placeholder="Recall a preference or project detail"
+              maxLength={500}
+            />
             <div className="flex flex-wrap gap-2">
-              <KButton disabled={busy || !memoryQuery.trim()} onClick={() => void action(async () => {
-                setMemoryMatches(await api("memory/search", "POST", { query: memoryQuery, agent_id: memoryAgent || null }));
-              })}>Search memory</KButton>
-              <KButton disabled={busy} onClick={() => void action(async () => {
-                const result = await api("memory/reindex", "POST", {});
-                setStatus(`Processed ${result.processed} notes: ${result.results.map((r: { status: string }) => r.status).join(", ") || "none pending"}. Repeat to process more notes.`);
-              })}>Index pending notes</KButton>
+              <KButton
+                disabled={busy || !memoryQuery.trim()}
+                onClick={() =>
+                  void action(async () => {
+                    setMemoryMatches(
+                      await api("memory/search", "POST", {
+                        query: memoryQuery,
+                        agent_id: memoryAgent || null,
+                      }),
+                    );
+                  })
+                }
+              >
+                Search memory
+              </KButton>
+              <KButton
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const result = await api("memory/reindex", "POST", {});
+                    setStatus(
+                      `Processed ${result.processed} notes: ${result.results.map((r: { status: string }) => r.status).join(", ") || "none pending"}. Repeat to process more notes.`,
+                    );
+                  })
+                }
+              >
+                Index pending notes
+              </KButton>
             </div>
-            {memoryMatches && <div role="status" className="space-y-2 rounded-xl border border-border p-3 text-sm">
-              <p>{memoryMatches.mode === "semantic" ? "Semantic matches" : "Keyword matches (embeddings not configured)"}</p>
-              {memoryMatches.records.length ? memoryMatches.records.map(m => <p key={m.id}>{m.content}</p>) : <p>No matching indexed notes.</p>}
-            </div>}
+            {memoryMatches && (
+              <div role="status" className="space-y-2 rounded-xl border border-border p-3 text-sm">
+                <p>
+                  {memoryMatches.mode === "semantic"
+                    ? "Semantic matches"
+                    : "Keyword matches (embeddings not configured)"}
+                </p>
+                {memoryMatches.records.length ? (
+                  memoryMatches.records.map((m) => <p key={m.id}>{m.content}</p>)
+                ) : (
+                  <p>No matching indexed notes.</p>
+                )}
+              </div>
+            )}
           </div>
           {memories.map((m) => (
             <div key={m.id} className="rounded-xl border border-border p-3">
