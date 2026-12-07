@@ -62,7 +62,10 @@ jobs:
         if: ${{ !cancelled() }}
       - run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
       - run: .smoke-tools/node_modules/.bin/playwright install --with-deps chromium
-      - run: node scripts/web-smoke.cjs
+      - name: Verify persisted branching across independent browser runs
+        run: |
+          node scripts/web-smoke.cjs
+          node scripts/web-smoke.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

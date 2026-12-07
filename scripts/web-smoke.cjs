@@ -46,41 +46,53 @@ server.stderr.on("data", (d) => {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await page.getByText(/Cloud workspace is not configured/).waitFor();
     await page.getByRole("button", { name: "Regenerate in new branch" }).click();
-    await page.waitForFunction(
-      () =>
-        new Promise((resolve) => {
-          const open = indexedDB.open("kernel-axiom");
-          open.onsuccess = () => {
-            const db = open.result;
-            const count = db.transaction("messages").objectStore("messages").count();
-            count.onsuccess = () => {
-              resolve(count.result === 4);
-              db.close();
+    const snapshot = () =>
+      page.evaluate(
+        () =>
+          new Promise((resolve, reject) => {
+            const open = indexedDB.open("kernel-axiom");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const db = open.result;
+              const tx = db.transaction(["tasks", "messages"], "readonly");
+              const tasks = tx.objectStore("tasks").getAll();
+              const messages = tx.objectStore("messages").getAll();
+              tx.oncomplete = () => {
+                resolve({ tasks: tasks.result, messages: messages.result });
+                db.close();
+              };
+              tx.onabort = () => {
+                reject(tx.error);
+                db.close();
+              };
             };
-          };
-        }),
-    );
+          }),
+      );
+    // Poll awaited, committed transactions outside waitForFunction. A Promise
+    // returned by its predicate is truthy before the IndexedDB request finishes.
+    let records;
+    const deadline = Date.now() + 20000;
+    do {
+      records = await snapshot();
+      if (records.tasks.length === 2 && records.messages.length === 4) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    assert.equal(records.tasks.length, 2);
+    assert.equal(records.messages.length, 4, JSON.stringify(records));
+    for (const task of records.tasks) {
+      const messages = records.messages.filter((m) => m.taskId === task.id);
+      assert.equal(messages.length, 2);
+      assert.deepEqual(messages.map((m) => m.role).sort(), ["assistant", "user"]);
+      assert.match(
+        messages.find((m) => m.role === "assistant").content,
+        /Cloud workspace is not configured/,
+      );
+    }
+    const branch = records.tasks.find((t) => t.parentTaskId);
+    assert.ok(branch);
+    assert.ok(records.tasks.some((t) => t.id === branch.parentTaskId));
     await page.getByText(/Cloud workspace is not configured/).waitFor();
     await page.getByRole("button", { name: "Regenerate in new branch" }).waitFor();
-    const counts = await page.evaluate(
-      () =>
-        new Promise((resolve, reject) => {
-          const open = indexedDB.open("kernel-axiom");
-          open.onerror = () => reject(open.error);
-          open.onsuccess = () => {
-            const db = open.result,
-              tx = db.transaction(["tasks", "messages"], "readonly");
-            const tasks = tx.objectStore("tasks").count(),
-              messages = tx.objectStore("messages").count();
-            tx.oncomplete = () => {
-              resolve({ tasks: tasks.result, messages: messages.result });
-              db.close();
-            };
-          };
-        }),
-    );
-    assert.equal(counts.tasks, 2);
-    assert.equal(counts.messages, 4);
     fs.mkdirSync("test-results", { recursive: true });
     await page.screenshot({ path: "test-results/desktop.png", fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
