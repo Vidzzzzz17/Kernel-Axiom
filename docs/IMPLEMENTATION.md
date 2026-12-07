@@ -5,18 +5,18 @@ There is a separate, newer `Vidzzzzz17/kernel` repository deployed to kernel-orc
 
 ## Verification ledger (2026-12-07)
 
-Verified baseline commit: `ab56f2284f55aed3b998e8b4504de4b9b4cb200e`.
-[Web/database run](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47687478378) and [Windows run](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47687478439) both succeeded.
+Verified implementation commit: `b5f96d8b06bf542ca1e24745a34e087fbd5fefbb`.
+[Web/database run](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47776620031) and [Windows run](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47776620196) both succeeded.
 
 - [x] Audit source tree, current main, desktop implementation, package scripts, environment configuration and connected accounts.
 - [x] Dependency-free tests: 20 platform/research/branch/installer tests and 9 native policy/proxy tests pass locally, including the new stalled-DNS cancellation regression.
 - [x] Full lint (zero errors; existing warnings remain), frontend and Electron TypeScript, 20 Vitest tests and production builds passed in CI. Local dependency installation remains unavailable.
 - [x] PostgreSQL isolation, owner checks, quota, idempotency, service-role authorization, future scheduling, pause/resume, stale leases, retry exhaustion and notifications passed against disposable PostgreSQL 17 with an auth fixture. This is not live Supabase verification.
 - [x] Chromium smoke: onboarding, genuine missing-configuration error, persisted regeneration branch, mobile overflow check and Cloud settings. Desktop/mobile screenshots are attached to the web run.
-- [x] Packaged Windows app smoke, native input fixture, and NSIS installer build passed. [Download the Windows artifact](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47687478439/artifacts/16004121714). This is an unsigned CI installer; interactive installation/uninstallation on a clean user machine remains unverified.
+- [x] Packaged Windows app smoke, native input fixture, and NSIS installer build passed. [Download the Windows artifact](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47776620196/artifacts/16040199082). This is an unsigned CI installer; interactive installation/uninstallation on a clean user machine remains unverified.
 - [x] Vercel preview served the expected explicit 503 setup error for the unconfigured cloud workspace.
 - [ ] Real AI response, live provider fallback, live auth/RLS and browser-closed execution: blocked on configured credentials and deployed database/worker. The live inference verification command reports BLOCKED locally; it does not substitute mocked responses.
-- [ ] Re-run full CI for the latest cancellation, provider wording and verification-command changes. The run links above identify the prior verified baseline exactly.
+- [x] Full CI passed for the latest cancellation, provider wording and verification-command changes. All 163 tracked workspace files matched the pushed implementation tree before this documentation update.
 
 ## Implemented in code, not yet production verified
 
