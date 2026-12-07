@@ -17,6 +17,7 @@
     "electron:compile": "node scripts/electron.mjs compile",
     "electron:dev": "node scripts/electron.mjs dev",
     "electron:build": "node scripts/electron.mjs build",
+    "verify:inference": "node --experimental-strip-types scripts/verify-live-inference.mjs",
     "test:platform": "node --experimental-strip-types --test tests/*.node.test.ts"
   },
   "overrides": {

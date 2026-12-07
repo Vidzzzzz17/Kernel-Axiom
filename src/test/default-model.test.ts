@@ -14,7 +14,7 @@ describe("Default model", () => {
     expect(result.baseUrl).toBe("/api/opensource");
     expect(result.model).toBe("openai-fast");
   });
-  it("starts on the free open-source model with no key needed", () => {
+  it("preserves the existing legacy connection settings", () => {
     expect(DEFAULT_SETTINGS.provider).toBe("opensource");
     expect(PROVIDER_PRESETS.opensource.needsKey).toBe(false);
     expect(DEFAULT_SETTINGS.baseUrl).toBe(PROVIDER_PRESETS.opensource.baseUrl);
@@ -25,9 +25,9 @@ describe("Default model", () => {
     expect(resolveBase(PROVIDER_PRESETS.opensource.baseUrl)).toBe("/api/opensource");
   });
 
-  it("explains the open-source rate limit without mentioning workspace credits", () => {
+  it("explains legacy access failures without promising a timed recovery", () => {
     const msg = friendlyMessage("opensource", 402, "Provider error 402: FREE_LIMIT");
-    expect(msg).toContain("rate limited");
+    expect(msg).toContain("Check access and quota");
     expect(msg).not.toContain("credits");
   });
 

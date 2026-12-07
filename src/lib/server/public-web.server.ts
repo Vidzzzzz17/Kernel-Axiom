@@ -54,6 +54,26 @@ export function publicURL(value: string) {
 }
 
 type Page = { status: number; location?: string | undefined; html: string };
+// DNS lookup has no AbortSignal option. Stop awaiting it when the request expires;
+// attach both handlers so a late resolver failure cannot become unhandled.
+function awaitResolution<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    pending.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+    if (signal.aborted) abort();
+  });
+}
+
 function download(url: URL, address: string, signal: AbortSignal): Promise<Page> {
   return new Promise((resolve, reject) => {
     // Connect to the checked IP, while retaining the original host for TLS identity.
@@ -117,7 +137,10 @@ export async function readPublicPage(
   let url = publicURL(value);
   for (let redirects = 0; redirects <= 3; redirects++) {
     bounded.throwIfAborted();
-    const addresses = await resolveHost(url.hostname.replace(/^\[|\]$/g, ""));
+    const addresses = await awaitResolution(
+      resolveHost(url.hostname.replace(/^\[|\]$/g, "")),
+      bounded,
+    );
     bounded.throwIfAborted();
     if (!addresses.length || addresses.some((a) => !publicAddress(a.address)))
       throw new Error("Website resolves to a private or reserved address.");

@@ -61,6 +61,26 @@ test("website reader validates redirect destinations and pins the checked addres
     /private/,
   );
 });
+test("website cancellation does not wait for a stalled DNS resolver", async () => {
+  const controller = new AbortController();
+  let rejectLookup!: (reason: Error) => void;
+  let connected = false;
+  const result = readPublicPage(
+    "https://example.com",
+    controller.signal,
+    () => new Promise((_resolve, reject) => (rejectLookup = reject)),
+    async () => {
+      connected = true;
+      return { status: 200, html: "must not read" };
+    },
+  );
+  controller.abort(new Error("User cancelled"));
+  await assert.rejects(result, /User cancelled/);
+  rejectLookup(new Error("Late DNS failure"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(connected, false);
+});
+
 test("search returns only API-supplied source records", async () => {
   const result = await searchWeb(
     "topic",

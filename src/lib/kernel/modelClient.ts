@@ -14,7 +14,7 @@ export const PROVIDER_PRESETS: Record<
     needsKey: false,
   },
   opensource: {
-    label: "GPT-OSS · Free, no key",
+    label: "Pollinations (legacy connection)",
     baseUrl: "/api/opensource",
     model: "openai-fast",
     needsKey: false,
@@ -87,8 +87,8 @@ export function friendlyMessage(
   status: number | undefined,
   raw: string,
 ): string {
-  if (provider === "opensource" && (status === 402 || status === 429)) {
-    return "The free open-source model is rate limited. Wait about 45 seconds and try again. Availability depends on the free service.";
+  if (provider === "opensource" && [401, 402, 403, 429].includes(status ?? 0)) {
+    return "The legacy provider rejected this request. Check access and quota, or choose Cloud workspace in Model settings.";
   }
   if (status === 402)
     return "AI credits are used up for this workspace. Add credits to keep going.";

@@ -188,7 +188,7 @@ export function ProviderForm({
             disabled={busy}
             onClick={() => pick("opensource")}
           >
-            Use free GPT-OSS
+            Use legacy connection
           </KButton>
         )}
       </fieldset>
@@ -224,9 +224,9 @@ export function ProviderForm({
         <>
           {provider === "opensource" && (
             <p className="text-sm text-muted-foreground">
-              GPT-OSS 20B. Free, no key or account. Chat and approved tasks use the same model.
-              Replies may take about 45 seconds; multi-step tasks wait automatically. Requires
-              internet.
+              Legacy Pollinations connection. Availability and authentication requirements may change.
+              For configured hosted models, use Cloud workspace in the web app. Test this connection
+              before starting a task.
             </p>
           )}
           {provider === "openrouterfree" && (

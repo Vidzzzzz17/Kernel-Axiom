@@ -38,3 +38,4 @@ release
 !.env.example
 .desktop-stage/
 .smoke-tools/
+test-results/
