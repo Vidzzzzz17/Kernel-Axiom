@@ -11,11 +11,11 @@ No credentials, production data migrations or model defaults have been fabricate
 
 ## Current verification
 
-Implementation through 40f270b014c5580fd41df1aff0393e3646013885 passed:
-- [Web and database CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47853449486):
+Verified implementation commit: **cbc76e328e6dd122574c36ff4e9e53c6569098c1**. All checks below passed against committed source without CI auto-formatting:
+- [Web and database CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47908329387):
   37 dependency-free platform tests, 20 Vitest tests, web build, TypeScript,
-  lint (zero errors, eight existing warnings), Chromium regeneration/mobile smoke.
-- [Windows CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47853449393):
+  lint (zero errors, eight existing warnings), two independent Chromium regeneration/mobile runs.
+- [Windows CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47908329632):
   nine native policy/proxy tests, Electron TypeScript/build, packaged-app/native
   smoke and NSIS installer build. Clean-machine installation/uninstallation and
   code signing remain unverified.
@@ -23,9 +23,11 @@ Implementation through 40f270b014c5580fd41df1aff0393e3646013885 passed:
   agent runtime, semantic memory, schedules and connectors. These exercise real
   database transactions, RLS, permissions, replay protection and lease recovery,
   using a CI auth fixture. They do not prove a deployed Supabase setup.
-- That web run formatted source before checking it. The follow-up commit persists
-  that exact formatting, removes the temporary formatter/capture script, and
-  makes CI apply the committed migrations. Its final checks must pass separately.
+- CI applies all five committed migration files and compares them with their SQL
+  mirrors; it no longer generates missing migrations or formats source before lint.
+  The regeneration smoke awaits committed IndexedDB transactions and verifies both
+  source and branch retain user/assistant messages. An earlier async polling defect
+  in that test was fixed; the stronger test passed twice in the final run.
 - Vercel preview for 40f270b is READY. GET /api/cloud/session returned an explicit
   no-store 503 configuration error on this audit. A deployed error page is not
   successful cloud authentication or inference.
