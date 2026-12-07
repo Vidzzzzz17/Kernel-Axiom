@@ -69,13 +69,13 @@ do $$ declare c public.kernel_tool_calls; begin
 end $$;
 reset role;
 set local role service_role;
-do $$ declare j public.kernel_jobs; c public.kernel_tool_calls; result jsonb; begin
+do $$ declare j public.kernel_jobs; c public.kernel_tool_calls; delegated_result jsonb; begin
   select * into j from public.kernel_claim_job();
   select * into c from public.kernel_tool_calls where job_id=j.id and name='delegate_task';
-  result := public.kernel_execute_write(j.id,j.lease_token,c.id);
+  delegated_result := public.kernel_execute_write(j.id,j.lease_token,c.id);
   perform public.kernel_execute_write(j.id,j.lease_token,c.id);
   if (select count(*) from public.kernel_jobs where parent_id=j.id)<>1 then raise exception 'Delegation duplicated'; end if;
-  if not exists(select 1 from public.kernel_jobs where id=(result->>'job_id')::uuid and user_id=j.user_id and root_id=j.id and depth=1) then raise exception 'Delegation ownership lost'; end if;
+  if not exists(select 1 from public.kernel_jobs where id=(delegated_result->>'job_id')::uuid and user_id=j.user_id and root_id=j.id and depth=1) then raise exception 'Delegation ownership lost'; end if;
   perform public.kernel_checkpoint_job(j.id,j.lease_token,'{"version":1,"stage":"waiting_children"}',2,'children');
   if (select run_at<=now() from public.kernel_jobs where id=j.id) then raise exception 'Child wait spins immediately'; end if;
 end $$;

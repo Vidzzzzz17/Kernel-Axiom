@@ -7,6 +7,8 @@ import {
 } from "./model-gateway.server.ts";
 import { searchWeb } from "./research.server.ts";
 import { AGENT_TOOLS } from "./tool-registry.server.ts";
+import { recallMemory, indexMemory, embeddingConfig } from "./semantic-memory.server.ts";
+import { serviceDatabase } from "./service-database.server.ts";
 
 const COOKIE = "kernel_session";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -183,21 +185,47 @@ export async function cloudHandler(
     if (allowed !== true)
       throw new GatewayError("Cloud request limit reached. Try again in a minute.", 429);
     if (path === "tools" && request.method === "GET") return reply({ tools: AGENT_TOOLS });
+    if (path === "memory/search" && request.method === "POST") {
+      const body = await readJSON(request, 4096);
+      if (body.agent_id && !uuid.test(body.agent_id)) throw new GatewayError("Invalid agent.", 400);
+      return reply(await recallMemory(user.id, body.agent_id || null, textField(body, "query", 500), env, serviceDatabase(env, fetcher), request.signal, fetcher));
+    }
+    if (path === "memory/reindex" && request.method === "POST") {
+      const config = embeddingConfig(env);
+      if (!config) throw new GatewayError("Configure the hosted embedding provider first.", 503);
+      const notes = await database(`kernel_memories?user_id=eq.${user.id}&or=(embedding_model.is.null,embedding_model.neq.${config.fingerprint})&select=id,user_id,content&limit=4`);
+      const db = serviceDatabase(env, fetcher);
+      const results = await Promise.all(notes.map((note: { id: string; user_id: string; content: string }) => indexMemory(note, env, db, request.signal, fetcher)));
+      return reply({ processed: results.length, results });
+    }
     if (path === "approvals" && request.method === "GET")
-      return reply(await database(`kernel_tool_calls?user_id=eq.${user.id}&status=eq.pending&order=created_at.desc&limit=100`));
+      return reply(
+        await database(
+          `kernel_tool_calls?user_id=eq.${user.id}&status=eq.pending&order=created_at.desc&limit=100`,
+        ),
+      );
     const approval = /^approvals\/([0-9a-f-]+)$/.exec(path);
     if (approval && request.method === "POST") {
       if (!uuid.test(approval[1] ?? "")) throw new GatewayError("Invalid approval.", 400);
       const body = await readJSON(request, 4096);
-      if (!["approve", "deny"].includes(body.decision)) throw new GatewayError("Invalid decision.", 400);
-      const decided = await database("rpc/kernel_decide_tool", "POST", { call_id: approval[1], decision: body.decision });
-      if (!decided) throw new GatewayError("Approval is unavailable, expired or already decided.", 409);
+      if (!["approve", "deny"].includes(body.decision))
+        throw new GatewayError("Invalid decision.", 400);
+      const decided = await database("rpc/kernel_decide_tool", "POST", {
+        call_id: approval[1],
+        decision: body.decision,
+      });
+      if (!decided)
+        throw new GatewayError("Approval is unavailable, expired or already decided.", 409);
       return reply({ decided: true });
     }
     const activity = /^jobs\/([0-9a-f-]+)\/activity$/.exec(path);
     if (activity && request.method === "GET") {
       if (!uuid.test(activity[1] ?? "")) throw new GatewayError("Invalid job.", 400);
-      return reply(await database(`kernel_job_events?user_id=eq.${user.id}&job_id=eq.${activity[1]}&order=id.desc&limit=100`));
+      return reply(
+        await database(
+          `kernel_job_events?user_id=eq.${user.id}&job_id=eq.${activity[1]}&order=id.desc&limit=100`,
+        ),
+      );
     }
     if (path === "search" && request.method === "POST") {
       const body = await readJSON(request, 8192);
@@ -242,7 +270,11 @@ export async function cloudHandler(
     if (collection === "agents") {
       let permissions: string[] | undefined;
       if (body.allowed_tools !== undefined) {
-        if (!Array.isArray(body.allowed_tools) || body.allowed_tools.length > AGENT_TOOLS.length || body.allowed_tools.some((t: unknown) => typeof t !== "string" || !AGENT_TOOLS.includes(t)))
+        if (
+          !Array.isArray(body.allowed_tools) ||
+          body.allowed_tools.length > AGENT_TOOLS.length ||
+          body.allowed_tools.some((t: unknown) => typeof t !== "string" || !AGENT_TOOLS.includes(t))
+        )
           throw new GatewayError("Invalid agent permissions.", 400);
         permissions = [...new Set(body.allowed_tools as string[])];
       }
@@ -273,12 +305,20 @@ export async function cloudHandler(
         content: textField(body, "content", 16000),
         category: textField(body, "category", 80),
       };
-      return reply(
-        await database(id ? target : "kernel_memories", id ? "PATCH" : "POST", {
+      if (body.agent_id !== undefined && body.agent_id !== null && !uuid.test(body.agent_id)) throw new GatewayError("Invalid memory agent.", 400);
+      const saved = await database(id ? target : "kernel_memories", id ? "PATCH" : "POST", {
           ...values,
+          ...(body.agent_id !== undefined ? { agent_id: body.agent_id } : {}),
           ...(!id ? { user_id: user.id } : {}),
-        }),
-      );
+        });
+      if (saved[0]) {
+        try {
+          saved[0].indexing = embeddingConfig(env)
+            ? (await indexMemory(saved[0], env, serviceDatabase(env, fetcher), request.signal, fetcher)).status
+            : "not_configured";
+        } catch { saved[0].indexing = "failed"; }
+      }
+      return reply(saved);
     }
     if (collection === "jobs") {
       if (request.method === "POST" && !id) {

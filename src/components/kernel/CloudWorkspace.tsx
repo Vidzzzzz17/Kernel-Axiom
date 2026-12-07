@@ -62,6 +62,9 @@ function CloudAccountWorkspace() {
   const [prompt, setPrompt] = useState("");
   const [due, setDue] = useState("");
   const [memory, setMemory] = useState("");
+  const [memoryAgent, setMemoryAgent] = useState("");
+  const [memoryQuery, setMemoryQuery] = useState("");
+  const [memoryMatches, setMemoryMatches] = useState<{ mode: string; records: Memory[] } | null>(null);
   const refresh = async () => {
     const values = await Promise.all([
       api("agents"),
@@ -113,8 +116,8 @@ function CloudAccountWorkspace() {
       <div>
         <h3 className="text-lg">Cloud workspace</h3>
         <p className="text-sm text-muted-foreground">
-          Persistent agents, saved memory and permission-controlled tools. Background tasks require the
-          server worker to be configured.
+          Persistent agents, saved memory and permission-controlled tools. Background tasks require
+          the server worker to be configured.
         </p>
       </div>
       {error && (
@@ -209,6 +212,7 @@ function CloudAccountWorkspace() {
                   setNotifications([]);
                   setApprovals([]);
                   setActivity({});
+                  setMemoryMatches(null);
                 })
               }
             >
@@ -255,10 +259,21 @@ function CloudAccountWorkspace() {
             <div key={a.id} className="rounded-xl border border-border p-3">
               <strong>{a.name}</strong>
               <p className="whitespace-pre-wrap text-sm text-muted-foreground">{a.instructions}</p>
-              <EditAgentPermissions key={`${a.id}:${a.allowed_tools?.join(",")}`} initial={a.allowed_tools ?? []} disabled={busy} save={tools => action(async () => {
-                await api(`agents/${a.id}`, "PATCH", { name: a.name, instructions: a.instructions, allowed_tools: tools });
-                await refresh();
-              })} />
+              <EditAgentPermissions
+                key={`${a.id}:${a.allowed_tools?.join(",")}`}
+                initial={a.allowed_tools ?? []}
+                disabled={busy}
+                save={(tools) =>
+                  action(async () => {
+                    await api(`agents/${a.id}`, "PATCH", {
+                      name: a.name,
+                      instructions: a.instructions,
+                      allowed_tools: tools,
+                    });
+                    await refresh();
+                  })
+                }
+              />
               <KButton
                 disabled={busy}
                 onClick={() => {
@@ -327,18 +342,38 @@ function CloudAccountWorkspace() {
               Schedule task
             </KButton>
           </form>
-          {approvals.length > 0 && <section className="space-y-3" aria-label="Pending approvals">
-            <h4>Actions waiting for you</h4>
-            {approvals.map(a => <article key={a.id} className="space-y-3 rounded-xl border border-border p-3">
-              <p className="text-sm font-medium">{a.name.replaceAll("_", " ")}</p>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(a.arguments, null, 2)}</pre>
-              <p className="text-xs text-muted-foreground">Approval applies only to these exact parameters.</p>
-              <div className="flex gap-2">{["approve", "deny"].map(decision => <KButton key={decision} disabled={busy} onClick={() => void action(async () => {
-                await api(`approvals/${a.id}`, "POST", { decision });
-                await refresh();
-              })}>{decision === "approve" ? "Approve action" : "Deny action"}</KButton>)}</div>
-            </article>)}
-          </section>}
+          {approvals.length > 0 && (
+            <section className="space-y-3" aria-label="Pending approvals">
+              <h4>Actions waiting for you</h4>
+              {approvals.map((a) => (
+                <article key={a.id} className="space-y-3 rounded-xl border border-border p-3">
+                  <p className="text-sm font-medium">{a.name.replaceAll("_", " ")}</p>
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
+                    {JSON.stringify(a.arguments, null, 2)}
+                  </pre>
+                  <p className="text-xs text-muted-foreground">
+                    Approval applies only to these exact parameters.
+                  </p>
+                  <div className="flex gap-2">
+                    {["approve", "deny"].map((decision) => (
+                      <KButton
+                        key={decision}
+                        disabled={busy}
+                        onClick={() =>
+                          void action(async () => {
+                            await api(`approvals/${a.id}`, "POST", { decision });
+                            await refresh();
+                          })
+                        }
+                      >
+                        {decision === "approve" ? "Approve action" : "Deny action"}
+                      </KButton>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </section>
+          )}
           {jobs.map((j) => (
             <article key={j.id} className="space-y-2 rounded-xl border border-border p-3">
               <div className="flex justify-between gap-3">
@@ -372,15 +407,30 @@ function CloudAccountWorkspace() {
                   </>
                 )}
               </div>
-              <KButton disabled={busy} onClick={() => void action(async () => {
-                const events = await api(`jobs/${j.id}/activity`);
-                setActivity(current => ({ ...current, [j.id]: events }));
-              })}>View activity</KButton>
-              {activity[j.id] && <ol className="space-y-2 border-l border-border pl-3">{activity[j.id]!.map(event => <li key={event.id} className="text-xs">
-                <time>{new Date(event.created_at).toLocaleString()}</time>
-                <p>{event.kind.replaceAll("_", " ")}</p>
-                <pre className="whitespace-pre-wrap break-words text-muted-foreground">{JSON.stringify(event.detail)}</pre>
-              </li>)}</ol>}
+              <KButton
+                disabled={busy}
+                onClick={() =>
+                  void action(async () => {
+                    const events = await api(`jobs/${j.id}/activity`);
+                    setActivity((current) => ({ ...current, [j.id]: events }));
+                  })
+                }
+              >
+                View activity
+              </KButton>
+              {activity[j.id] && (
+                <ol className="space-y-2 border-l border-border pl-3">
+                  {activity[j.id]!.map((event) => (
+                    <li key={event.id} className="text-xs">
+                      <time>{new Date(event.created_at).toLocaleString()}</time>
+                      <p>{event.kind.replaceAll("_", " ")}</p>
+                      <pre className="whitespace-pre-wrap break-words text-muted-foreground">
+                        {JSON.stringify(event.detail)}
+                      </pre>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </article>
           ))}
           <form
@@ -388,13 +438,19 @@ function CloudAccountWorkspace() {
             onSubmit={(e) => {
               e.preventDefault();
               void action(async () => {
-                await api("memories", "POST", { content: memory, category: "personal" });
+                const saved = await api("memories", "POST", { content: memory, category: "personal", agent_id: memoryAgent || null });
+                setStatus(`Memory saved. Embedding status: ${saved[0]?.indexing ?? "unavailable"}.`);
                 setMemory("");
                 await refresh();
               });
             }}
           >
             <h4>Cloud memory</h4>
+            <p className="text-xs text-muted-foreground">When configured, the hosted embedding provider processes saved notes for semantic recall. Deleting a note removes its stored vector.</p>
+            <select aria-label="Memory scope" className={field} value={memoryAgent} onChange={e => setMemoryAgent(e.target.value)}>
+              <option value="">Shared across my agents</option>
+              {agents.map(a => <option key={a.id} value={a.id}>{a.name} only</option>)}
+            </select>
             <textarea
               aria-label="New memory"
               className={field}
@@ -407,6 +463,22 @@ function CloudAccountWorkspace() {
               Save memory
             </KButton>
           </form>
+          <div className="space-y-2">
+            <input aria-label="Search cloud memory" className={field} value={memoryQuery} onChange={e => setMemoryQuery(e.target.value)} placeholder="Recall a preference or project detail" maxLength={500} />
+            <div className="flex flex-wrap gap-2">
+              <KButton disabled={busy || !memoryQuery.trim()} onClick={() => void action(async () => {
+                setMemoryMatches(await api("memory/search", "POST", { query: memoryQuery, agent_id: memoryAgent || null }));
+              })}>Search memory</KButton>
+              <KButton disabled={busy} onClick={() => void action(async () => {
+                const result = await api("memory/reindex", "POST", {});
+                setStatus(`Processed ${result.processed} notes: ${result.results.map((r: { status: string }) => r.status).join(", ") || "none pending"}. Repeat to process more notes.`);
+              })}>Index pending notes</KButton>
+            </div>
+            {memoryMatches && <div role="status" className="space-y-2 rounded-xl border border-border p-3 text-sm">
+              <p>{memoryMatches.mode === "semantic" ? "Semantic matches" : "Keyword matches (embeddings not configured)"}</p>
+              {memoryMatches.records.length ? memoryMatches.records.map(m => <p key={m.id}>{m.content}</p>) : <p>No matching indexed notes.</p>}
+            </div>}
+          </div>
           {memories.map((m) => (
             <div key={m.id} className="rounded-xl border border-border p-3">
               <p className="whitespace-pre-wrap text-sm">{m.content}</p>

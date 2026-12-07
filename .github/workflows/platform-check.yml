@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: disposable-ci-password
         ports: ["5432:5432"]
@@ -42,10 +42,21 @@ jobs:
           find supabase/migrations -name '*_agent_runtime.sql'
       - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.test.sql
+      - name: Generate unapplied memory migration with CLI
+        run: |
+          if ! ls supabase/migrations/*_semantic_memory.sql >/dev/null 2>&1; then
+            supabase migration new semantic_memory
+            cp database/semantic-memory.sql "$(find supabase/migrations -name '*_semantic_memory.sql')"
+          fi
+          cmp database/semantic-memory.sql supabase/migrations/*_semantic_memory.sql
+          printf 'MEMORY_MIGRATION='
+          find supabase/migrations -name '*_semantic_memory.sql'
+      - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.test.sql
       - uses: actions/upload-artifact@v4
         with:
           name: runtime-migration
-          path: supabase/migrations/*_agent_runtime.sql
+          path: supabase/migrations/*.sql
   web:
     runs-on: ubuntu-24.04
     steps:
@@ -55,7 +66,7 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      - run: bunx prettier --write src/lib/server/agent-runtime.server.ts src/lib/server/tool-registry.server.ts src/lib/server/service-database.server.ts src/lib/server/worker.server.ts src/lib/server/cloud.server.ts src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx tests/agent-runtime.node.test.ts
+      - run: bunx prettier --write src/lib/server tests src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx scripts/ci-format-runtime.mjs
       - run: node scripts/ci-format-runtime.mjs
       - run: bun run test:platform
       - run: bun run test
