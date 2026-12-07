@@ -120,6 +120,10 @@ function observedSources(name: string, observation: unknown): string[] {
   if (name === "read_web" && typeof result?.url === "string") return [result.url];
   if (name === "web_search" && Array.isArray(result?.urls))
     return result.urls.filter((u) => typeof u === "string");
+  if (name === "github_repositories") {
+    const repos = (observation as { repositories?: { url?: string }[] })?.repositories;
+    return Array.isArray(repos) ? repos.flatMap(r => typeof r.url === "string" && r.url ? [r.url] : []) : [];
+  }
   return [];
 }
 

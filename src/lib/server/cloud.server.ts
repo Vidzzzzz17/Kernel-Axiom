@@ -1,3 +1,4 @@
+import { beginGithub, finishGithub, disconnectGithub, githubConfigured } from "./connectors.server.ts";
 import { validateSchedule, nextOccurrence } from "./schedule.server.ts";
 import {
   configuredProviders,
@@ -60,7 +61,7 @@ export function checkOrigin(request: Request) {
     throw new GatewayError("Same-origin request required.", 403);
 }
 function cookie(request: Request, token = "", age = 0) {
-  return `${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/api/cloud; Max-Age=${Math.max(0, Math.min(age, 3600))}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
+  return `${COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/cloud; Max-Age=${Math.max(0, Math.min(age, 3600))}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
 }
 function textField(body: Record<string, unknown>, name: string, max: number) {
   const value = body[name];
@@ -168,6 +169,23 @@ export async function cloudHandler(
       }
       return result.status === 204 ? null : result.json();
     };
+    if (path === "session" && request.method === "GET")
+      return reply({ id: user.id, email: user.email });
+    if (path === "session" && request.method === "DELETE") {
+      const result = await fetcher(`${user.url}/auth/v1/logout`, {
+        method: "POST",
+        headers: { apikey: user.key, Authorization: `Bearer ${user.token}` },
+        signal: AbortSignal.timeout(8000),
+        redirect: "error",
+      });
+      if (!result.ok)
+        throw new GatewayError("Session revocation failed. Try signing out again.", 503);
+      return reply({ signedOut: true }, 200, { "Set-Cookie": cookie(request) });
+    }
+    // Atomic database quota: every authenticated API operation consumes budget.
+    const allowed = await database("rpc/kernel_consume_quota", "POST", {});
+    if (allowed !== true)
+      throw new GatewayError("Cloud request limit reached. Try again in a minute.", 429);
     if (path === "schedules" && request.method === "GET")
       return reply(await database("kernel_schedules?select=id,agent_id,name,prompt,config,enabled,next_run,last_error&order=created_at.desc&limit=25"));
     if (path === "schedules" && request.method === "POST") {
@@ -190,23 +208,16 @@ export async function cloudHandler(
         throw new GatewayError("Invalid schedule action.", 400);
       return reply({ updated: await database("rpc/kernel_control_schedule", "POST", { schedule: id, action: body.action }) });
     }
-    if (path === "session" && request.method === "GET")
-      return reply({ id: user.id, email: user.email });
-    if (path === "session" && request.method === "DELETE") {
-      const result = await fetcher(`${user.url}/auth/v1/logout`, {
-        method: "POST",
-        headers: { apikey: user.key, Authorization: `Bearer ${user.token}` },
-        signal: AbortSignal.timeout(8000),
-        redirect: "error",
-      });
-      if (!result.ok)
-        throw new GatewayError("Session revocation failed. Try signing out again.", 503);
-      return reply({ signedOut: true }, 200, { "Set-Cookie": cookie(request) });
+    if (path === "connectors" && request.method === "GET")
+      return reply({ githubConfigured: githubConfigured(env), connections: await database("kernel_connections?select=provider,account_label,scopes,connected_at") });
+    if (path === "connectors/github/start" && request.method === "POST")
+      return reply(await beginGithub(user.id, env, serviceDatabase(env, fetcher)));
+    if (path === "connectors/github/callback" && request.method === "GET") {
+      const origin = await finishGithub(user.id, new URL(request.url).searchParams, env, serviceDatabase(env, fetcher), fetcher);
+      return new Response(null, { status: 303, headers: { Location: origin + "/", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
     }
-    // Atomic database quota: every authenticated API operation consumes budget.
-    const allowed = await database("rpc/kernel_consume_quota", "POST", {});
-    if (allowed !== true)
-      throw new GatewayError("Cloud request limit reached. Try again in a minute.", 429);
+    if (path === "connectors/github" && request.method === "DELETE")
+      return reply(await disconnectGithub(user.id, env, serviceDatabase(env, fetcher), fetcher));
     if (path === "tools" && request.method === "GET") return reply({ tools: AGENT_TOOLS });
     if (path === "memory/search" && request.method === "POST") {
       const body = await readJSON(request, 4096);

@@ -8,6 +8,7 @@ const labels: Record<string, string> = {
   memory_save: "Propose new memories (approval required)",
   agents_list: "Discover my agents",
   delegate_task: "Delegate tasks (approval required)",
+  github_repositories: "Read my public GitHub repository list",
   task_results: "Collect delegated results",
 };
 export function ToolPermissions({

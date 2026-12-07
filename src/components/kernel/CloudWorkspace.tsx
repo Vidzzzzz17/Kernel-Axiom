@@ -1,3 +1,4 @@
+import { CloudConnectors } from "./CloudConnectors";
 import { CloudSchedules } from "./CloudSchedules";
 import { useEffect, useState } from "react";
 import { KButton } from "./ui";
@@ -178,6 +179,7 @@ function CloudAccountWorkspace() {
         </form>
       ) : (
         <>
+          <CloudConnectors api={api} />
           <CloudSchedules agents={agents} api={api} />
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm">{email}</span>

@@ -64,6 +64,17 @@ jobs:
           find supabase/migrations -name '*_schedules.sql'
       - run: psql -v ON_ERROR_STOP=1 -f database/schedules.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/schedules.test.sql
+      - name: Generate unapplied connectors migration with CLI
+        run: |
+          if ! ls supabase/migrations/*_connectors.sql >/dev/null 2>&1; then
+            supabase migration new connectors
+            cp database/connectors.sql "$(find supabase/migrations -name '*_connectors.sql')"
+          fi
+          cmp database/connectors.sql supabase/migrations/*_connectors.sql
+          printf 'CONNECTOR_MIGRATION='
+          find supabase/migrations -name '*_connectors.sql'
+      - run: psql -v ON_ERROR_STOP=1 -f database/connectors.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/connectors.test.sql
       - uses: actions/upload-artifact@v4
         with:
           name: runtime-migration
@@ -77,7 +88,7 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      - run: bunx prettier --write src/lib/server tests src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx src/components/kernel/CloudSchedules.tsx scripts/ci-format-runtime.mjs
+      - run: bunx prettier --write src/lib/server tests src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx src/components/kernel/CloudSchedules.tsx src/components/kernel/CloudConnectors.tsx src/components/kernel/KernelApp.tsx scripts/ci-format-runtime.mjs
       - run: node scripts/ci-format-runtime.mjs
       - run: bun run test:platform
       - run: bun run test

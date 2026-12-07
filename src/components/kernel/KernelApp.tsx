@@ -92,11 +92,13 @@ export function KernelApp() {
   const [restOrb, setRestOrb] = useState<OrbState>("looking");
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
   const steerRef = useRef<string[]>([]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
-  const running = !!run && !["done", "celebrating", "error", "paused"].includes(run.orb);
+  // A response remains active until its final message is durably stored.
+  const running = !!run;
   useEffect(() => {
     void window.kernel?.computer
       ?.status()
@@ -137,10 +139,12 @@ export function KernelApp() {
 
   const send = useCallback(
     async (text: string, targetTaskId?: string) => {
-      if (running) {
+      if (sendingRef.current) {
         steerRef.current.push(text);
         return;
       }
+      sendingRef.current = true;
+      try {
       const s = settings ?? DEFAULT_SETTINGS;
       let taskId = targetTaskId ?? activeId;
       const ts = Date.now();
@@ -233,8 +237,13 @@ export function KernelApp() {
       setRun(null);
       setTimeout(() => setRestOrb("idle"), 2400);
       composerRef.current?.focus();
+      } finally {
+        sendingRef.current = false;
+        abortRef.current = null;
+        setRun(null);
+      }
     },
-    [running, settings, activeId, isMobile],
+    [settings, activeId, isMobile],
   );
 
   const stop = () => abortRef.current?.abort();
