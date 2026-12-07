@@ -145,98 +145,103 @@ export function KernelApp() {
       }
       sendingRef.current = true;
       try {
-      const s = settings ?? DEFAULT_SETTINGS;
-      let taskId = targetTaskId ?? activeId;
-      const ts = Date.now();
-      if (!taskId) {
-        taskId = uid();
-        await db.tasks.put({ id: taskId, title: text.slice(0, 48), createdAt: ts, updatedAt: ts });
-        setActiveId(taskId);
-      } else await db.tasks.update(taskId, { updatedAt: ts });
-      const history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
-      await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
+        const s = settings ?? DEFAULT_SETTINGS;
+        let taskId = targetTaskId ?? activeId;
+        const ts = Date.now();
+        if (!taskId) {
+          taskId = uid();
+          await db.tasks.put({
+            id: taskId,
+            title: text.slice(0, 48),
+            createdAt: ts,
+            updatedAt: ts,
+          });
+          setActiveId(taskId);
+        } else await db.tasks.update(taskId, { updatedAt: ts });
+        const history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
+        await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
 
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      steerRef.current = [];
-      setView(EMPTY_VIEW);
-      const state: RunState = {
-        taskId,
-        orb: "thinking",
-        label: "Working",
-        steps: [],
-        text: "",
-        approvals: [],
-        startedAt: ts,
-      };
-      setRun({ ...state });
-      const commit = () =>
-        setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
+        const ctrl = new AbortController();
+        abortRef.current = ctrl;
+        steerRef.current = [];
+        setView(EMPTY_VIEW);
+        const state: RunState = {
+          taskId,
+          orb: "thinking",
+          label: "Working",
+          steps: [],
+          text: "",
+          approvals: [],
+          startedAt: ts,
+        };
+        setRun({ ...state });
+        const commit = () =>
+          setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
 
-      try {
-        await runAgent({
-          prompt: text,
-          history,
-          settings: s,
-          signal: ctrl.signal,
-          takeSteer: () => steerRef.current.splice(0),
-          requestApproval: (req) =>
-            new Promise<boolean>((resolve) => {
-              if (ctrl.signal.aborted) {
-                resolve(false);
-                return;
+        try {
+          await runAgent({
+            prompt: text,
+            history,
+            settings: s,
+            signal: ctrl.signal,
+            takeSteer: () => steerRef.current.splice(0),
+            requestApproval: (req) =>
+              new Promise<boolean>((resolve) => {
+                if (ctrl.signal.aborted) {
+                  resolve(false);
+                  return;
+                }
+                const done = (ok: boolean) => {
+                  ctrl.signal.removeEventListener("abort", cancelled);
+                  setPending(null);
+                  resolve(ok);
+                };
+                const cancelled = () => done(false);
+                ctrl.signal.addEventListener("abort", cancelled, { once: true });
+                setPending({ req, resolve: done });
+              }),
+            emit: (e) => {
+              if (e.type === "status") Object.assign(state, { orb: e.orb, label: e.label });
+              if (e.type === "text") state.text += e.delta;
+              if (e.type === "step") {
+                const i = state.steps.findIndex((x) => x.id === e.step.id);
+                if (i >= 0) state.steps[i] = { ...e.step };
+                else state.steps.push({ ...e.step });
               }
-              const done = (ok: boolean) => {
-                ctrl.signal.removeEventListener("abort", cancelled);
-                setPending(null);
-                resolve(ok);
-              };
-              const cancelled = () => done(false);
-              ctrl.signal.addEventListener("abort", cancelled, { once: true });
-              setPending({ req, resolve: done });
-            }),
-          emit: (e) => {
-            if (e.type === "status") Object.assign(state, { orb: e.orb, label: e.label });
-            if (e.type === "text") state.text += e.delta;
-            if (e.type === "step") {
-              const i = state.steps.findIndex((x) => x.id === e.step.id);
-              if (i >= 0) state.steps[i] = { ...e.step };
-              else state.steps.push({ ...e.step });
-            }
-            if (e.type === "approval-result") state.approvals.push(e.record);
-            if (e.type === "workspace") {
-              setView((v) => ({ ...v, ...e.patch }));
-              if (e.patch.url && !isMobile) setWsOpen(true);
-            }
-            commit();
-          },
-        });
-      } catch (err) {
-        if ((err as Error).name === "AbortError") {
-          if (state.orb !== "paused") Object.assign(state, { orb: "done", label: "Stopped" });
-          state.text += state.text ? "\n\n_Stopped._" : "_Stopped._";
-        } else {
-          Object.assign(state, { orb: "error", label: "Error" });
-          state.text += `\n\n${(err as Error).message}`;
+              if (e.type === "approval-result") state.approvals.push(e.record);
+              if (e.type === "workspace") {
+                setView((v) => ({ ...v, ...e.patch }));
+                if (e.patch.url && !isMobile) setWsOpen(true);
+              }
+              commit();
+            },
+          });
+        } catch (err) {
+          if ((err as Error).name === "AbortError") {
+            if (state.orb !== "paused") Object.assign(state, { orb: "done", label: "Stopped" });
+            state.text += state.text ? "\n\n_Stopped._" : "_Stopped._";
+          } else {
+            Object.assign(state, { orb: "error", label: "Error" });
+            state.text += `\n\n${(err as Error).message}`;
+          }
+          state.steps = state.steps.map((x) =>
+            x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x,
+          );
+          commit();
         }
-        state.steps = state.steps.map((x) =>
-          x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x,
-        );
-        commit();
-      }
-      await db.messages.put({
-        id: uid(),
-        taskId,
-        role: "assistant",
-        content: state.text,
-        steps: state.steps,
-        approvals: state.approvals,
-        createdAt: Date.now(),
-      });
-      setRestOrb(state.orb);
-      setRun(null);
-      setTimeout(() => setRestOrb("idle"), 2400);
-      composerRef.current?.focus();
+        await db.messages.put({
+          id: uid(),
+          taskId,
+          role: "assistant",
+          content: state.text,
+          steps: state.steps,
+          approvals: state.approvals,
+          createdAt: Date.now(),
+        });
+        setRestOrb(state.orb);
+        setRun(null);
+        setTimeout(() => setRestOrb("idle"), 2400);
+        composerRef.current?.focus();
       } finally {
         sendingRef.current = false;
         abortRef.current = null;

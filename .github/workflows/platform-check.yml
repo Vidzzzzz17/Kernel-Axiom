@@ -25,55 +25,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: psql -v ON_ERROR_STOP=1 -f database/ci-auth.sql
-      - run: psql -v ON_ERROR_STOP=1 -f database/platform.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206182601_kernel_platform.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
       - run: cmp database/platform.sql supabase/migrations/*_kernel_platform.sql
-      - uses: supabase/setup-cli@v1
-        with:
-          version: 3.5.0
-      - name: Generate unapplied runtime migration with CLI
-        run: |
-          if ! ls supabase/migrations/*_agent_runtime.sql >/dev/null 2>&1; then
-            supabase migration new agent_runtime
-            cp database/agent-runtime.sql "$(find supabase/migrations -name '*_agent_runtime.sql')"
-          fi
-          cmp database/agent-runtime.sql supabase/migrations/*_agent_runtime.sql
-          printf 'MIGRATION_FILE='
-          find supabase/migrations -name '*_agent_runtime.sql'
-      - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.sql
+      - run: cmp database/agent-runtime.sql supabase/migrations/*_agent_runtime.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207085149_agent_runtime.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.test.sql
-      - name: Generate unapplied memory migration with CLI
-        run: |
-          if ! ls supabase/migrations/*_semantic_memory.sql >/dev/null 2>&1; then
-            supabase migration new semantic_memory
-            cp database/semantic-memory.sql "$(find supabase/migrations -name '*_semantic_memory.sql')"
-          fi
-          cmp database/semantic-memory.sql supabase/migrations/*_semantic_memory.sql
-          printf 'MEMORY_MIGRATION='
-          find supabase/migrations -name '*_semantic_memory.sql'
-      - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.sql
+      - run: cmp database/semantic-memory.sql supabase/migrations/*_semantic_memory.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207151129_semantic_memory.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.test.sql
-      - name: Generate unapplied schedules migration with CLI
-        run: |
-          if ! ls supabase/migrations/*_schedules.sql >/dev/null 2>&1; then
-            supabase migration new schedules
-            cp database/schedules.sql "$(find supabase/migrations -name '*_schedules.sql')"
-          fi
-          cmp database/schedules.sql supabase/migrations/*_schedules.sql
-          printf 'SCHEDULE_MIGRATION='
-          find supabase/migrations -name '*_schedules.sql'
-      - run: psql -v ON_ERROR_STOP=1 -f database/schedules.sql
+      - run: cmp database/schedules.sql supabase/migrations/*_schedules.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207151830_schedules.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/schedules.test.sql
-      - name: Generate unapplied connectors migration with CLI
-        run: |
-          if ! ls supabase/migrations/*_connectors.sql >/dev/null 2>&1; then
-            supabase migration new connectors
-            cp database/connectors.sql "$(find supabase/migrations -name '*_connectors.sql')"
-          fi
-          cmp database/connectors.sql supabase/migrations/*_connectors.sql
-          printf 'CONNECTOR_MIGRATION='
-          find supabase/migrations -name '*_connectors.sql'
-      - run: psql -v ON_ERROR_STOP=1 -f database/connectors.sql
+      - run: cmp database/connectors.sql supabase/migrations/*_connectors.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207152351_connectors.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/connectors.test.sql
       - uses: actions/upload-artifact@v4
         with:
@@ -88,8 +53,6 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      - run: bunx prettier --write src/lib/server tests src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx src/components/kernel/CloudSchedules.tsx src/components/kernel/CloudConnectors.tsx src/components/kernel/KernelApp.tsx scripts/ci-format-runtime.mjs
-      - run: node scripts/ci-format-runtime.mjs
       - run: bun run test:platform
       - run: bun run test
       - run: bun run build

@@ -96,7 +96,8 @@ export async function workerHandler(
         });
       },
       execute: async (name, args, receipt) => {
-        if (name === "github_repositories") return githubRepositories(current.user_id, env, db, signal, fetcher);
+        if (name === "github_repositories")
+          return githubRepositories(current.user_id, env, db, signal, fetcher);
         if (name === "web_search") return searchWeb(args["query"], env, signal, fetcher);
         if (name === "read_web") return readPublicPage(String(args["url"]), signal);
         if (name === "memory_search") {

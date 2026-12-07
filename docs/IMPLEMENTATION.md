@@ -1,74 +1,181 @@
 # Autonomous platform implementation record
 
-Target: `Vidzzzzz17/Kernel-Axiom`, starting at main `2eeab3bcf0cedeae51eb9cb2eec16f408f6cae71`.
-There is a separate, newer `Vidzzzzz17/kernel` repository deployed to kernel-orcin.vercel.app. Its Design Lab and waiting-reply message are not present in this repository. Do not claim to have fixed that deployment by changing this one. Repository consolidation is awaiting the owner's decision.
+Updated 2026-12-08 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
+ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
+**codex/autonomous-platform**, existing **draft PR #3**. Initial main:
+2eeab3bcf0cedeae51eb9cb2eec16f408f6cae71. See [repository boundaries](REPOSITORIES.md).
 
-## Verification ledger (2026-12-07)
+**The master prompt is not complete. This is not yet a production-verified Dots/Grokbot equivalent.**
+Keep implementation, integration tests and production evidence separate.
+No credentials, production data migrations or model defaults have been fabricated.
 
-Verified implementation commit: `b5f96d8b06bf542ca1e24745a34e087fbd5fefbb`.
-[Web/database run](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47776620031) and [Windows run](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47776620196) both succeeded.
+## Current verification
 
-- [x] Audit source tree, current main, desktop implementation, package scripts, environment configuration and connected accounts.
-- [x] Dependency-free tests: 20 platform/research/branch/installer tests and 9 native policy/proxy tests pass locally, including the new stalled-DNS cancellation regression.
-- [x] Full lint (zero errors; existing warnings remain), frontend and Electron TypeScript, 20 Vitest tests and production builds passed in CI. Local dependency installation remains unavailable.
-- [x] PostgreSQL isolation, owner checks, quota, idempotency, service-role authorization, future scheduling, pause/resume, stale leases, retry exhaustion and notifications passed against disposable PostgreSQL 17 with an auth fixture. This is not live Supabase verification.
-- [x] Chromium smoke: onboarding, genuine missing-configuration error, persisted regeneration branch, mobile overflow check and Cloud settings. Desktop/mobile screenshots are attached to the web run.
-- [x] Packaged Windows app smoke, native input fixture, and NSIS installer build passed. [Download the Windows artifact](https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/47776620196/artifacts/16040199082). This is an unsigned CI installer; interactive installation/uninstallation on a clean user machine remains unverified.
-- [x] Vercel preview served the expected explicit 503 setup error for the unconfigured cloud workspace.
-- [ ] Real AI response, live provider fallback, live auth/RLS and browser-closed execution: blocked on configured credentials and deployed database/worker. The live inference verification command reports BLOCKED locally; it does not substitute mocked responses.
-- [x] Full CI passed for the latest cancellation, provider wording and verification-command changes. All 163 tracked workspace files matched the pushed implementation tree before this documentation update.
+Implementation through 40f270b014c5580fd41df1aff0393e3646013885 passed:
+- [Web and database CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47853449486):
+  37 dependency-free platform tests, 20 Vitest tests, web build, TypeScript,
+  lint (zero errors, eight existing warnings), Chromium regeneration/mobile smoke.
+- [Windows CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47853449393):
+  nine native policy/proxy tests, Electron TypeScript/build, packaged-app/native
+  smoke and NSIS installer build. Clean-machine installation/uninstallation and
+  code signing remain unverified.
+- Five SQL suites against disposable PostgreSQL 17 plus pgvector: platform,
+  agent runtime, semantic memory, schedules and connectors. These exercise real
+  database transactions, RLS, permissions, replay protection and lease recovery,
+  using a CI auth fixture. They do not prove a deployed Supabase setup.
+- That web run formatted source before checking it. The follow-up commit persists
+  that exact formatting, removes the temporary formatter/capture script, and
+  makes CI apply the committed migrations. Its final checks must pass separately.
+- Vercel preview for 40f270b is READY. GET /api/cloud/session returned an explicit
+  no-store 503 configuration error on this audit. A deployed error page is not
+  successful cloud authentication or inference.
 
-## Implemented in code, not yet production verified
+## Feature ledger
 
-- Server-only Groq, OpenRouter, Gemini and compatible-provider gateway; explicit server model allowlist; provider health endpoint; bounded streaming; cancellation; fallback before first useful output only.
-- Shared bounded SSE decoder fixes partial UTF-8/final-frame loss and detects truncated replies instead of silently accepting partial output.
-- Supabase password sign-in with HttpOnly, SameSite cookies; server-verified user identity; same-origin mutation checks; owner-scoped REST calls; atomic database quota.
-- Cloud settings workspace with actual agent, task, memory and notification records; one-time schedules stored in UTC with an IANA timezone; pause/resume/terminate; memory edit/delete; bounded data export.
-- CLI-generated migration supabase/migrations/20261206182601_kernel_platform.sql with RLS, composite owner foreign keys, private quota table, idempotent enqueue, service-only job claims, lease recovery, bounded retries and transactional completion notifications.
-- Bounded server worker for **text analysis/planning only**. It has no external-action or desktop tools. A scheduler must call it; there are no simulated background timers.
-- Removed simulated agent execution and the orb showcase from Settings; old demo settings migrate to the existing free provider.
-- Repaired duplicated/malformed release workflow and switched Windows packaging to Electron Packager + system NSIS, preserving the native smoke-test gate.
+“Contract” means deterministic provider fixtures, not an external service login
+or response. “Database” means the disposable PostgreSQL integration suites.
+No new cloud capability below is production-verified.
 
-- Conversation editing and regeneration create a new local branch, preserving original messages. Pure branch-selection tests and persisted regeneration browser E2E pass.
-- Real Brave search adapter returns structured source records; cloud chat uses it when configured. Public website reads now validate DNS, pin the checked IP, reject private/reserved addresses and revalidate redirects. Four security/search tests pass, including cancellation while DNS is stalled.
-- Preview GET /api/cloud/session returns an explicit 503 configuration error without credentials, verified on Vercel.
+| Requirement / feature | Implemented | Integration-tested | Production-verified |
+| --- | --- | --- | --- |
+| Existing repository audit and preservation | Yes for this branch; other repositories mapped separately | Existing builds/tests preserved | No cross-repository consolidation |
+| Groq, OpenRouter, Gemini, compatible model gateway | Yes: server keys/models, SSE cancellation, pre-output fallback, health | Contract and missing-config browser tests | Blocked: provider keys/models absent |
+| Chat retry, edit and regeneration | Local branching retained; response stays active until final persistence | Branch unit tests and real IndexedDB/browser regeneration | No hosted authenticated chat test |
+| Bounded autonomous loop | Yes: plan, tool requests, observations, review, finish evidence, checkpoints | Runtime contract tests plus database receipts/leases | Blocked: live model and deployed worker |
+| Secure tool registry | Typed parameters, agent grants, limits, exact-action approvals, immutable intents, audit | Schema/rejection tests and database role/replay tests | Not verified live |
+| Real research tool adapters | Brave search and SSRF-safe public page reading wired to worker | Contract, DNS/redirect/cancellation tests | No authorized live search-provider test |
+| Durable semantic memory | Hosted embeddings, model/dimension fingerprint, owner/agent recall, edit invalidation, delete protection | Provider contracts and real pgvector retrieval/isolation | Blocked: embedding provider and Supabase |
+| Memory management | User/agent notes, search, edit/delete, bounded reindex UI | API/SQL contracts; UI builds | Automatic conversation consolidation remains absent |
+| One-time and recurring schedules | Daily, selected weekdays, anchored intervals, IANA zones, DST handling | Timezone tests plus real lease/deduplication/recovery SQL | Blocked: deployed scheduler |
+| Conditional monitoring | Public text change and phrase transition checks, permission rechecks, baseline | Reader contract and revoked-permission SQL | No real scheduled monitoring run |
+| Delegation and coordination | Approved owned-agent child tasks, result collection, depth/descendant bounds | Runtime/SQL tests, atomic replay protection | No live multi-agent task |
+| Notifications and activity | Durable approval/completion/failure notifications; audit activity UI | Real database tests | No email or realtime push verification |
+| GitHub OAuth | PKCE/state, encrypted owner-bound vault, callback, status, disconnect, public repository tool | Crypto/provider contracts and real SQL state/owner isolation | Blocked: OAuth app credentials and login |
+| Other connectors | Not implemented | No | No |
+| Ether 01 default | Not enabled; actual Qwen pipeline contract audited | Not integrated with this runtime | Blocked: live backend, credentials and tool-call compatibility |
+| Computer control | Existing consent-gated Windows accessibility/input/workspace tools retained | Native policy + packaged Windows fixture | Physical user workflows and broader screen/app tools incomplete |
+| Voice, artifacts and advanced chat | Existing browser voice/local workspace retained; expanded requested feature set incomplete | Existing unit/build smoke only | Physical microphone/live voice/sandbox not verified |
+| Premium responsive UI | Cloud features integrated into existing settings; no new showcase | Mobile overflow and desktop browser smoke | Full accessibility/device audit outstanding |
+| Supabase security | Owner RLS/composite FKs; service-only worker/vault RPCs; quota; same-origin mutations | Real database suites | No live two-account Supabase test |
+| Export/deletion/privacy | Existing bounded export and note/agent/task controls retained | Existing tests only | Full account deletion and paginated export incomplete |
+| Deployment and installer | Preview builds; unsigned NSIS output | CI passes listed above | No production promotion or live autonomous verification |
 
-## Remaining work (do not mark complete without evidence)
+## Runtime behavior and limits
 
-- [ ] Repository consolidation decision; repair the actual kernel-orcin chat path and remove its Design Lab if selected.
-- [ ] Full cloud account lifecycle (registration/recovery, refresh rotation, per-device revocation) and desktop cloud sign-in. Current cloud login is web-only, existing Supabase accounts, one-hour sessions.
-- [ ] Durable cloud conversations, branching/edit/regenerate/search, temporary chats, projects, pins, authenticated shares and comparisons. Existing local chats remain intact.
-- [ ] Vector embeddings, semantic recall, conversation memory, consolidation and agent-specific workspace memory. Current cloud memory is user-owned text; automatic recall uses the latest eight notes.
-- [ ] Recurring DST-aware schedules, event/conditional monitoring, delegation, agent communication, progress events, proactive recommendations and execution audit timeline.
-- [ ] Live web/news/deep research with verifiable citations; website/document/image/PDF analysis and authorized social APIs.
-- [ ] Connector OAuth/token vault and complete Gmail/Calendar/Drive/Docs/Sheets/GitHub/Notion/Slack/Discord/Outlook/OneDrive/REST/MCP flows. No placeholder connected states.
-- [ ] Sandboxed code execution, artifacts/previews and attachments; advanced voice and real-time voice; broader responsive coverage and accessibility checks.
-- [ ] Extend desktop tools for screen images, application launching and multistep workflows. Existing consent-protected Windows accessibility/input bridge remains; it is not an OS sandbox.
-- [ ] Email delivery, usage dashboard, complete account deletion/export pagination and production observability.
-- [ ] Licensed Bluma/Skiper/Bencho effects integrated into product components; no copied third-party assets have been added.
+The text-only worker has been replaced. Each authenticated worker invocation
+claims one leased task, restores its checkpoint and runs at most a 40-second
+batch. The job has a 24-turn, 32-tool-call and 24-hour lifetime bound. Leases last
+90 seconds. Retries recover persisted intent and receipts; normal yields reset
+transport attempts without resetting the lifetime/turn budgets.
 
-## Exact deployment requirements
+Available external tools: web_search, read_web, memory_search, memory_save,
+agents_list, delegate_task, task_results, github_repositories. Internal plan,
+review and finish tools record progress and verification. Memory writes and
+delegation always require the user's approval of exact persisted arguments.
+Their side effect and receipt commit in one SQL transaction. A lost response
+does not duplicate a memory or child task. Delegation permits two levels and
+eight descendants per root; active tasks are capped per account.
 
-1. Attach a Supabase project to **kernel-axiom**. On audit, that Vercel project had zero env vars; the separate **kernel** project has Supabase settings. Do not silently share accounts/databases between them.
-2. Install the current Supabase CLI. Inspect existing hosted schema and migration history. The initial migration was generated with the Supabase CLI in CI and committed. For future schema changes, run `supabase migration new <name>` and add a new migration; do not rewrite applied migrations. Run against a disposable local Supabase instance, then run `database/platform.test.sql`, advisors and RLS checks. Apply the committed migration through the normal migration workflow after verification. The migration has not been applied to a live project. Set BRAVE_SEARCH_API_KEY for real search.
-3. Add server env vars from `.env.example`. At least one hosted provider key plus a model ID is required. Free-tier availability and quotas belong to the provider and are not guaranteed. No provider key is collected by the cloud UI.
-4. Create/verify a Supabase account using its official dashboard or auth flows. Sign in at Settings > Cloud, then choose Cloud workspace in Model settings. The existing direct providers remain for backwards compatibility; their optional user keys stay in native secure storage/browser memory, not in the new cloud gateway.
-5. Configure an external authenticated scheduler/worker invoker to POST `/api/worker` with `Authorization: Bearer <KERNEL_WORKER_SECRET>`. One invocation claims one due task. Allow at least 60 seconds request duration; lease is 90 seconds. Match cadence/capacity to hosting limits. No high-frequency Vercel Hobby cron is assumed or installed.
-6. Verify a due task with all browser tabs closed; verify pause invalidates leases, duplicate delivery cannot duplicate completion, expired leases retry and two accounts cannot read or modify each other. Pausing prevents result commitment; an already-running read-only model call may finish before its time limit.
-7. Run all CI checks and verify a real cloud chat and two-provider outage fallback in a preview. Only then promote production. Deploying code alone does not configure credentials, migrate data or start a scheduler.
+Read-only tools can retry after interruption. External content never grants
+permissions. Finish rejects unknown receipt IDs and unobserved citation URLs;
+this establishes provenance, not factual correctness of every generated claim.
+No public shell, unrestricted desktop, arbitrary REST or messaging tool exists.
 
-Provider references: https://console.groq.com/docs/openai ; https://ai.google.dev/gemini-api/docs/openai ; https://openrouter.ai/docs/api/reference/overview .
+Semantic recall uses exact owner-filtered cosine search over matching embedding
+model/dimension fingerprints, with explicit lexical mode when embeddings are
+not configured. No ANN index or automatic consolidation is claimed. Embeddings
+send note text to the chosen hosted provider. Editing clears stale vectors;
+index writes compare expected content and cannot resurrect deleted notes.
 
-## Live inference verification
+Schedules persist separately from jobs. Each schedule check advances its next
+occurrence and optionally enqueues one idempotent task atomically. Missed
+occurrences combine into one run; intervals preserve cadence. Nonexistent DST
+times are skipped and repeated wall times run once per local date. Page-change
+monitoring first saves a baseline; phrase monitoring triggers on a new match.
+Only the first 12,000 characters of public readable page text are monitored.
+Three failed checks pause the schedule and notify the owner. Pause invalidates
+the lease; deleting a schedule preserves existing task history.
 
-With Node 24 and provider credentials set in the server environment, run:
+GitHub OAuth uses S256 PKCE, a ten-minute single-use owner-bound state, AES-256-GCM
+with owner/purpose authenticated data, and private database credential storage.
+Disconnect cancels an in-flight callback, removes local credentials and attempts
+remote grant revocation. Remote failure is disclosed. Only read:user is requested;
+the tool lists up to 20 public owned repositories. No private-repository/write
+scope is requested. Expiring tokens currently require reconnection; refresh
+rotation, key rotation and the other providers are still outstanding. Sessions
+use HttpOnly SameSite=Lax cookies for the OAuth return, with same-origin checks
+on mutations.
 
-```sh
-node --env-file=.env --experimental-strip-types scripts/verify-live-inference.mjs
-```
+## Exact infrastructure blockers and setup
 
-Alternatively use `bun run verify:inference` when the environment is already loaded. The command makes one real short-response request to each configured provider and an additional real request following an injected 503 outage. It reports provider ID, observed first-output time, elapsed time and character count; it never prints credentials or generated text. Calls consume the provider's quota. The controlled-outage check proves fallback to a real response, not an observed outage of another live provider. It does not verify Supabase authentication or deployed workers.
+The audit found **zero environment variables on Vercel kernel-axiom** and
+**no projects visible through either connected Supabase account** (Primary or
+kernel). No target database or authorized provider credentials can be inferred
+from the separate Kernel application. Do not ask for secret values in chat.
 
-Exit codes: 0 passed, 1 failed, 2 missing configuration. Do not mark live inference complete from unit tests or provider catalog health alone.
+1. Connect the intended Supabase project and inspect existing tables, extension
+   schemas and migration history. Back up existing data. Apply the five committed
+   migrations in timestamp order to disposable staging first, then run all SQL
+   suites with appropriate staging test accounts. Never apply database/ci-auth.sql
+   to a real Supabase project. The vector extension is expected in extensions;
+   inspect/adapt an unapplied migration if an existing project differs.
+2. Set server-only SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY),
+   SUPABASE_SERVICE_ROLE_KEY, and a random KERNEL_WORKER_SECRET of at least 32
+   characters. Create a real Supabase test account. Existing cloud login remains
+   password-only with one-hour sessions; signup/recovery/refresh are unfinished.
+3. Configure at least one hosted provider key and its supported model ID from
+   .env.example. Set BRAVE_SEARCH_API_KEY for web search. Configure
+   EMBEDDING_BASE_URL, EMBEDDING_API_KEY, EMBEDDING_MODEL and EMBEDDING_DIMENSIONS
+   for semantic recall; enable EMBEDDING_SEND_DIMENSIONS only if supported.
+   Free-tier quotas are provider-dependent.
+4. Configure a durable external invoker to POST both /api/worker and
+   /api/worker?mode=schedules with Authorization: Bearer <KERNEL_WORKER_SECRET>.
+   Each invocation claims one item. Allow the request duration and cadence needed
+   by the host; do not assume high-frequency Hobby cron or an indefinite request.
+   Monitor queue delay and schedule lag. Browser polling is not the worker.
+5. Register a GitHub OAuth app with callback
+   https://<canonical-app-host>/api/cloud/connectors/github/callback.
+   Set KERNEL_PUBLIC_URL to that HTTPS origin, GITHUB_OAUTH_CLIENT_ID,
+   GITHUB_OAUTH_CLIENT_SECRET and CONNECTOR_ENCRYPTION_KEY (32 random bytes as
+   64 hex characters). Keep the encryption key stable and server-side. Changing
+   it without a migration invalidates stored connections.
+6. Test two-account isolation, approval replay/denial, revoked permissions,
+   crash-after-write recovery, delegation, monitoring, expired leases and real
+   browser-closed execution. Verify the actual GitHub consent/callback/disconnect.
+   No browser or mocked provider test substitutes for these checks.
+7. Run live inference with Node 24:
+   node --env-file=.env --experimental-strip-types scripts/verify-live-inference.mjs
+   It consumes real provider quota, prints metrics only, and exits 2 if blocked.
+   Controlled fallback injects an initial outage then requires a real response.
+   Verify general/code/tool-call tasks separately; catalog health is insufficient.
+8. Keep PR #3 draft until critical live/security checks pass. No production
+   migration or promotion has been performed by this work.
 
-The legacy anonymous Pollinations path remains for existing saved settings, but its access and latency are not guaranteed. Current [official Pollinations authentication documentation](https://github.com/pollinations/pollinations/blob/main/gen.pollinations.ai/src/docs/authentication.md) requires a secret key for generation. For the supported authenticated endpoint, configure the server-side compatible provider with `COMPATIBLE_BASE_URL=https://gen.pollinations.ai/v1`, its key and an available model ID; choose Cloud workspace on the web. Do not put a server key into the anonymous bridge.
+## Outstanding implementation checklist
+
+- [ ] Full cloud account lifecycle, refresh/recovery/revocation and desktop cloud login.
+- [ ] Cloud conversation storage, projects/folders/search/pins, temporary chats,
+      authenticated sharing and model comparison; preserve local conversations.
+- [ ] Automatic semantic conversation recall/consolidation, project knowledge,
+      agent workspaces and proactive recommendation policy.
+- [ ] News/deep-research reports, source reliability, document/PDF/image analysis
+      and authorized social/trend APIs.
+- [ ] General event/webhook triggers, email delivery, realtime push/activity,
+      scheduling capacity/lag monitoring and configurable retry policy.
+- [ ] GitHub refresh rotation/private-scoped GitHub App tools; Gmail, Calendar,
+      Drive, Docs, Sheets, Notion, Slack, Discord, Outlook, OneDrive, REST and MCP
+      OAuth/tool adapters with provider-specific permissions and approval gates.
+- [ ] Live Ether 01 integration, accurate provider/model provenance and tool-call
+      compatibility. Do not default to an unverified backend.
+- [ ] Resolve separate Kernel production application/data integration without
+      deleting functionality; repair its waiting-reply path and Design Lab there.
+- [ ] Screen/image understanding, application launching and verified multistep
+      desktop workflows; no public computer-control endpoint.
+- [ ] File/image/PDF attachments, isolated code execution, artifacts/interactive
+      previews, mathematical rendering and advanced voice conversations.
+- [ ] Licensed Bluma/Skiper/Bencho effects in functional components, broader
+      keyboard/accessibility/light-dark/device validation.
+- [ ] Paginated export, full account deletion, usage monitoring, structured
+      production observability, secrets rotation and independent security review.
+- [ ] Real provider/embedding/OAuth/Supabase/worker E2E and clean-machine installer
+      verification, followed by authorized production deployment.
