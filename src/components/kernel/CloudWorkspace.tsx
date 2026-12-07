@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { KButton } from "./ui";
 import { isDesktop } from "@/lib/kernel/bridge";
+import { ToolPermissions, EditAgentPermissions } from "./CloudAgentControls";
 
-type Agent = { id: string; name: string; instructions: string };
+type Agent = { id: string; name: string; instructions: string; allowed_tools: string[] };
+type Approval = { id: string; job_id: string; name: string; arguments: Record<string, unknown> };
+type Activity = { id: number; kind: string; detail: Record<string, unknown>; created_at: string };
 type Job = {
   id: string;
   prompt: string;
@@ -45,6 +48,9 @@ function CloudAccountWorkspace() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [permissions, setPermissions] = useState<string[]>(["memory_search"]);
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [activity, setActivity] = useState<Record<string, Activity[]>>({});
   const [jobs, setJobs] = useState<Job[]>([]);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [notifications, setNotifications] = useState<
@@ -62,11 +68,13 @@ function CloudAccountWorkspace() {
       api("jobs"),
       api("memories"),
       api("notifications"),
+      api("approvals"),
     ]);
     setAgents(values[0]);
     setJobs(values[1]);
     setMemories(values[2]);
     setNotifications(values[3]);
+    setApprovals(values[4]);
   };
   const action = async (run: () => Promise<unknown>) => {
     setBusy(true);
@@ -105,7 +113,7 @@ function CloudAccountWorkspace() {
       <div>
         <h3 className="text-lg">Cloud workspace</h3>
         <p className="text-sm text-muted-foreground">
-          Persistent agents, saved memory and scheduled text analysis. Background tasks require the
+          Persistent agents, saved memory and permission-controlled tools. Background tasks require the
           server worker to be configured.
         </p>
       </div>
@@ -199,6 +207,8 @@ function CloudAccountWorkspace() {
                   setJobs([]);
                   setMemories([]);
                   setNotifications([]);
+                  setApprovals([]);
+                  setActivity({});
                 })
               }
             >
@@ -210,7 +220,7 @@ function CloudAccountWorkspace() {
             onSubmit={(e) => {
               e.preventDefault();
               void action(async () => {
-                await api("agents", "POST", { name, instructions });
+                await api("agents", "POST", { name, instructions, allowed_tools: permissions });
                 setName("");
                 setInstructions("");
                 await refresh();
@@ -236,6 +246,7 @@ function CloudAccountWorkspace() {
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
             />
+            <ToolPermissions value={permissions} onChange={setPermissions} disabled={busy} />
             <KButton type="submit" disabled={busy}>
               Create agent
             </KButton>
@@ -244,6 +255,10 @@ function CloudAccountWorkspace() {
             <div key={a.id} className="rounded-xl border border-border p-3">
               <strong>{a.name}</strong>
               <p className="whitespace-pre-wrap text-sm text-muted-foreground">{a.instructions}</p>
+              <EditAgentPermissions key={`${a.id}:${a.allowed_tools?.join(",")}`} initial={a.allowed_tools ?? []} disabled={busy} save={tools => action(async () => {
+                await api(`agents/${a.id}`, "PATCH", { name: a.name, instructions: a.instructions, allowed_tools: tools });
+                await refresh();
+              })} />
               <KButton
                 disabled={busy}
                 onClick={() => {
@@ -275,7 +290,7 @@ function CloudAccountWorkspace() {
               });
             }}
           >
-            <h4>Background text task</h4>
+            <h4>Background agent task</h4>
             <select
               aria-label="Task agent"
               className={field}
@@ -295,7 +310,7 @@ function CloudAccountWorkspace() {
               className={field}
               required
               maxLength={16000}
-              placeholder="Analyze, draft or plan using saved context"
+              placeholder="Research, analyze or delegate using this agent's permitted tools"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
             />
@@ -312,6 +327,18 @@ function CloudAccountWorkspace() {
               Schedule task
             </KButton>
           </form>
+          {approvals.length > 0 && <section className="space-y-3" aria-label="Pending approvals">
+            <h4>Actions waiting for you</h4>
+            {approvals.map(a => <article key={a.id} className="space-y-3 rounded-xl border border-border p-3">
+              <p className="text-sm font-medium">{a.name.replaceAll("_", " ")}</p>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(a.arguments, null, 2)}</pre>
+              <p className="text-xs text-muted-foreground">Approval applies only to these exact parameters.</p>
+              <div className="flex gap-2">{["approve", "deny"].map(decision => <KButton key={decision} disabled={busy} onClick={() => void action(async () => {
+                await api(`approvals/${a.id}`, "POST", { decision });
+                await refresh();
+              })}>{decision === "approve" ? "Approve action" : "Deny action"}</KButton>)}</div>
+            </article>)}
+          </section>}
           {jobs.map((j) => (
             <article key={j.id} className="space-y-2 rounded-xl border border-border p-3">
               <div className="flex justify-between gap-3">
@@ -324,7 +351,7 @@ function CloudAccountWorkspace() {
               {j.result && <p className="whitespace-pre-wrap text-sm">{j.result}</p>}
               {j.error && <p className="text-sm text-destructive">{j.error}</p>}
               <div className="flex gap-2">
-                {["queued", "running", "paused"].includes(j.status) && (
+                {["queued", "running", "paused", "awaiting_approval"].includes(j.status) && (
                   <>
                     {(j.status === "paused" ? ["resume", "terminate"] : ["pause", "terminate"]).map(
                       (control) => (
@@ -345,6 +372,15 @@ function CloudAccountWorkspace() {
                   </>
                 )}
               </div>
+              <KButton disabled={busy} onClick={() => void action(async () => {
+                const events = await api(`jobs/${j.id}/activity`);
+                setActivity(current => ({ ...current, [j.id]: events }));
+              })}>View activity</KButton>
+              {activity[j.id] && <ol className="space-y-2 border-l border-border pl-3">{activity[j.id]!.map(event => <li key={event.id} className="text-xs">
+                <time>{new Date(event.created_at).toLocaleString()}</time>
+                <p>{event.kind.replaceAll("_", " ")}</p>
+                <pre className="whitespace-pre-wrap break-words text-muted-foreground">{JSON.stringify(event.detail)}</pre>
+              </li>)}</ol>}
             </article>
           ))}
           <form

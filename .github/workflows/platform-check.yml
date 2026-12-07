@@ -28,6 +28,24 @@ jobs:
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.sql
       - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
       - run: cmp database/platform.sql supabase/migrations/*_kernel_platform.sql
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Generate unapplied runtime migration with CLI
+        run: |
+          if ! ls supabase/migrations/*_agent_runtime.sql >/dev/null 2>&1; then
+            supabase migration new agent_runtime
+            cp database/agent-runtime.sql "$(find supabase/migrations -name '*_agent_runtime.sql')"
+          fi
+          cmp database/agent-runtime.sql supabase/migrations/*_agent_runtime.sql
+          printf 'MIGRATION_FILE='
+          find supabase/migrations -name '*_agent_runtime.sql'
+      - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.test.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-migration
+          path: supabase/migrations/*_agent_runtime.sql
   web:
     runs-on: ubuntu-24.04
     steps:
@@ -37,6 +55,8 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
+      - run: bunx prettier --write src/lib/server/agent-runtime.server.ts src/lib/server/tool-registry.server.ts src/lib/server/service-database.server.ts src/lib/server/worker.server.ts src/lib/server/cloud.server.ts src/components/kernel/CloudWorkspace.tsx src/components/kernel/CloudAgentControls.tsx tests/agent-runtime.node.test.ts
+      - run: node scripts/ci-format-runtime.mjs
       - run: bun run test:platform
       - run: bun run test
       - run: bun run build

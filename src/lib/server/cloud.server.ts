@@ -6,6 +6,7 @@ import {
   type Environment,
 } from "./model-gateway.server.ts";
 import { searchWeb } from "./research.server.ts";
+import { AGENT_TOOLS } from "./tool-registry.server.ts";
 
 const COOKIE = "kernel_session";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -181,6 +182,23 @@ export async function cloudHandler(
     const allowed = await database("rpc/kernel_consume_quota", "POST", {});
     if (allowed !== true)
       throw new GatewayError("Cloud request limit reached. Try again in a minute.", 429);
+    if (path === "tools" && request.method === "GET") return reply({ tools: AGENT_TOOLS });
+    if (path === "approvals" && request.method === "GET")
+      return reply(await database(`kernel_tool_calls?user_id=eq.${user.id}&status=eq.pending&order=created_at.desc&limit=100`));
+    const approval = /^approvals\/([0-9a-f-]+)$/.exec(path);
+    if (approval && request.method === "POST") {
+      if (!uuid.test(approval[1] ?? "")) throw new GatewayError("Invalid approval.", 400);
+      const body = await readJSON(request, 4096);
+      if (!["approve", "deny"].includes(body.decision)) throw new GatewayError("Invalid decision.", 400);
+      const decided = await database("rpc/kernel_decide_tool", "POST", { call_id: approval[1], decision: body.decision });
+      if (!decided) throw new GatewayError("Approval is unavailable, expired or already decided.", 409);
+      return reply({ decided: true });
+    }
+    const activity = /^jobs\/([0-9a-f-]+)\/activity$/.exec(path);
+    if (activity && request.method === "GET") {
+      if (!uuid.test(activity[1] ?? "")) throw new GatewayError("Invalid job.", 400);
+      return reply(await database(`kernel_job_events?user_id=eq.${user.id}&job_id=eq.${activity[1]}&order=id.desc&limit=100`));
+    }
     if (path === "search" && request.method === "POST") {
       const body = await readJSON(request, 8192);
       return reply(await searchWeb(body.query, env, request.signal, fetcher));
@@ -222,12 +240,19 @@ export async function cloudHandler(
       return reply(await database(target, "DELETE"));
     const body = await readJSON(request, 65536);
     if (collection === "agents") {
+      let permissions: string[] | undefined;
+      if (body.allowed_tools !== undefined) {
+        if (!Array.isArray(body.allowed_tools) || body.allowed_tools.length > AGENT_TOOLS.length || body.allowed_tools.some((t: unknown) => typeof t !== "string" || !AGENT_TOOLS.includes(t)))
+          throw new GatewayError("Invalid agent permissions.", 400);
+        permissions = [...new Set(body.allowed_tools as string[])];
+      }
       if (request.method === "POST" && !id)
         return reply(
           await database("kernel_agents", "POST", {
             user_id: user.id,
             name: textField(body, "name", 80),
             instructions: textField(body, "instructions", 12000),
+            ...(permissions ? { allowed_tools: permissions } : {}),
           }),
           201,
         );
@@ -236,6 +261,7 @@ export async function cloudHandler(
           await database(target, "PATCH", {
             name: textField(body, "name", 80),
             instructions: textField(body, "instructions", 12000),
+            ...(permissions ? { allowed_tools: permissions } : {}),
           }),
         );
     }
