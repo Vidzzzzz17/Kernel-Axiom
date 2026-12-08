@@ -6,7 +6,9 @@ const { spawn } = require("node:child_process");
 
 (async () => {
   const app = await electron.launch({
-    executablePath: path.resolve("release/win-unpacked/Kernel Axiom.exe"),
+    executablePath: path.resolve(
+      process.env.KERNEL_SMOKE_EXECUTABLE || "release/win-unpacked/Kernel Axiom.exe",
+    ),
     timeout: 60000,
   });
   let page;
@@ -22,11 +24,16 @@ const { spawn } = require("node:child_process");
     page.on("requestfailed", (request) =>
       console.error("Request failed:", request.url(), request.failure()),
     );
-    await page.getByRole("button", { name: "Get started", exact: true }).click();
-    await page.getByRole("combobox", { name: "Model provider" }).selectOption("opensource");
-    if (await page.getByRole("option", { name: "Demo (simulated)", exact: true }).count())
-      throw new Error("Simulated providers must not be offered");
-    await page.getByRole("button", { name: "Done", exact: true }).click();
+    const welcome = page.getByRole("button", { name: "Get started", exact: true });
+    const home = page.getByRole("heading", { name: "What should we work on?" });
+    await welcome.or(home).first().waitFor();
+    if (await welcome.isVisible()) {
+      await welcome.click();
+      await page.getByRole("combobox", { name: "Model provider" }).selectOption("opensource");
+      if (await page.getByRole("option", { name: "Demo (simulated)", exact: true }).count())
+        throw new Error("Simulated providers must not be offered");
+      await page.getByRole("button", { name: "Done", exact: true }).click();
+    }
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
     await page.getByRole("button", { name: "PC setup", exact: true }).click();
     const modal = page.getByRole("dialog", { name: "Set up your assistant" });

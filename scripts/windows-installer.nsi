@@ -12,6 +12,11 @@ Unicode true
 !ifndef APP_VERSION
   !define APP_VERSION "0.1.0"
 !endif
+!ifndef APP_ICON
+  !error "Supply APP_ICON containing the Windows application icon"
+!endif
+!define MUI_ICON "${APP_ICON}"
+!define MUI_UNICON "${APP_ICON}"
 Name "Kernel Axiom"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\Kernel Axiom"
@@ -36,6 +41,7 @@ Section "Install"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelAxiom" "DisplayName" "Kernel Axiom"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelAxiom" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelAxiom" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelAxiom" "DisplayIcon" '"$INSTDIR\Kernel Axiom.exe",0'
 SectionEnd
 Section "Uninstall"
   Delete "$DESKTOP\Kernel Axiom.lnk"

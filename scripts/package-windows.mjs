@@ -7,6 +7,8 @@ import { uninstallManifest } from "./uninstall-manifest.mjs";
 if (process.platform !== "win32") throw new Error("Windows packaging requires a Windows host.");
 const mode = process.argv[2];
 const root = process.cwd();
+const icon = resolve("src/assets/kernel-icon.ico");
+if (!existsSync(icon)) throw new Error("Missing Windows icon; run scripts/build-icons.ps1.");
 if (mode === "package") {
   const stage = resolve(root, ".desktop-stage");
   if (existsSync(stage))
@@ -36,6 +38,7 @@ if (mode === "package") {
     dir: stage,
     out: "release/packaged",
     name: "Kernel Axiom",
+    icon,
     platform: "win32",
     arch: "x64",
     electronVersion: JSON.parse(readFileSync("node_modules/electron/package.json", "utf8")).version,
@@ -68,6 +71,7 @@ if (mode === "package") {
       `/DOUTPUT=${resolve("release/KernelAxiom-Setup-x64.exe")}`,
       `/DUNINSTALL_MANIFEST=${manifest}`,
       `/DAPP_VERSION=${version}`,
+      `/DAPP_ICON=${icon}`,
       "scripts/windows-installer.nsi",
     ],
     { stdio: "inherit", shell: false, windowsHide: true },

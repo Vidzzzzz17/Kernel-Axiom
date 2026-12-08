@@ -11,6 +11,20 @@ No credentials, production data migrations or model defaults have been fabricate
 
 ## Current verification
 
+Icon/installer continuation (2026-12-08): the reference blue glass icon has been
+prepared as square app artwork and wired into web/PWA PNGs, the desktop window
+and tray, a seven-size Windows ICO, Packager executable resources, NSIS setup /
+uninstaller resources and the installed-app icon registration. Regenerate the
+committed PNG/ICO derivatives with `powershell -File scripts/build-icons.ps1`.
+Implementation: present. Integration: pending the new Windows workflow.
+Production: not verified; installer remains unsigned. The new CI-only installer
+smoke installs into a fresh runner directory, checks embedded icons and shortcuts,
+launches the installed app, and checks uninstall preserves unrelated user files.
+It refuses to run outside GitHub Actions or over an existing installation.
+Provider/database configuration and all remaining master-prompt blockers below
+remain unchanged. The source artwork is a prepared version of the supplied image,
+not a byte-identical copy of the original attachment.
+
 Verified implementation commit: **cbc76e328e6dd122574c36ff4e9e53c6569098c1**. All checks below passed against committed source without CI auto-formatting:
 - [Web and database CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47908329387):
   37 dependency-free platform tests, 20 Vitest tests, web build, TypeScript,

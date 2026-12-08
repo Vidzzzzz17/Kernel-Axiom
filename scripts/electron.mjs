@@ -1,7 +1,7 @@
 // Cross-platform helper for the desktop app.
 //   node scripts/electron.mjs compile   -> bundle electron/*.ts into dist-electron/*.cjs
 //   node scripts/electron.mjs dev       -> compile, then launch Electron against the running dev server
-//   node scripts/electron.mjs build     -> SPA web build + compile + electron-builder (win x64)
+//   node scripts/electron.mjs build     -> SPA web build + compile + Packager + NSIS (win x64)
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
@@ -33,6 +33,7 @@ await build({
 });
 mkdirSync("build", { recursive: true });
 copyFileSync("src/assets/kernel-logo.png", "build/icon.png");
+copyFileSync("src/assets/kernel-icon.ico", "build/icon.ico");
 copyFileSync("src/assets/kernel-logo.png", "build/tray.png");
 copyFileSync("electron/computer.ps1", "dist-electron/computer.ps1");
 

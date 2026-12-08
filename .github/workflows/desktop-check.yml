@@ -53,6 +53,8 @@ jobs:
         run: node scripts/package-windows.mjs installer
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify installed app, icons and safe uninstall
+        run: ./scripts/installer-smoke.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
