@@ -16,8 +16,11 @@ prepared as square app artwork and wired into web/PWA PNGs, the desktop window
 and tray, a seven-size Windows ICO, Packager executable resources, NSIS setup /
 uninstaller resources and the installed-app icon registration. Regenerate the
 committed PNG/ICO derivatives with `powershell -File scripts/build-icons.ps1`.
-Implementation: present. Integration: pending the new Windows workflow.
-Production: not verified; installer remains unsigned. The new CI-only installer
+Implementation: present. Integration: passed on a fresh Windows Actions runner
+at **f0cbccc6cd2f9fd414dfbd9e5264be4d12cd1977**. Both packaged and installed
+app smoke tests passed, including native PC actions. Embedded setup/app/uninstall
+icons, shortcut target, registry icon and preservation of an unrelated user file
+on uninstall were verified. Production: not verified; installer remains unsigned. The new CI-only installer
 smoke installs into a fresh runner directory, checks embedded icons and shortcuts,
 launches the installed app, and checks uninstall preserves unrelated user files.
 It refuses to run outside GitHub Actions or over an existing installation.
@@ -25,7 +28,23 @@ Provider/database configuration and all remaining master-prompt blockers below
 remain unchanged. The source artwork is a prepared version of the supplied image,
 not a byte-identical copy of the original attachment.
 
-Verified implementation commit: **cbc76e328e6dd122574c36ff4e9e53c6569098c1**. All checks below passed against committed source without CI auto-formatting:
+- New [web/database checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48025369669)
+  passed: 37 platform tests, 20 Vitest tests, five database suites, build, TypeScript,
+  lint and two independent browser runs.
+- New [Windows checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48025369659)
+  passed: nine native tests, builds/types, packaged and installed native smoke,
+  NSIS install/uninstall and icon checks.
+- [Windows build ZIP](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48025369659/artifacts/16151633194):
+  117825661 bytes; SHA-256 `514426bd0a6c30376d3ca56b57505e62d77b26e756ffbce66b254ddfc2063571`.
+  GitHub sign-in is required; artifact expires 2027-03-08. Extract and run
+  KernelAxiom-Setup-x64.exe. This is an unsigned test build, not a signed release.
+- Preview for f0cbccc is READY; root GET returned 200. Cloud session still returns
+  no-store 503 requiring SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY. Vercel lists
+  zero project environment variables; live inference/agents remain blocked.
+- The download page now uses this verified GitHub build instead of the obsolete
+  Lovable asset endpoint and explains that AI needs provider configuration.
+
+Previous runtime verification commit: **cbc76e328e6dd122574c36ff4e9e53c6569098c1**. All checks below passed against committed source without CI auto-formatting:
 - [Web and database CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47908329387):
   37 dependency-free platform tests, 20 Vitest tests, web build, TypeScript,
   lint (zero errors, eight existing warnings), two independent Chromium regeneration/mobile runs.

@@ -6,7 +6,7 @@ import { Backdrop } from "@/components/kernel/Backdrop";
 import kernelLogo from "@/assets/kernel-logo.png";
 import { KButton, spring } from "@/components/kernel/ui";
 
-import windowsBuild from "@/assets/downloads/KernelAxiom-Setup-x64.exe.asset.json";
+import windowsBuild from "@/assets/downloads/windows-build.json";
 
 const WINDOWS_URL = windowsBuild.url;
 const WINDOWS_SIZE_MB = Math.round(windowsBuild.size / 1_000_000);
@@ -46,8 +46,12 @@ function DownloadPage() {
       setInstallEvt(e as InstallEvent);
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", () => setInstalled(true));
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
   }, []);
 
   const cards = [
@@ -55,17 +59,16 @@ function DownloadPage() {
       icon: Monitor,
       label: "Windows",
       title: "Desktop app",
-      body: "Free GPT-OSS chat, files, commands and approved Windows app control. Includes the latest notes, prompts and reply downloads.",
+      body: "Desktop chat, local files, commands and permission-controlled Windows actions. AI responses require a configured inference provider.",
       action: (
         <a
           href={WINDOWS_URL}
-          download="KernelAxiom-Setup-x64.exe"
           className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85"
         >
-          Download for Windows ({WINDOWS_SIZE_MB} MB)
+          Get Windows build ({WINDOWS_SIZE_MB} MB ZIP)
         </a>
       ),
-      note: "Windows 10 and 11, 64-bit. Open the setup file to install. No administrator access needed. Free chat needs internet; the free service may be busy. This installer is unsigned and Windows may warn you. Installation and PC control have not been tested on a real Windows computer.",
+      note: "Windows 10 and 11, 64-bit. Sign in to GitHub, download the build ZIP, extract it and run KernelAxiom-Setup-x64.exe. No administrator access needed. This test installer is unsigned. Cloud AI requires server configuration.",
     },
     {
       icon: Smartphone,
