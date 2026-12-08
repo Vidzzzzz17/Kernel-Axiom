@@ -11,6 +11,18 @@ No credentials, production data migrations or model defaults have been fabricate
 
 ## Current verification
 
+Final executable/source verification: **9249a949c8d8444a5e608a3d61fcf04931888e8e**.
+[Windows workflow](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48026514456)
+and [web/database workflow](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48026514249)
+both passed. The Windows run repeated packaged and installed native-control tests,
+embedded icon checks, actual installation and safe uninstall on a fresh runner.
+[Final installer ZIP](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48026514456/artifacts/16152277327)
+is 117782002 bytes, SHA-256
+`6e8f6485f7620d2c4146b6d03f1c39282e4edd6d51baac78edc6bfc1b2144618`;
+expires 2027-03-08. The download page pins the independently verified f0cbccc
+installer below; both contain the new icon. Subsequent changes to this record
+and AGENTS.md are documentation-only, not a new executable release.
+
 Icon/installer continuation (2026-12-08): the reference blue glass icon has been
 prepared as square app artwork and wired into web/PWA PNGs, the desktop window
 and tray, a seven-size Windows ICO, Packager executable resources, NSIS setup /
@@ -43,6 +55,10 @@ not a byte-identical copy of the original attachment.
   zero project environment variables; live inference/agents remain blocked.
 - The download page now uses this verified GitHub build instead of the obsolete
   Lovable asset endpoint and explains that AI needs provider configuration.
+  Its deployed `/download` returned 200 with the verified artifact link, extraction
+  instructions and provider requirement; the obsolete asset path was absent.
+  The 9249a949 web/database workflow also passed:
+  https://github.com/vidit5791/Kernel-Axiom/actions/runs/48026514249.
 
 Previous runtime verification commit: **cbc76e328e6dd122574c36ff4e9e53c6569098c1**. All checks below passed against committed source without CI auto-formatting:
 - [Web and database CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47908329387):
@@ -50,8 +66,9 @@ Previous runtime verification commit: **cbc76e328e6dd122574c36ff4e9e53c6569098c1
   lint (zero errors, eight existing warnings), two independent Chromium regeneration/mobile runs.
 - [Windows CI](https://github.com/vidit5791/Kernel-Axiom/actions/runs/47908329632):
   nine native policy/proxy tests, Electron TypeScript/build, packaged-app/native
-  smoke and NSIS installer build. Clean-machine installation/uninstallation and
-  code signing remain unverified.
+  smoke and NSIS installer build. That earlier run did not cover installation;
+  the new run above now covers installation/uninstallation. Code signing and
+  physical Windows 10/11 user-machine validation remain outstanding.
 - Five SQL suites against disposable PostgreSQL 17 plus pgvector: platform,
   agent runtime, semantic memory, schedules and connectors. These exercise real
   database transactions, RLS, permissions, replay protection and lease recovery,
@@ -93,7 +110,7 @@ No new cloud capability below is production-verified.
 | Premium responsive UI | Cloud features integrated into existing settings; no new showcase | Mobile overflow and desktop browser smoke | Full accessibility/device audit outstanding |
 | Supabase security | Owner RLS/composite FKs; service-only worker/vault RPCs; quota; same-origin mutations | Real database suites | No live two-account Supabase test |
 | Export/deletion/privacy | Existing bounded export and note/agent/task controls retained | Existing tests only | Full account deletion and paginated export incomplete |
-| Deployment and installer | Preview builds; unsigned NSIS output | CI passes listed above | No production promotion or live autonomous verification |
+| Deployment and installer | Preview builds; unsigned NSIS setup with new app icon | Fresh Windows runner install, installed-app/native smoke, embedded icons, shortcuts and safe uninstall pass | No signing, physical user-machine validation, production promotion or live autonomous verification |
 
 ## Runtime behavior and limits
 
@@ -212,5 +229,5 @@ from the separate Kernel application. Do not ask for secret values in chat.
       keyboard/accessibility/light-dark/device validation.
 - [ ] Paginated export, full account deletion, usage monitoring, structured
       production observability, secrets rotation and independent security review.
-- [ ] Real provider/embedding/OAuth/Supabase/worker E2E and clean-machine installer
-      verification, followed by authorized production deployment.
+- [ ] Real provider/embedding/OAuth/Supabase/worker E2E, code signing and physical
+      Windows 10/11 user-machine validation, followed by authorized production deployment.

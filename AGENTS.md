@@ -69,3 +69,22 @@ Apply the five committed Supabase migrations in timestamp order after inspecting
 A scheduler must invoke both POST /api/worker and POST /api/worker?mode=schedules with the service secret. One invocation claims one item; no browser timers execute durable jobs. Cadence and capacity depend on the actual host. GitHub OAuth supports account connection and public repository listing only; expiring tokens currently require reconnection. Other connector providers remain outstanding.
 
 For every feature keep three distinct statuses in docs/IMPLEMENTATION.md: implemented, integration-tested, production-verified. Provider fixtures are contract tests, never live inference evidence. Keep PR #3 draft until live auth, inference, worker recovery and permission boundaries pass. CI must not format or generate missing source before linting; commit formatting and CLI-generated migrations explicitly.
+
+## Desktop branding and release verification
+
+The square source artwork is src/assets/kernel-logo.png. On Windows, run
+powershell -File scripts/build-icons.ps1 to regenerate committed PWA PNGs and
+src/assets/kernel-icon.ico (seven sizes). Compile copies both PNG and ICO;
+Packager and NSIS embed the ICO. Keep the executable, installer, uninstaller,
+tray and web assets consistent.
+
+scripts/installer-smoke.ps1 runs only in disposable GitHub Actions environments.
+It must refuse an existing installation, install into a fresh runner directory,
+verify native icons and shortcuts, run the installed desktop smoke, and check
+uninstall preserves unrelated user files. Never run this installer lifecycle test
+on a user's machine. Code signing and physical-device validation are separate.
+
+src/assets/downloads/windows-build.json pins a tested GitHub Actions artifact.
+Record its commit, ZIP digest, size and expiry; refresh it only after the Windows
+workflow passes. GitHub sign-in is required and artifacts expire. Do not restore
+the obsolete Lovable asset URL or advertise unverified free inference.
