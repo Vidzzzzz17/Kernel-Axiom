@@ -9,6 +9,38 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
+## Live setup progress — 2026-12-08
+
+This section supersedes the earlier infrastructure audit below. The owner selected
+Kernel Org (tbzcufgdwlqrkwlxlqsc). Supabase project kernel-axiom
+(itmpiarnzwhnannfawti, ap-south-1) is ACTIVE_HEALTHY. Its initially empty migration
+history and extension schemas were inspected. The first four committed migrations
+were applied unchanged, in source timestamp order, through Supabase MCP:
+
+| Committed migration | Hosted migration version |
+| --- | --- |
+| 20261206182601_kernel_platform | 20261208151327 |
+| 20261207085149_agent_runtime | 20261208151333 |
+| 20261207151129_semantic_memory | 20261208151339 |
+| 20261207151830_schedules | 20261208151346 |
+
+MCP assigned the hosted timestamps; reconcile these names/versions before a future
+CLI push to avoid applying the same schema twice. The connector migration
+20261207152351_connectors remains UNAPPLIED: its confirmation expired on both
+attempts. Do not assume the connector tables exist.
+
+Live SQL verified RLS on all seven installed public application tables. Anonymous
+and authenticated roles cannot execute kernel_claim_job; service_role can.
+This is a permission inspection, not a complete two-account end-to-end test.
+SUPABASE_URL and the project's modern publishable key were saved to Vercel
+kernel-axiom for Preview and Production. No secret values are recorded here.
+Redeployment dpl_9CwPjTftRn4rNFuV17pdosctSPhB was started from 98ebe8a.
+
+Still blocked: server-role credential, model provider, embedding/search providers,
+worker invocation, application account setup and live inference/task verification.
+The Supabase browser dashboard requires user sign-in to continue server credential
+configuration. No working autonomous assistant or production promotion is claimed.
+
 ## Current verification
 
 Final executable/source verification: **9249a949c8d8444a5e608a3d61fcf04931888e8e**.
