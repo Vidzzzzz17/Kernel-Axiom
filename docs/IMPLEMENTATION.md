@@ -1,6 +1,6 @@
 # Autonomous platform implementation record
 
-Updated 2026-12-08 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
+Updated 2026-12-09 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
 ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 **codex/autonomous-platform**, existing **draft PR #3**. Initial main:
 2eeab3bcf0cedeae51eb9cb2eec16f408f6cae71. See [repository boundaries](REPOSITORIES.md).
@@ -9,37 +9,52 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
-## Live setup progress — 2026-12-08
+## Live setup progress — 2026-12-09
 
-This section supersedes the earlier infrastructure audit below. The owner selected
-Kernel Org (tbzcufgdwlqrkwlxlqsc). Supabase project kernel-axiom
-(itmpiarnzwhnannfawti, ap-south-1) is ACTIVE_HEALTHY. Its initially empty migration
-history and extension schemas were inspected. The first four committed migrations
-were applied unchanged, in source timestamp order, through Supabase MCP:
+The active target is now **Substrate.devs** (bbtbuoctnzwuufqruvhn), project
+**kernel-axiom** (**ezorovvvpnjmimegnvsh**, ap-south-1). The owner authorized this
+alternative after the signed-in browser account could not access Kernel Org.
+The earlier Kernel Org project itmpiarnzwhnannfawti still exists; do not use its
+credentials for this deployment or delete it without explicit authorization.
+The separate Kernel application/database remains outside this change.
+
+The active project's initially empty schema and extension locations were inspected.
+Four committed migrations were applied unchanged in source timestamp order:
 
 | Committed migration | Hosted migration version |
 | --- | --- |
-| 20261206182601_kernel_platform | 20261208151327 |
-| 20261207085149_agent_runtime | 20261208151333 |
-| 20261207151129_semantic_memory | 20261208151339 |
-| 20261207151830_schedules | 20261208151346 |
+| 20261206182601_kernel_platform | 20261208163421 |
+| 20261207085149_agent_runtime | 20261208163431 |
+| 20261207151129_semantic_memory | 20261208163438 |
+| 20261207151830_schedules | 20261208163446 |
 
-MCP assigned the hosted timestamps; reconcile these names/versions before a future
-CLI push to avoid applying the same schema twice. The connector migration
-20261207152351_connectors remains UNAPPLIED: its confirmation expired on both
-attempts. Do not assume the connector tables exist.
+MCP assigned the hosted timestamps; reconcile names and versions before any CLI
+push. The final migration 20261207152351_connectors is **UNAPPLIED**. Its latest
+attempt on December 9 returned an expired confirmation. Do not bypass the
+confirmation through another SQL surface or assume connector tables exist.
 
-Live SQL verified RLS on all seven installed public application tables. Anonymous
-and authenticated roles cannot execute kernel_claim_job; service_role can.
-This is a permission inspection, not a complete two-account end-to-end test.
-SUPABASE_URL and the project's modern publishable key were saved to Vercel
-kernel-axiom for Preview and Production. No secret values are recorded here.
-Redeployment dpl_9CwPjTftRn4rNFuV17pdosctSPhB was started from 98ebe8a.
+Live SQL on December 9 confirmed RLS on all seven installed public application
+tables. This is schema inspection, not a two-account end-to-end security test.
+Earlier worker RPC role checks were on the old Kernel Org project, not this one.
 
-Still blocked: server-role credential, model provider, embedding/search providers,
-worker invocation, application account setup and live inference/task verification.
-The Supabase browser dashboard requires user sign-in to continue server credential
-configuration. No working autonomous assistant or production promotion is claimed.
+Vercel kernel-axiom has the active project's SUPABASE_URL and publishable key for
+Preview and Production. December 9 metadata confirms these are the only two
+project environment variables. SUPABASE_SERVICE_ROLE_KEY has **not been saved**.
+The browser connection was lost during credential transfer before a verified
+save; no credential value is recorded here. No deployment with the complete
+active-project configuration has been verified. Earlier deployment
+dpl_9CwPjTftRn4rNFuV17pdosctSPhB used the old project's public configuration.
+
+Model access remains unconfigured. A Vercel AI Gateway connector generation probe
+returned 401 with no billed generation, and budget listing returned 403. No
+gateway API key was created. The user has a pending choice of 30-day or 7-day key
+expiry (proposed US$1 total cap), or an existing provider key. Do not infer expiry
+or successful access from the model catalog.
+
+Still blocked: server database credential, final migration, model access, worker
+secret/invoker, application account setup and live chat/background-task tests.
+Embedding/search providers and GitHub OAuth credentials also remain outstanding.
+No production promotion or working Dots/Grokbot-equivalent assistant is claimed.
 
 ## Current verification
 
