@@ -89,6 +89,8 @@ export function friendlyMessage(
   status: number | undefined,
   raw: string,
 ): string {
+  if ((provider === "opensource" || (freeOnly && provider === "cloud")) && status === 503)
+    return "The free model is temporarily unavailable. Wait a minute, then try again.";
   if (provider === "opensource" && [401, 402, 403, 429].includes(status ?? 0)) {
     if (status === 429) return "The free model is busy. Try again later.";
     return "Pollinations is unavailable. Check access and quota, then try again.";

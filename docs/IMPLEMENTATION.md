@@ -69,6 +69,15 @@ runtime. Existing deployments require a new build to activate it.
   The service database credential, worker secret, scheduler and final connector
   migration were outstanding at the start of this change.
 
+Preview verification for 1e2c9b6 — Vercel served the keyless setup and the
+connection test confirmed tool calling. Two closely spaced chat requests returned
+503. A later regeneration correctly answered 37 × 19 with 703. The next revision
+increases the keyless first-output timeout from 30 to 65 seconds and the total
+budget to 85 seconds. Abort signals and the worker deadline still take priority.
+The platform workflow passed on that preview. The active database had no accounts
+or jobs. Anonymous and authenticated users could not execute kernel_claim_job,
+while service_role could. No closed-browser run was verified.
+
 ## Current verification
 
 Previous executable/source verification: **9249a949c8d8444a5e608a3d61fcf04931888e8e**.

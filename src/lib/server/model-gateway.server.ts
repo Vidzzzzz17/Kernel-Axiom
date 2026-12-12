@@ -110,8 +110,10 @@ export async function gatewayStream(
     const aborter = new AbortController();
     const relay = () => aborter.abort(signal.reason);
     signal.addEventListener("abort", relay, { once: true });
-    const firstTimer = setTimeout(() => aborter.abort(), provider.key ? 12000 : 30000);
-    const totalTimer = setTimeout(() => aborter.abort(), 55000 - (Date.now() - started));
+    // Classic can queue consecutive requests. Worker and client cancellation still win.
+    const firstTimer = setTimeout(() => aborter.abort(), provider.key ? 12000 : 65000);
+    const budget = provider.key ? 55000 : 85000;
+    const totalTimer = setTimeout(() => aborter.abort(), budget - (Date.now() - started));
     const cleanup = () => {
       clearTimeout(firstTimer);
       clearTimeout(totalTimer);
