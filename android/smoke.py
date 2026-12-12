@@ -63,21 +63,57 @@ assert answered, "Live free reply unverified. Inspect emulator evidence and prov
 print("Live free chat returned the expected arithmetic result on Android.")
 assert find("Read aloud") and find("Share reply"), "Reply controls missing"
 
-# Exercise both app widget receivers with Android's system pin flow.
+# Check the actual launcher, not an in-app "Done" label or the default home page.
+def launcher_tree():
+    adb("shell", "uiautomator", "dump", "/sdcard/launcher.xml")
+    return ET.fromstring(adb("exec-out", "cat", "/sdcard/launcher.xml"))
+
+
+def tap(node):
+    left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
+
+
+def confirm_pin():
+    for _ in range(5):
+        tree = launcher_tree()
+        for n in tree.iter("node"):
+            label = (n.get("text") or n.get("content-desc") or "").strip().lower()
+            if label in ("add automatically", "add to home screen", "add", "add widget") and (
+                n.get("clickable") == "true" or n.get("class") == "android.widget.Button"
+            ):
+                tap(n)
+                return
+        time.sleep(1)
+    screen("pin-failure")
+    raise AssertionError("No launcher confirmation button")
+
+
+def verify_placement(kind):
+    # Pixel usually pins widgets on the second page. Avoid resetting that page with HOME.
+    detail = "Axiom" if kind == "Square" else "Open your reply"
+    time.sleep(3)
+    for attempt in range(6):
+        tree = launcher_tree()
+        labels = {n.get("text") for n in tree.iter("node") if "launcher" in n.get("package", "")
+                  or n.get("resource-id", "").endswith(("/peek_label", "/peek_detail"))}
+        if "Done" in labels and detail in labels:
+            screen("widget-" + kind.lower())
+            print("Verified launcher " + kind + " with status Done and detail " + detail)
+            return
+        if attempt == 0:
+            adb("shell", "input", "keyevent", "3")
+        else:
+            adb("shell", "input", "swipe", "923", "1200", "150", "1200", "320")
+        time.sleep(1)
+    screen("missing-" + kind.lower())
+    raise AssertionError("Launcher did not show " + kind + " and its detail")
+
+
 for kind in ("Square", "Wide"):
     adb("shell", "am", "start", "-W", "-n", component)
-    if find("Open Axiom Peek", seconds=6, tap=True):
-        assert find("+ " + kind, tap=True)
-    else:
-        assert find("+ " + kind, tap=True), "Peek pin control missing"
-    if find("Add to home screen", seconds=7, tap=True) or find("Add automatically", seconds=5, tap=True):
-        adb("shell", "input", "keyevent", "3")
-        time.sleep(2)
-        screen("pinned-" + kind.lower())
-        if find("Done", seconds=7):
-            print("Launcher showed a completed task after pinning " + kind)
-        else:
-            print("::warning::Confirm widget placement on another launcher page.")
-    else:
-        print("::warning::Pin dialog unavailable. Verify placement on a phone.")
-        break
+    if not find("+ " + kind, seconds=4):
+        assert find("Open Axiom Peek", tap=True)
+    assert find("+ " + kind, tap=True)
+    confirm_pin()
+    verify_placement(kind)
