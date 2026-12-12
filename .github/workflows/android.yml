@@ -64,7 +64,8 @@ jobs:
           retention-days: 14
       - name: Prepare emulator acceleration
         run: |
-          sudo apt-get install -y acl libpulse0
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends acl libpulse0
           sudo setfacl -m u:"$(whoami)":rw /dev/kvm
           adb start-server
       - name: Launch on Android 15 and exercise a shared draft

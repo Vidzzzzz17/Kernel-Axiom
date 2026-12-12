@@ -76,6 +76,7 @@ const SUGGESTIONS = [
 
 interface RunState {
   taskId: string;
+  replyId: string;
   orb: OrbState;
   label: string;
   steps: Step[];
@@ -223,6 +224,7 @@ export function KernelApp() {
         setView(EMPTY_VIEW);
         const state: RunState = {
           taskId,
+          replyId: uid(),
           orb: "thinking",
           label: "Working",
           steps: [],
@@ -286,7 +288,7 @@ export function KernelApp() {
           commit();
         }
         await db.messages.put({
-          id: uid(),
+          id: state.replyId,
           taskId,
           role: "assistant",
           content: state.text,
@@ -399,7 +401,8 @@ export function KernelApp() {
     return <Onboarding onDone={(p) => saveSettings({ ...p, onboarded: true })} />;
 
   const activeTask = tasks.find((t) => t.id === activeId);
-  const showRun = run && run.taskId === activeId;
+  // A Dexie update can arrive before the async sender clears its streaming state.
+  const showRun = run && run.taskId === activeId && !messages.some((m) => m.id === run.replyId);
   const isHome = !activeId;
 
   return (
@@ -450,7 +453,7 @@ export function KernelApp() {
               {!android && (
                 <KButton
                   variant="glass"
-                  className="gap-2 text-xs"
+                  className="shrink-0 gap-2 whitespace-nowrap text-xs"
                   onClick={() => setComputerOpen(true)}
                 >
                   <Monitor className="size-4" aria-hidden />

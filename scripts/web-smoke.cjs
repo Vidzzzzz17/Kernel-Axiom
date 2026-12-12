@@ -51,8 +51,12 @@ server.stderr.on("data", (d) => {
       .getByRole("textbox", { name: "Message", exact: true })
       .fill("Verify cloud availability");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await page.getByText(/Cloud workspace is not configured/).waitFor();
-    await page.getByRole("button", { name: "Regenerate in new branch" }).click();
+    const regenerate = page.getByRole("button", { name: "Regenerate in new branch" });
+    await regenerate.waitFor();
+    const failure = page.getByText(/Cloud workspace is not configured/);
+    await failure.waitFor();
+    assert.equal(await failure.count(), 1);
+    await regenerate.click();
     const snapshot = () =>
       page.evaluate(
         () =>
