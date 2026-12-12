@@ -30,11 +30,17 @@ def find(label, seconds=45, tap=False):
     return False
 
 
-component = "app.kernel.axiom.preview/app.kernel.axiom.MainActivity"
+component = "app.kernel.axiom.peek/app.kernel.axiom.MainActivity"
 adb("shell", "am", "start", "-W", "-n", component)
 assert find("Start chatting", tap=True), "Onboarding did not load"
 assert find("Explain"), "Home did not render"
 screen("home")
+providers = adb("shell", "dumpsys", "appwidget").decode()
+assert "AxiomWidget" in providers and "WideWidget" in providers, "Widget providers missing"
+assert find("Open Axiom Peek", tap=True), "Missing Peek control"
+assert find("Lock screen status", seconds=6) or find("+ Wide"), "Missing Peek panel"
+screen("peek")
+assert find("Collapse Axiom Peek", tap=True), "Peek did not collapse"
 query = "Reply with only the number equal to 367 plus 124."
 adb("shell", "am", "start", "-W", "-n", component, "-a", "android.intent.action.SEND",
     "-t", "text/plain", "--es", "android.intent.extra.TEXT", "'" + query + "'")
@@ -47,3 +53,17 @@ screen("reply")
 assert answered, "Live free reply unverified. Inspect emulator evidence and provider limits."
 print("Live free chat returned the expected arithmetic result on Android.")
 assert find("Read aloud") and find("Share reply"), "Reply controls missing"
+
+# Use the stock launcher's own pin confirmation on the disposable emulator.
+adb("shell", "input", "keyevent", "111")
+assert find("Open Axiom Peek", tap=True)
+assert find("+ Square", tap=True)
+if find("Add to home screen", seconds=7, tap=True) or find("Add automatically", seconds=5, tap=True):
+    adb("shell", "input", "keyevent", "3")
+    if find("Done", seconds=12):
+        screen("pinned")
+        print("Launcher rendered the completed task on the square widget.")
+    else:
+        print("::warning::Launcher placed the widget on a different page or did not render it.")
+else:
+    print("::warning::Launcher pin confirmation unavailable. Check placement on a physical phone.")

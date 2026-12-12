@@ -24,10 +24,10 @@ export function bindPort(bridge: NativePort) {
   return bridge;
 }
 
-export function listenForShares(receive: (text: string) => void) {
+export function listenForShares(receive: (text: string) => void, resume: () => void) {
   const bridge = port();
   const id = String(++serial);
-  listeners.set(id, (reply) => receive(reply.text));
+  listeners.set(id, (reply) => (reply.type === "resume" ? resume() : receive(reply.text)));
   bridge.postMessage(JSON.stringify({ id, type: "ready" }));
   return () => {
     listeners.delete(id);
@@ -35,7 +35,7 @@ export function listenForShares(receive: (text: string) => void) {
 }
 
 export function nativeAction(
-  type: "dictate" | "speak" | "quiet" | "share" | "save",
+  type: "dictate" | "speak" | "quiet" | "share" | "save" | "peek" | "pinWidget" | "alerts",
   text = "",
 ): Promise<string> {
   return new Promise((resolve, reject) => {

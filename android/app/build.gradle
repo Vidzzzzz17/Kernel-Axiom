@@ -6,11 +6,11 @@ android {
     namespace 'app.kernel.axiom'
     compileSdk 35
     defaultConfig {
-        applicationId 'app.kernel.axiom.preview'
+        applicationId 'app.kernel.axiom.peek'
         minSdk 28
         targetSdk 35
-        versionCode 1
-        versionName '0.1.0-preview'
+        versionCode 2
+        versionName '0.2.0-preview'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -9,6 +9,17 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
+## Axiom Peek — 2026-12-13
+
+- Implemented — expandable activity panel and four shortcuts. Windows can pin
+  a separate always-on-top window with a restricted preload. Android adds two
+  launcher widgets and opt-in status notifications. System surfaces receive
+  generic phase and step counts only. The app remains responsible for execution
+  and approvals. The Android package installs alongside the previous preview.
+- Integration-tested — pending the widget build. See [Android setup](../android/README.md).
+- Production-verified — pending. Launcher resizing, lock-screen policies and
+  physical phones vary. No new background execution or paid services.
+
 ## Android preview and chat controls — 2026-12-13
 
 - Implemented — Android APK with a bundled SPA, origin-restricted native messaging,

@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   Menu,
   Tray,
+  screen,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -18,6 +19,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
+import { empty, sanitize } from "../src/lib/kernel/peek";
 import { proxyApi } from "./api-proxy";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
@@ -139,10 +141,96 @@ function createWindow() {
   win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
     if (isMainFrame) stopComputer();
   });
-  win.webContents.on("render-process-gone", stopComputer);
+  win.webContents.on("render-process-gone", () => {
+    stopComputer();
+    peek?.close();
+  });
   win.loadURL(isDev ? DEV_URL : "app://kernel/");
 }
 
+let peek: BrowserWindow | null = null;
+let current = empty;
+function sizePeek(open: boolean) {
+  if (!peek) return;
+  const base = screen.getDisplayMatching(win?.getBounds() ?? peek.getBounds()).workArea;
+  const width = Math.min(base.width, open ? 468 : 228);
+  peek.setBounds({
+    x: base.x + Math.round((base.width - width) / 2),
+    y: base.y,
+    width,
+    height: open ? 192 : 48,
+  });
+}
+function pinPeek() {
+  if (peek) {
+    peek.showInactive();
+    return;
+  }
+  const panel = new BrowserWindow({
+    width: 228,
+    height: 48,
+    frame: false,
+    transparent: true,
+    show: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, "peek-preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  peek = panel;
+  sizePeek(false);
+  panel.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  panel.webContents.on("will-navigate", (event) => event.preventDefault());
+  panel.once("ready-to-show", () => panel.showInactive());
+  panel.on("closed", () => {
+    if (peek === panel) peek = null;
+  });
+  panel.on("blur", () => sizePeek(false));
+  void panel.loadURL(isDev ? DEV_URL : "app://kernel/");
+}
+ipcMain.on("peek:pin", (event) => {
+  assertSender(event);
+  pinPeek();
+});
+ipcMain.on("peek:update", (event, raw) => {
+  assertSender(event);
+  current = sanitize(raw);
+  peek?.webContents.send("peek:state", current);
+});
+ipcMain.on("peek:cmd", (event, command) => {
+  if (
+    !peek ||
+    event.sender !== peek.webContents ||
+    event.senderFrame !== peek.webContents.mainFrame ||
+    !trustedUrl(event.senderFrame.url)
+  )
+    return;
+  switch (command) {
+    case "ready":
+      peek.webContents.send("peek:state", current);
+      break;
+    case "hide":
+      peek.close();
+      break;
+    case "expand":
+    case "collapse":
+      sizePeek(command === "expand");
+      break;
+    case "resume":
+    case "voice":
+    case "notes":
+    case "prompts":
+      sizePeek(false);
+      showWindow();
+      win?.webContents.send("peek:action", command);
+  }
+});
 function showWindow(focusBar = false) {
   if (!win) return createWindow();
   win.show();
@@ -180,6 +268,8 @@ app.whenReady().then(() => {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Kernel Axiom", click: () => showWindow() },
+      { label: "Show Axiom Peek", click: pinPeek },
+      { label: "Hide Axiom Peek", click: () => peek?.close() },
       {
         label: "Stop PC control",
         click: () => {

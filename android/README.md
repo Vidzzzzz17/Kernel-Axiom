@@ -6,6 +6,20 @@ The free online model receives conversation context and relevant saved memory.
 Speech services may process audio or text online depending on device settings.
 The app never needs a provider key or a Vercel session.
 
+## Axiom Peek
+
+The widget preview uses a separate Android application ID so it can sit beside
+the original debug build. Chats are separate. To migrate, export in the old app
+and import into an empty new app under Settings → Data. Import replaces local data.
+
+Tap the black Axiom pill to expand it. Choose **+ Square** or **+ Wide**, then
+confirm placement with the launcher. You can also long-press the home screen and
+choose Widgets → Kernel Axiom Peek. Tap a widget to resume the latest chat.
+Lock screen status is off by default. Switching it on permits generic progress
+notifications that Android may show on the lock screen, depending on system settings.
+No prompts, replies, titles or step names are included. Widgets reflect local runs
+while the app is alive. They do not keep a worker running after Android stops it.
+
 ## Try it
 
 Download the Kernel-Axiom-Android artifact from a successful Android preview

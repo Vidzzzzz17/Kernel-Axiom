@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { android, listenForShares, nativeAction } from "@/lib/kernel/android";
+import { Peek, FloatingPeek } from "./Peek";
+import { summarize, empty, type PeekAction } from "@/lib/kernel/peek";
 import { ReplyTools } from "./ReplyTools";
 import {
   Copy,
@@ -88,6 +90,10 @@ interface RunState {
 const EMPTY_VIEW: WorkspaceView = { url: "", readingLine: -1, code: "", status: "" };
 
 export function KernelApp() {
+  return typeof window !== "undefined" && window.axiomPeek ? <FloatingPeek /> : <MainApp />;
+}
+
+function MainApp() {
   // undefined only while loading; a missing row means first launch.
   const settings = useLiveQuery(getSettings, []);
   const tasks = useLiveQuery(() => db.tasks.orderBy("updatedAt").reverse().toArray(), []) ?? [];
@@ -121,7 +127,15 @@ export function KernelApp() {
   const [computerOpen, setComputerOpen] = useState(false);
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [restOrb, setRestOrb] = useState<OrbState>("looking");
+  const [lastPeek, setLastPeek] = useState(empty);
+  const widget = run ? summarize(run.orb, !!pending, run.steps) : lastPeek;
+  const { phase, done, total } = widget;
+  useEffect(() => {
+    if (!settings?.onboarded) return;
+    const snapshot = { phase, done, total };
+    window.kernel?.peek?.update(snapshot);
+    if (android) void nativeAction("peek", JSON.stringify(snapshot)).catch(() => undefined);
+  }, [phase, done, total, settings?.onboarded]);
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const sendingRef = useRef(false);
@@ -144,12 +158,26 @@ export function KernelApp() {
 
   useEffect(() => {
     if (!android || !settings?.onboarded) return;
-    return listenForShares((text) => {
-      setShared(text);
-      setNavOpen(false);
-      setLibrary(null);
-      setWsOpen(false);
-    });
+    return listenForShares(
+      (text) => {
+        setShared(text);
+        setNavOpen(false);
+        setLibrary(null);
+        setWsOpen(false);
+      },
+      () => {
+        setNavOpen(false);
+        setSettingsOpen(false);
+        setWsOpen(false);
+        setLibrary(null);
+        void db.tasks
+          .orderBy("updatedAt")
+          .last()
+          .then((task) => {
+            if (task) setActiveId(task.id);
+          });
+      },
+    );
   }, [settings?.onboarded]);
   const startVoice = async () => {
     if (!android) {
@@ -296,9 +324,9 @@ export function KernelApp() {
           approvals: state.approvals,
           createdAt: Date.now(),
         });
-        setRestOrb(state.orb);
+        setLastPeek(summarize(ctrl.signal.aborted ? "paused" : state.orb, false, state.steps));
         setRun(null);
-        setTimeout(() => setRestOrb("idle"), 2400);
+
         composerRef.current?.focus();
       } finally {
         sendingRef.current = false;
@@ -321,6 +349,7 @@ export function KernelApp() {
   };
   const newTask = () => {
     if (running) stop();
+    setLastPeek(empty);
     setActiveId(null);
     setLibrary(null);
     setDraft(null);
@@ -345,6 +374,19 @@ export function KernelApp() {
     if (action === "voice") void startVoice();
     if (action === "computer") setComputerOpen(true);
   };
+  const peekAction = (action: PeekAction) => {
+    if (action === "resume" || pending) {
+      setSettingsOpen(false);
+      setWsOpen(false);
+      const target = run?.taskId ?? tasks[0]?.id;
+      if (target) selectTask(target);
+      else {
+        setLibrary(null);
+        composerRef.current?.focus();
+      }
+    } else sidebarAction(action);
+  };
+  useEffect(() => window.kernel?.peek?.onAction(peekAction));
   const usePrompt = (text: string) => {
     newTask();
     setDraft({ text, nonce: Date.now() });
@@ -444,16 +486,23 @@ export function KernelApp() {
             wsOpen ? "hidden w-[380px] shrink-0 lg:flex" : "flex-1",
           )}
         >
-          <header className="flex min-h-12 items-center gap-2 px-1">
+          <header className="relative flex min-h-12 items-center gap-2 px-1">
+            <Peek
+              status={widget}
+              onAction={peekAction}
+              step={pending ? undefined : run?.steps.find((s) => s.status === "running")?.title}
+            />
             <IconButton label="Open tasks" className="md:hidden" onClick={() => setNavOpen(true)}>
               <Menu className="size-5" aria-hidden />
             </IconButton>
-            <h1 className="truncate text-sm">{activeTask?.title ?? ""}</h1>
+            <h1 className="hidden max-w-[29%] truncate text-sm md:block">
+              {activeTask?.title ?? ""}
+            </h1>
             <div className="ml-auto flex items-center gap-1">
               {!android && (
                 <KButton
                   variant="glass"
-                  className="shrink-0 gap-2 whitespace-nowrap text-xs"
+                  className="hidden shrink-0 gap-2 whitespace-nowrap text-xs md:inline-flex"
                   onClick={() => setComputerOpen(true)}
                 >
                   <Monitor className="size-4" aria-hidden />

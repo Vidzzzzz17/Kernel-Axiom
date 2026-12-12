@@ -40,6 +40,12 @@ server.stderr.on("data", (d) => {
     await page.getByRole("combobox", { name: "Model provider" }).selectOption("cloud");
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
+    const openPeek = page.getByRole("button", { name: "Open Axiom Peek", exact: true });
+    await openPeek.click();
+    const panel = page.getByRole("region", { name: "Axiom widgets" });
+    await panel.getByRole("button", { name: "Voice", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
     const composer = page.getByRole("textbox", { name: "Message", exact: true });
     await composer.fill("existing draft");
     await page.getByRole("button", { name: "Explain", exact: true }).click();
@@ -113,6 +119,14 @@ server.stderr.on("data", (d) => {
       "Mobile horizontal overflow",
     );
     await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
+    await openPeek.click();
+    await panel.getByText("Needs attention", { exact: true }).waitFor();
+    await page.waitForFunction(
+      () => document.querySelector(".peek-open")?.getBoundingClientRect().width > 335,
+    );
+    await page.screenshot({ path: "test-results/peek-mobile.png", fullPage: true });
+    await panel.getByRole("button", { name: "Chat", exact: true }).click();
+    await panel.waitFor({ state: "hidden" });
     await page.reload();
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
     await page.getByRole("button", { name: "Open tasks", exact: true }).click();

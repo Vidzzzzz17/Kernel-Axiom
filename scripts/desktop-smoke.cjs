@@ -57,6 +57,17 @@ const { spawn } = require("node:child_process");
       throw new Error("Saved model was not restored");
     await page.keyboard.press("Escape");
     if (errors.length) throw new Error("Renderer errors: " + errors.join("; "));
+    await page.getByRole("button", { name: "Open Axiom Peek" }).click();
+    const panelReady = app.waitForEvent("window", { timeout: 15000 });
+    await page.getByRole("button", { name: "Pin above windows" }).click();
+    const panel = await panelReady;
+    await panel.getByRole("button", { name: "Open Axiom Peek" }).click();
+    await panel.getByRole("button", { name: "Prompts", exact: true }).waitFor();
+    if (await panel.evaluate(() => !!window.kernel || !window.axiomPeek))
+      throw new Error("Widget preload isolation failed");
+    await panel.screenshot({ path: "release/smoke/peek-windows.png" });
+    await panel.getByRole("button", { name: "Hide desktop widget" }).click();
+    await page.bringToFront();
     // Native permission is stubbed only in this isolated test process. Production
     // still shows the native dialog and the agent separately tests each approval.
     await app.evaluate(({ dialog }) => {

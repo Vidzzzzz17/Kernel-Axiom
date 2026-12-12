@@ -26,7 +26,8 @@ public final class MainActivity extends Activity {
     private TextToSpeech speech;
     private boolean speechReady;
     private String readingId, shared, backup;
-    private FreeChat.Output reader, inbox, recognizer, saver;
+    private FreeChat.Output reader, inbox, recognizer, saver, alertReply;
+    private boolean resumeTask;
     private ValueCallback<Uri[]> selection;
 
     @Override protected void onCreate(Bundle state) {
@@ -152,6 +153,24 @@ public final class MainActivity extends Activity {
             try {
                 switch (type) {
                     case "ready" -> { inbox = reply; deliver(); }
+                    case "peek" -> {
+                        AxiomWidget.accept(this, text);
+                        reply.send("ok", "", 0);
+                    }
+                    case "pinWidget" -> reply.send("ok", AxiomWidget.pin(this, "wide".equals(text)), 0);
+                    case "alerts" -> {
+                        if ("get".equals(text)) {
+                            reply.send("ok", AxiomWidget.enabled(this) ? "on" : "off", 0);
+                        } else if ("on".equals(text) && Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            if (alertReply != null) throw new IllegalStateException();
+                            alertReply = reply;
+                            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 87);
+                        } else {
+                            reply.send("ok", AxiomWidget.alerts(this, "on".equals(text)), 0);
+                        }
+                    }
                     case "chat" -> chat.start(id, text, reply);
                     case "cancel" -> chat.cancel(id);
                     case "dictate" -> {
@@ -231,7 +250,20 @@ public final class MainActivity extends Activity {
         receive(intent);
     }
 
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 87 && alertReply != null) {
+            alertReply.send("ok", AxiomWidget.alerts(this, true), 0);
+            alertReply = null;
+        }
+    }
+
     private void receive(Intent intent) {
+        if ("app.kernel.axiom.RESUME".equals(intent.getAction())) {
+            resumeTask = true;
+            deliver();
+            return;
+        }
         if (!Intent.ACTION_SEND.equals(intent.getAction()) || !"text/plain".equals(intent.getType())) return;
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (text == null || text.trim().isEmpty()) return;
@@ -244,6 +276,7 @@ public final class MainActivity extends Activity {
     }
 
     private void deliver() {
+        if (resumeTask && inbox != null) { inbox.send("resume", "", 0); resumeTask = false; }
         if (shared != null && inbox != null) { inbox.send("draft", shared, 0); shared = null; }
     }
 
@@ -281,6 +314,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() { quiet(); super.onStop(); }
     @Override protected void onDestroy() {
+        AxiomWidget.ended(this);
         chat.close();
         quiet();
         if (speech != null) speech.shutdown();
