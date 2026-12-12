@@ -78,6 +78,32 @@ The platform workflow passed on that preview. The active database had no account
 or jobs. Anonymous and authenticated users could not execute kernel_claim_job,
 while service_role could. No closed-browser run was verified.
 
+
+### Latest free preview smoke check — 2026-12-12
+
+- [Preview for 03b288e](https://kernel-axiom-hym52do69-substrate.vercel.app/) loaded
+  without an Axiom account. A fresh browser chat returned `135` to a synthetic
+  prompt asking for the number of minutes in 2 hours and 15 minutes. This is
+  evidence of a complete free preview chat reply, not production or sustained
+  provider availability.
+- The exact commit passed [Platform checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48974925636)
+  and [Desktop checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48974925654).
+  CI does not establish native PC controls on the owner's Windows machine.
+- Current Vercel setting names: `VITE_KERNEL_FREE_ONLY`, `SUPABASE_URL`, and
+  `SUPABASE_PUBLISHABLE_KEY`. The free-only switch remains configured for
+  Preview and Production, but no production deployment was promoted. Hosted
+  Supabase on the intended project still lists the four migrations above, not
+  the connector migration.
+
+**Next acceptance gate:** keep the free-only switch on and verify a signed-in
+preview chat before enabling any unattended execution. Before testing a
+one-shot schedule, verify the host can supply a supported invoker at zero
+cost, configure the server-only database and worker credentials in the Preview
+environment, and confirm one harmless run completes with the browser closed.
+OAuth verification is separate and must wait for the approved connector
+migration. Keep secrets out of Git, do not enable a paid fallback, and do not
+claim production readiness from a free chat reply or CI alone.
+
 ## Current verification
 
 Previous executable/source verification: **9249a949c8d8444a5e608a3d61fcf04931888e8e**.
