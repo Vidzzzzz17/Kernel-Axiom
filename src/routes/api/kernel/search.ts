@@ -10,6 +10,11 @@ export const Route = createFileRoute("/api/kernel/search")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        if (process.env["VITE_KERNEL_FREE_ONLY"] === "true")
+          return Response.json(
+            { error: "This service is disabled in free mode." },
+            { status: 403 },
+          );
         const apiKey = process.env["LOVABLE_API_KEY"];
         if (!apiKey) return Response.json({ error: "Search is not configured." }, { status: 500 });
         const { query } = (await request.json()) as { query?: string };

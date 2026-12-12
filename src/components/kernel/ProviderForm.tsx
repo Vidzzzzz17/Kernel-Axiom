@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   PROVIDER_PRESETS,
   apiKeyName,
+  freeOnly,
   listFreeOpenRouterModels,
   listOllamaModels,
   listOpenSourceModels,
@@ -25,12 +26,20 @@ export function ProviderForm({
   onSave: (s: Partial<Settings>) => void | Promise<void>;
   submitLabel?: string;
 }) {
-  const initial = normalizeProviderSettings(settings);
+  const saved = normalizeProviderSettings(settings);
+  const initial =
+    freeOnly && saved.provider !== "cloud"
+      ? normalizeProviderSettings({ ...saved, provider: "opensource" })
+      : saved;
   const [provider, setProvider] = useState<ProviderKind>(initial.provider);
   const [baseUrl, setBaseUrl] = useState(
     initial.baseUrl || PROVIDER_PRESETS[initial.provider].baseUrl,
   );
-  const [model, setModel] = useState(initial.model || PROVIDER_PRESETS[initial.provider].model);
+  const [model, setModel] = useState(
+    freeOnly && initial.provider === "cloud"
+      ? "auto"
+      : initial.model || PROVIDER_PRESETS[initial.provider].model,
+  );
   const [key, setKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [models, setModels] = useState<string[]>([]);
@@ -173,6 +182,7 @@ export function ProviderForm({
           <option value="opensource">{PROVIDER_PRESETS.opensource.label}</option>
           <optgroup label="Other connections">
             {(Object.keys(PROVIDER_PRESETS) as ProviderKind[])
+              .filter((p) => !freeOnly || p === "cloud")
               .filter((p) => p !== "opensource" && p !== "demo" && !(p === "cloud" && isDesktop()))
               .map((p) => (
                 <option key={p} value={p}>
@@ -188,7 +198,7 @@ export function ProviderForm({
             disabled={busy}
             onClick={() => pick("opensource")}
           >
-            Use legacy connection
+            Use free model
           </KButton>
         )}
       </fieldset>
@@ -196,7 +206,9 @@ export function ProviderForm({
       {provider === "cloud" ? (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            Sign in under Settings → Cloud. Provider API keys stay on the server.
+            {freeOnly
+              ? "Sign in under Settings → Cloud. Chat uses Pollinations Classic with free limits."
+              : "Sign in under Settings → Cloud. Provider API keys stay on the server."}
           </p>
           <select
             aria-label="Cloud model selection"
@@ -204,11 +216,13 @@ export function ProviderForm({
             value={model}
             onChange={(e) => setModel(e.target.value)}
           >
-            {["auto", "groq", "openrouter", "gemini", "compatible"].map((p) => (
-              <option key={p} value={p}>
-                {p === "auto" ? "Automatic fallback" : p}
-              </option>
-            ))}
+            {(freeOnly ? ["auto"] : ["auto", "groq", "openrouter", "gemini", "compatible"]).map(
+              (p) => (
+                <option key={p} value={p}>
+                  {freeOnly ? "Pollinations Classic" : p === "auto" ? "Automatic fallback" : p}
+                </option>
+              ),
+            )}
           </select>
         </div>
       ) : provider === "kernel" ? (
@@ -224,9 +238,8 @@ export function ProviderForm({
         <>
           {provider === "opensource" && (
             <p className="text-sm text-muted-foreground">
-              Legacy Pollinations connection. Availability and authentication requirements may
-              change. For configured hosted models, use Cloud workspace in the web app. Test this
-              connection before starting a task.
+              Pollinations processes your messages and tool results. No API key is needed. Requests
+              pause when the free limit is reached. No paid fallback is used.
             </p>
           )}
           {provider === "openrouterfree" && (

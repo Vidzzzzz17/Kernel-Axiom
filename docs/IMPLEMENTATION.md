@@ -1,6 +1,6 @@
 # Autonomous platform implementation record
 
-Updated 2026-12-09 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
+Updated 2026-12-12 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
 ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 **codex/autonomous-platform**, existing **draft PR #3**. Initial main:
 2eeab3bcf0cedeae51eb9cb2eec16f408f6cae71. See [repository boundaries](REPOSITORIES.md).
@@ -45,20 +45,33 @@ save; no credential value is recorded here. No deployment with the complete
 active-project configuration has been verified. Earlier deployment
 dpl_9CwPjTftRn4rNFuV17pdosctSPhB used the old project's public configuration.
 
-Model access remains unconfigured. A Vercel AI Gateway connector generation probe
-returned 401 with no billed generation, and budget listing returned 403. No
-gateway API key was created. The user has a pending choice of 30-day or 7-day key
-expiry (proposed US$1 total cap), or an existing provider key. Do not infer expiry
-or successful access from the model catalog.
+## Free-only setup — 2026-12-12
 
-Still blocked: server database credential, final migration, model access, worker
-secret/invoker, application account setup and live chat/background-task tests.
-Embedding/search providers and GitHub OAuth credentials also remain outstanding.
-No production promotion or working Dots/Grokbot-equivalent assistant is claimed.
+The owner requested zero spend. This supersedes the proposed $1 key. No paid
+gateway key was created. The Vercel project now has VITE_KERNEL_FREE_ONLY=true
+for Preview and Production. This public flag must be present at build time and
+runtime. Existing deployments require a new build to activate it.
+
+- Implemented — The default chat bridge, authenticated chat and worker use
+  Pollinations Classic (openai-fast) without credentials in free mode. Requests
+  send prompts and tool results to Pollinations and are subject to free limits.
+  The client blocks custom providers in this mode. Hosted paid chat, search and
+  embeddings are disabled. Memory retrieval uses the existing lexical path.
+- Integration-tested — 13 focused Node tests passed, including quota exhaustion
+  with paid keys present, no Authorization header and no fallback. The live
+  verification script received two complete streams through the local gateway,
+  including recovery from a controlled test outage. First output arrived after
+  10.5 and 5.0 seconds. A live tool call using Axiom's definitions returned plan
+  with a summary. These tests used synthetic data.
+- Production-verified — Pending. The free default chat route does not require an
+  account or a database service credential. Hosted account isolation, durable
+  execution, schedule invocation and GitHub OAuth still require separate checks.
+  The service database credential, worker secret, scheduler and final connector
+  migration were outstanding at the start of this change.
 
 ## Current verification
 
-Final executable/source verification: **9249a949c8d8444a5e608a3d61fcf04931888e8e**.
+Previous executable/source verification: **9249a949c8d8444a5e608a3d61fcf04931888e8e**.
 [Windows workflow](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48026514456)
 and [web/database workflow](https://github.com/vidit5791/Kernel-Axiom/actions/runs/48026514249)
 both passed. The Windows run repeated packaged and installed native-control tests,
@@ -138,9 +151,9 @@ No new cloud capability below is production-verified.
 | Requirement / feature | Implemented | Integration-tested | Production-verified |
 | --- | --- | --- | --- |
 | Existing repository audit and preservation | Yes for this branch; other repositories mapped separately | Existing builds/tests preserved | No cross-repository consolidation |
-| Groq, OpenRouter, Gemini, compatible model gateway | Yes: server keys/models, SSE cancellation, pre-output fallback, health | Contract and missing-config browser tests | Blocked: provider keys/models absent |
+| Groq, OpenRouter, Gemini, compatible model gateway | Yes: server keys/models, SSE cancellation, pre-output fallback, health | Contract and missing-config browser tests | Keyed providers disabled in the free deployment |
 | Chat retry, edit and regeneration | Local branching retained; response stays active until final persistence | Branch unit tests and real IndexedDB/browser regeneration | No hosted authenticated chat test |
-| Bounded autonomous loop | Yes: plan, tool requests, observations, review, finish evidence, checkpoints | Runtime contract tests plus database receipts/leases | Blocked: live model and deployed worker |
+| Bounded autonomous loop | Yes: plan, tool requests, observations, review, finish evidence, checkpoints | Runtime contract tests plus database receipts/leases | Live local model call passed, deployed worker pending |
 | Secure tool registry | Typed parameters, agent grants, limits, exact-action approvals, immutable intents, audit | Schema/rejection tests and database role/replay tests | Not verified live |
 | Real research tool adapters | Brave search and SSRF-safe public page reading wired to worker | Contract, DNS/redirect/cancellation tests | No authorized live search-provider test |
 | Durable semantic memory | Hosted embeddings, model/dimension fingerprint, owner/agent recall, edit invalidation, delete protection | Provider contracts and real pgvector retrieval/isolation | Blocked: embedding provider and Supabase |
@@ -205,9 +218,9 @@ rotation, key rotation and the other providers are still outstanding. Sessions
 use HttpOnly SameSite=Lax cookies for the OAuth return, with same-origin checks
 on mutations.
 
-## Exact infrastructure blockers and setup
+## Earlier infrastructure audit and optional setup
 
-The audit found **zero environment variables on Vercel kernel-axiom** and
+The initial audit found **zero environment variables on Vercel kernel-axiom** and
 **no projects visible through either connected Supabase account** (Primary or
 kernel). No target database or authorized provider credentials can be inferred
 from the separate Kernel application. Do not ask for secret values in chat.

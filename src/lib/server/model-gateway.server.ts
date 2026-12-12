@@ -12,6 +12,15 @@ export class GatewayError extends Error {
 
 /** Provider credentials and model allowlist come only from server configuration. */
 export function configuredProviders(env: Environment): Provider[] {
+  if (env["VITE_KERNEL_FREE_ONLY"] === "true")
+    return [
+      {
+        id: "pollinations",
+        baseURL: "https://text.pollinations.ai/openai",
+        key: "",
+        model: "openai-fast",
+      },
+    ];
   const definitions = [
     ["groq", "GROQ", "https://api.groq.com/openai/v1"],
     ["openrouter", "OPENROUTER", "https://openrouter.ai/api/v1"],
@@ -101,7 +110,7 @@ export async function gatewayStream(
     const aborter = new AbortController();
     const relay = () => aborter.abort(signal.reason);
     signal.addEventListener("abort", relay, { once: true });
-    const firstTimer = setTimeout(() => aborter.abort(), 12000);
+    const firstTimer = setTimeout(() => aborter.abort(), provider.key ? 12000 : 30000);
     const totalTimer = setTimeout(() => aborter.abort(), 55000 - (Date.now() - started));
     const cleanup = () => {
       clearTimeout(firstTimer);
@@ -115,7 +124,10 @@ export async function gatewayStream(
         method: "POST",
         redirect: "error",
         signal: aborter.signal,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${provider.key}` },
+        headers: {
+          "Content-Type": "application/json",
+          ...(provider.key ? { Authorization: `Bearer ${provider.key}` } : {}),
+        },
         body: JSON.stringify({ ...body, model: provider.model }),
       });
       if (
@@ -124,6 +136,8 @@ export async function gatewayStream(
         !upstream.headers.get("content-type")?.includes("text/event-stream")
       ) {
         await upstream.body?.cancel();
+        if (provider.id === "pollinations" && upstream.status === 429)
+          throw new GatewayError("The free model is busy. Try again later.", 429);
         throw new GatewayError("Provider unavailable.");
       }
       iterator = readSSE(upstream.body, aborter.signal);
@@ -201,10 +215,14 @@ export async function gatewayStream(
           },
         },
       );
-    } catch {
+    } catch (error) {
       cleanup();
       await iterator?.return(undefined);
       signal.throwIfAborted();
+      if (provider.id === "pollinations") {
+        if (error instanceof GatewayError && error.status === 429) throw error;
+        throw new GatewayError("Free model unavailable. Please try again later.", 503);
+      }
       if (Date.now() - started >= 45000) break;
     }
   }
@@ -218,8 +236,9 @@ export async function providerHealth(providers: Provider[], fetcher: typeof fetc
   return Promise.all(
     providers.map(async (p) => {
       try {
-        const response = await fetcher(`${p.baseURL}/models`, {
-          headers: { Authorization: `Bearer ${p.key}` },
+        const url = p.key ? `${p.baseURL}/models` : "https://text.pollinations.ai/models";
+        const response = await fetcher(url, {
+          headers: p.key ? { Authorization: `Bearer ${p.key}` } : {},
           signal: AbortSignal.timeout(5000),
           redirect: "error",
         });

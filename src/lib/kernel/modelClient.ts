@@ -3,6 +3,8 @@ import { secrets } from "./bridge";
 import { normalizeProviderSettings } from "./providerSettings";
 import { readSSE } from "./sse";
 
+export const freeOnly = import.meta.env["VITE_KERNEL_FREE_ONLY"] === "true";
+
 export const PROVIDER_PRESETS: Record<
   ProviderKind,
   { label: string; baseUrl: string; model: string; needsKey: boolean }
@@ -14,7 +16,7 @@ export const PROVIDER_PRESETS: Record<
     needsKey: false,
   },
   opensource: {
-    label: "Pollinations (legacy connection)",
+    label: "Pollinations Classic (free)",
     baseUrl: "/api/opensource",
     model: "openai-fast",
     needsKey: false,
@@ -88,7 +90,8 @@ export function friendlyMessage(
   raw: string,
 ): string {
   if (provider === "opensource" && [401, 402, 403, 429].includes(status ?? 0)) {
-    return "The legacy provider rejected this request. Check access and quota, or choose Cloud workspace in Model settings.";
+    if (status === 429) return "The free model is busy. Try again later.";
+    return "Pollinations is unavailable. Check access and quota, then try again.";
   }
   if (status === 402)
     return "AI credits are used up for this workspace. Add credits to keep going.";
@@ -146,6 +149,8 @@ export async function streamChat(opts: {
   apiKey?: string;
 }): Promise<StreamResult> {
   const settings = normalizeProviderSettings(opts.settings);
+  if (freeOnly && settings.provider !== "opensource" && settings.provider !== "cloud")
+    throw new Error("Free mode is active. Select Pollinations Classic in Model settings.");
   const preset = PROVIDER_PRESETS[settings.provider];
   const key = preset.needsKey
     ? opts.apiKey || (await secrets.get(apiKeyName(settings.provider)))

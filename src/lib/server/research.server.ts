@@ -9,6 +9,11 @@ export async function searchWeb(
 ) {
   if (typeof query !== "string" || !query.trim() || query.length > 500)
     throw new GatewayError("Provide a search query of 1–500 characters.", 400);
+  if (env["VITE_KERNEL_FREE_ONLY"] === "true")
+    throw new GatewayError(
+      "Web search is disabled in free mode. Supply a public URL instead.",
+      503,
+    );
   const key = env["BRAVE_SEARCH_API_KEY"];
   if (!key)
     throw new GatewayError(

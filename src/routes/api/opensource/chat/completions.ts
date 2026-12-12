@@ -1,12 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  GatewayError,
+  configuredProviders,
+  gatewayStream,
+} from "@/lib/server/model-gateway.server";
 
-const UPSTREAM = "https://text.pollinations.ai/openai/chat/completions";
-
-/**
- * Open-source model bridge. The free upstream refuses browser requests
- * (it demands a bot-check token), so calls arrive here on our own origin and
- * go out server-side. Only model, messages and tools are forwarded.
- */
+/** Fixed keyless provider. Never forward incoming credentials or a client-supplied model. */
 export const Route = createFileRoute("/api/opensource/chat/completions")({
   server: {
     handlers: {
@@ -18,43 +17,19 @@ export const Route = createFileRoute("/api/opensource/chat/completions")({
           return Response.json({ error: "Invalid request." }, { status: 400 });
         }
 
-        const b = body as { messages?: unknown; tools?: unknown; model?: unknown };
-        if (!Array.isArray(b.messages) || b.messages.length === 0 || b.messages.length > 400) {
-          return Response.json({ error: "Invalid request." }, { status: 400 });
-        }
-        const model =
-          typeof b.model === "string" && /^[a-z0-9._:-]{1,64}$/i.test(b.model)
-            ? b.model
-            : "openai-fast";
-
-        let upstream: Response;
         try {
-          upstream = await fetch(UPSTREAM, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model,
-              messages: b.messages,
-              tools: Array.isArray(b.tools) && b.tools.length ? b.tools : undefined,
-              stream: true,
-            }),
-            signal: request.signal,
-          });
-        } catch (e) {
-          if ((e as Error).name === "AbortError") return new Response(null, { status: 499 });
-          return Response.json({ error: "Couldn't reach the open-source model." }, { status: 502 });
-        }
-
-        if (!upstream.ok) {
-          const text = (await upstream.text().catch(() => "")).slice(0, 300);
-          return Response.json(
-            { error: text || `Open-source model error ${upstream.status}` },
-            { status: upstream.status },
+          const { messages, tools } = (body ?? {}) as { messages?: unknown; tools?: unknown };
+          return await gatewayStream(
+            { messages, tools },
+            configuredProviders({ VITE_KERNEL_FREE_ONLY: "true" }),
+            request.signal,
           );
+        } catch (error) {
+          if (request.signal.aborted) return new Response(null, { status: 499 });
+          if (error instanceof GatewayError)
+            return Response.json({ error: error.message }, { status: error.status });
+          return Response.json({ error: "Free model unavailable." }, { status: 503 });
         }
-        return new Response(upstream.body, {
-          headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
-        });
       },
     },
   },

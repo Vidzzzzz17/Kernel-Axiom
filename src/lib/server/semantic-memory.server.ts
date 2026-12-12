@@ -3,6 +3,7 @@ import type { Environment } from "./model-gateway.server.ts";
 import type { ServiceDatabase } from "./service-database.server.ts";
 
 export function embeddingConfig(env: Environment) {
+  if (env["VITE_KERNEL_FREE_ONLY"] === "true") return null;
   const base = env["EMBEDDING_BASE_URL"],
     key = env["EMBEDDING_API_KEY"],
     model = env["EMBEDDING_MODEL"];

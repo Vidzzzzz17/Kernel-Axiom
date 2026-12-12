@@ -4,9 +4,12 @@ import { readSSE } from "../src/lib/kernel/sse.ts";
 import {
   configuredProviders,
   gatewayStream,
+  providerHealth,
   validateChat,
 } from "../src/lib/server/model-gateway.server.ts";
 import { cloudHandler, readJSON } from "../src/lib/server/cloud.server.ts";
+import { searchWeb } from "../src/lib/server/research.server.ts";
+import { embeddingConfig } from "../src/lib/server/semantic-memory.server.ts";
 import { workerHandler } from "../src/lib/server/worker.server.ts";
 
 const encode = (s: string) => new TextEncoder().encode(s);
@@ -218,4 +221,45 @@ test("request body limit is enforced before JSON parse", async () => {
 test("worker cannot be invoked with absent or incorrect secret", async () => {
   const response = await workerHandler(new Request("https://kernel.example/api/worker"), {});
   assert.equal(response.status, 401);
+});
+
+test("free mode keeps keys off the wire and never falls back on quota exhaustion", async () => {
+  const env = {
+    VITE_KERNEL_FREE_ONLY: "true",
+    GROQ_API_KEY: "unused",
+    GROQ_MODEL: "paid",
+    COMPATIBLE_BASE_URL: "https://paid.example",
+    COMPATIBLE_MODEL: "paid",
+    COMPATIBLE_API_KEY: "unused",
+    BRAVE_SEARCH_API_KEY: "unused",
+    EMBEDDING_BASE_URL: "https://paid.example",
+    EMBEDDING_API_KEY: "unused",
+    EMBEDDING_MODEL: "paid",
+    EMBEDDING_DIMENSIONS: "128",
+  };
+  const free = configuredProviders(env);
+  const signal = new AbortController().signal;
+  const calls: string[] = [];
+  const fetcher: typeof fetch = async (url, options) => {
+    calls.push(String(url));
+    assert.equal(new Headers(options?.headers).has("authorization"), false);
+    if (options?.method === "POST") {
+      assert.equal(JSON.parse(String(options.body)).model, "openai-fast");
+      return new Response("private quota detail", { status: 429 });
+    }
+    return new Response("[]");
+  };
+  await assert.rejects(gatewayStream({ ...input, model: "paid" }, free, signal, fetcher), {
+    status: 429,
+  });
+  await assert.rejects(gatewayStream({ ...input, provider: "groq" }, free, signal, fetcher), {
+    status: 400,
+  });
+  assert.equal((await providerHealth(free, fetcher))[0]?.reachable, true);
+  assert.equal(embeddingConfig(env), null);
+  await assert.rejects(searchWeb("example", env, signal, fetcher), /disabled in free mode/);
+  assert.deepEqual(calls, [
+    "https://text.pollinations.ai/openai/chat/completions",
+    "https://text.pollinations.ai/models",
+  ]);
 });
