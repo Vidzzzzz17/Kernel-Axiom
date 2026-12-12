@@ -119,6 +119,7 @@ export function Peek({ status, onAction, step, floating = false }: Props) {
     }
   };
   const label = phases[phase];
+  const compact = { ready: "Axiom", approval: "Review", error: "Check" };
   const sub = total
     ? done + " of " + total + " steps complete"
     : phase === "ready"
@@ -131,7 +132,7 @@ export function Peek({ status, onAction, step, floating = false }: Props) {
             ? "Open conversation"
             : phase === "approval"
               ? "Review in Axiom"
-              : "Working on your request";
+              : "In progress";
   return (
     <div
       ref={host}
@@ -149,7 +150,11 @@ export function Peek({ status, onAction, step, floating = false }: Props) {
             onClick={() => change(!open)}
           >
             <Face phase={phase} />
-            <span aria-live="polite">{phase === "ready" ? "Axiom" : label}</span>
+            <span aria-live="polite">
+              {phase === "ready" || phase === "approval" || phase === "error"
+                ? compact[phase]
+                : label}
+            </span>
             {!open && (
               <span className="peek-cluster" aria-hidden>
                 {shortcuts.map(([key]) => (

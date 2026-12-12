@@ -19,7 +19,16 @@ def find(label, seconds=45, tap=False):
     while time.monotonic() < deadline:
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
         raw = adb("exec-out", "cat", "/sdcard/ui.xml")
-        for node in ET.fromstring(raw).iter("node"):
+        tree = ET.fromstring(raw)
+        # Wait out a known Pixel Launcher cold-boot ANR on disposable runners.
+        if any("Pixel Launcher isn" in n.get("text", "") for n in tree.iter("node")):
+            wait = next((n for n in tree.iter("node") if n.get("text") == "Wait"), None)
+            if wait is not None:
+                left, top, right, bottom = map(int, re.findall(r"\d+", wait.get("bounds")))
+                adb("shell", "input", "tap", str((left+right)//2), str((top+bottom)//2))
+                time.sleep(2)
+                continue
+        for node in tree.iter("node"):
             if label in (node.get("text", "").strip(), node.get("content-desc", "").strip()):
                 if tap:
                     x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
@@ -32,13 +41,13 @@ def find(label, seconds=45, tap=False):
 
 component = "app.kernel.axiom.peek/app.kernel.axiom.MainActivity"
 adb("shell", "am", "start", "-W", "-n", component)
-assert find("Start chatting", tap=True), "Onboarding did not load"
+assert find("Start chatting", seconds=75, tap=True), "Onboarding did not load"
 assert find("Explain"), "Home did not render"
 screen("home")
 providers = adb("shell", "dumpsys", "appwidget").decode()
 assert "AxiomWidget" in providers and "WideWidget" in providers, "Widget providers missing"
 assert find("Open Axiom Peek", tap=True), "Missing Peek control"
-assert find("Lock screen status", seconds=6) or find("+ Wide"), "Missing Peek panel"
+assert find("+ Wide"), "Missing Peek panel"
 screen("peek")
 assert find("Collapse Axiom Peek", tap=True), "Peek did not collapse"
 query = "Reply with only the number equal to 367 plus 124."
@@ -54,16 +63,21 @@ assert answered, "Live free reply unverified. Inspect emulator evidence and prov
 print("Live free chat returned the expected arithmetic result on Android.")
 assert find("Read aloud") and find("Share reply"), "Reply controls missing"
 
-# Use the stock launcher's own pin confirmation on the disposable emulator.
-adb("shell", "input", "keyevent", "111")
-assert find("Open Axiom Peek", tap=True)
-assert find("+ Square", tap=True)
-if find("Add to home screen", seconds=7, tap=True) or find("Add automatically", seconds=5, tap=True):
-    adb("shell", "input", "keyevent", "3")
-    if find("Done", seconds=12):
-        screen("pinned")
-        print("Launcher rendered the completed task on the square widget.")
+# Exercise both app widget receivers with Android's system pin flow.
+for kind in ("Square", "Wide"):
+    adb("shell", "am", "start", "-W", "-n", component)
+    if find("Open Axiom Peek", seconds=6, tap=True):
+        assert find("+ " + kind, tap=True)
     else:
-        print("::warning::Launcher placed the widget on a different page or did not render it.")
-else:
-    print("::warning::Launcher pin confirmation unavailable. Check placement on a physical phone.")
+        assert find("+ " + kind, tap=True), "Peek pin control missing"
+    if find("Add to home screen", seconds=7, tap=True) or find("Add automatically", seconds=5, tap=True):
+        adb("shell", "input", "keyevent", "3")
+        time.sleep(2)
+        screen("pinned-" + kind.lower())
+        if find("Done", seconds=7):
+            print("Launcher showed a completed task after pinning " + kind)
+        else:
+            print("::warning::Confirm widget placement on another launcher page.")
+    else:
+        print("::warning::Pin dialog unavailable. Verify placement on a phone.")
+        break
