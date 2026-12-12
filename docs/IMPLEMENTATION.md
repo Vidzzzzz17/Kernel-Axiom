@@ -15,10 +15,21 @@ No credentials, production data migrations or model defaults have been fabricate
   fixed keyless free chat, local history, approval-gated notes, dictation, read-aloud,
   reviewed share drafts, reply sharing, text attachments and JSON backup. Shared UI
   adds editable quick prompts, mobile keyboard handling and supported speech/share controls.
-- Integration-tested — pending CI. Stream tests use fixtures. Android emulator UI
-  checks and live provider evidence are tracked independently.
+- Integration-tested — [Android 15 run 49018405254, attempt 2](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49018405254/attempts/2)
+  on `8cde77ad5fbdc6f5ebc576e92316d75881cb5abb` installed and launched the signed APK,
+  opened a plain-text share, verified the draft, tapped Send and received 491 from
+  Pollinations for 367 + 124. The read-aloud and share controls were visible.
+  The earlier emulator build displayed a connection failure. The new check
+  requires a correct live reply. Stream cancellation and framing use fixtures.
+  [Web and database](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49018409694)
+  and [Windows](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49018409702) passed.
+  Preview [artifact](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49018405254/artifacts/16635329558)
+  requires GitHub sign-in and expires 2026-12-26 UTC. APK size 6,922,767 bytes.
+  APK SHA-256 `8a990f46ab4ad57996cacce05301e46c3219556bc0c63ead64c9290f37553880`.
 - Production-verified — pending. See [preview instructions](../android/README.md).
   No stable release signing, Play publication, physical phone tests or Android PC control.
+  Actual speech input, audio playback, sending to another app and file round-trips
+  still need device checks. Free provider uptime and quota are external limits.
 
 ## Live setup progress — 2026-12-09
 
