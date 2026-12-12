@@ -1,4 +1,17 @@
-import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog } from "electron";
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  net,
+  protocol,
+  safeStorage,
+  shell,
+  dialog,
+} from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +29,10 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 let workspaceRoot: string | null = null;
-const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid);
+const computer = computerApi(
+  path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"),
+  process.pid,
+);
 let controlEpoch = 0;
 function stopComputer() {
   controlEpoch++;
@@ -27,17 +43,29 @@ function stopComputer() {
 function trustedUrl(value: string) {
   try {
     const url = new URL(value);
-    return isDev ? url.origin === new URL(DEV_URL).origin : url.protocol === "app:" && url.host === "kernel";
-  } catch { return false; }
+    return isDev
+      ? url.origin === new URL(DEV_URL).origin
+      : url.protocol === "app:" && url.host === "kernel";
+  } catch {
+    return false;
+  }
 }
 function assertSender(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
-  if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || !trustedUrl(event.senderFrame.url)) throw new Error("Untrusted desktop request.");
+  if (
+    !win ||
+    event.sender !== win.webContents ||
+    event.senderFrame !== win.webContents.mainFrame ||
+    !trustedUrl(event.senderFrame.url)
+  )
+    throw new Error("Untrusted desktop request.");
 }
 function openExternal(url: string) {
   if (/^(https?:|mailto:|tel:|sms:|geo:)/i.test(url)) void shell.openExternal(url);
 }
 
-protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => showWindow());
@@ -54,7 +82,10 @@ const loadBounds = (): Bounds => {
 };
 const saveBounds = () => {
   if (!win) return;
-  fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
+  fs.writeFileSync(
+    stateFile(),
+    JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }),
+  );
 };
 
 /* ---------- secrets (safeStorage) ---------- */
@@ -105,7 +136,9 @@ function createWindow() {
       openExternal(url);
     }
   });
-  win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) stopComputer(); });
+  win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) stopComputer();
+  });
   win.webContents.on("render-process-gone", stopComputer);
   win.loadURL(isDev ? DEV_URL : "app://kernel/");
 }
@@ -123,10 +156,20 @@ app.whenReady().then(() => {
   protocol.handle("app", (req) => {
     const url = new URL(req.url);
     if (url.host !== "kernel") return new Response("Not found", { status: 404 });
-    if (url.pathname.startsWith("/api/")) return proxyApi(req, process.env.KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app", net.fetch);
+    if (url.pathname.startsWith("/api/"))
+      return proxyApi(
+        req,
+        process.env.KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app",
+        net.fetch,
+      );
     const rel = decodeURIComponent(new URL(req.url).pathname);
     let file = path.join(root, rel);
-    if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, "_shell.html");
+    if (
+      !file.startsWith(root + path.sep) ||
+      !fs.existsSync(file) ||
+      fs.statSync(file).isDirectory()
+    )
+      file = path.join(root, "_shell.html");
     return net.fetch(pathToFileURL(file).toString());
   });
 
@@ -137,9 +180,21 @@ app.whenReady().then(() => {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Kernel Axiom", click: () => showWindow() },
-      { label: "Stop PC control", click: () => { stopComputer(); showWindow(); } },
+      {
+        label: "Stop PC control",
+        click: () => {
+          stopComputer();
+          showWindow();
+        },
+      },
       { type: "separator" },
-      { label: "Quit", click: () => { quitting = true; app.quit(); } },
+      {
+        label: "Quit",
+        click: () => {
+          quitting = true;
+          app.quit();
+        },
+      },
     ]),
   );
   tray.on("click", () => showWindow());
@@ -149,28 +204,47 @@ app.whenReady().then(() => {
     else showWindow(true);
   });
 
-  globalShortcut.register("Control+Alt+Escape", () => { stopComputer(); showWindow(); });
+  globalShortcut.register("Control+Alt+Escape", () => {
+    stopComputer();
+    showWindow();
+  });
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
-app.on("before-quit", () => { quitting = true; stopComputer(); });
+app.on("before-quit", () => {
+  quitting = true;
+  stopComputer();
+});
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   /* stay in tray */
 });
 
 /* ---------- IPC ---------- */
-const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
-  ipcMain.handle(channel, (event, ...args) => { assertSender(event); return listener(event, ...args); });
+const handle = <Args extends unknown[]>(
+  channel: string,
+  listener: (event: Electron.IpcMainInvokeEvent, ...args: Args) => unknown,
+) =>
+  ipcMain.handle(channel, (event, ...args) => {
+    assertSender(event);
+    return listener(event, ...(args as Args));
+  });
 handle("computer:status", () => computer.status());
 handle("computer:enable", async () => {
-  if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
+  if (!globalShortcut.isRegistered("Control+Alt+Escape"))
+    throw new Error(
+      "Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.",
+    );
   const epoch = controlEpoch;
   const answer = await dialog.showMessageBox(win!, {
-    type: "question", buttons: ["Cancel", "Enable for this session"], defaultId: 0, cancelId: 0,
+    type: "question",
+    buttons: ["Cancel", "Enable for this session"],
+    defaultId: 0,
+    cancelId: 0,
     title: "Enable PC control?",
     message: "Allow Kernel Axiom to inspect and control Windows apps?",
-    detail: "Visible app text can be sent to your selected AI provider after approval. Clicks, typing and shortcuts ask first. Press Ctrl+Alt+Escape to stop. Access resets when you close or reload Axiom.",
+    detail:
+      "Visible app text can be sent to your selected AI provider after approval. Clicks, typing and shortcuts ask first. Press Ctrl+Alt+Escape to stop. Access resets when you close or reload Axiom.",
   });
   if (answer.response !== 1 || epoch !== controlEpoch) return computer.status();
   return computer.enable();
@@ -181,12 +255,25 @@ handle("computer:execute", async (_event, action: unknown) => {
   if (computer.status().busy) throw new Error("A computer action is already running.");
   const visible = !!win?.isVisible();
   win?.hide();
-  try { return await computer.execute(action); }
-  finally { if (visible && !quitting) showWindow(); }
+  try {
+    return await computer.execute(action);
+  } finally {
+    if (visible && !quitting) showWindow();
+  }
 });
-ipcMain.on("win:minimize", (e) => { assertSender(e); win?.minimize(); });
-ipcMain.on("win:toggle-maximize", (e) => { assertSender(e); win?.isMaximized() ? win.unmaximize() : win?.maximize(); });
-ipcMain.on("win:close", (e) => { assertSender(e); win?.close(); });
+ipcMain.on("win:minimize", (e) => {
+  assertSender(e);
+  win?.minimize();
+});
+ipcMain.on("win:toggle-maximize", (e) => {
+  assertSender(e);
+  if (win?.isMaximized()) win.unmaximize();
+  else win?.maximize();
+});
+ipcMain.on("win:close", (e) => {
+  assertSender(e);
+  win?.close();
+});
 
 handle("secrets:get", (_e, name: string) => {
   const enc = readSecrets()[name];
@@ -223,4 +310,3 @@ handle("ws:write", (_e, rel: string, content: string) => ws.write(rel, content))
 handle("ws:list", (_e, rel: string) => ws.list(rel));
 handle("ws:run", (_e, code: string, lang: string) => ws.run(code, lang));
 handle("ws:cmd", (_e, command: string) => ws.cmd(command));
-

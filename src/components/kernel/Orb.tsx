@@ -3,7 +3,17 @@ import type { OrbState } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
 
 /** The Kernel Axiom orb. States only change eyes and posture, never colors. */
-export function Orb({ size = 32, state = "idle", className, follow }: { size?: number; state?: OrbState; className?: string; follow?: boolean }) {
+export function Orb({
+  size = 32,
+  state = "idle",
+  className,
+  follow,
+}: {
+  size?: number;
+  state?: OrbState;
+  className?: string;
+  follow?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   // Eyes follow the pointer (home screen only).
   useEffect(() => {

@@ -1,14 +1,18 @@
 // Cross-platform helper for the desktop app.
 //   node scripts/electron.mjs compile   -> bundle electron/*.ts into dist-electron/*.cjs
 //   node scripts/electron.mjs dev       -> compile, then launch Electron against the running dev server
-//   node scripts/electron.mjs build     -> SPA web build + compile + electron-builder (win x64)
+//   node scripts/electron.mjs build     -> SPA web build + compile + Packager + NSIS (win x64)
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
 
 const mode = process.argv[2] ?? "compile";
 const run = (cmd, args, env = {}) => {
-  const r = spawnSync(cmd, args, { stdio: "inherit", shell: true, env: { ...process.env, ...env } });
+  const r = spawnSync(cmd, args, {
+    stdio: "inherit",
+    shell: true,
+    env: { ...process.env, ...env },
+  });
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 
@@ -19,18 +23,23 @@ await build({
   format: "cjs",
   target: "node20",
   external: ["electron"],
-  define: { "process.env.KERNEL_REMOTE_URL": JSON.stringify(process.env.VITE_KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app") },
+  define: {
+    "process.env.KERNEL_REMOTE_URL": JSON.stringify(
+      process.env.VITE_KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app",
+    ),
+  },
   outdir: "dist-electron",
   outExtension: { ".js": ".cjs" },
 });
 mkdirSync("build", { recursive: true });
 copyFileSync("src/assets/kernel-logo.png", "build/icon.png");
+copyFileSync("src/assets/kernel-icon.ico", "build/icon.ico");
 copyFileSync("src/assets/kernel-logo.png", "build/tray.png");
 copyFileSync("electron/computer.ps1", "dist-electron/computer.ps1");
 
 if (mode === "dev") run("npx", ["electron", "."]);
 if (mode === "build") {
   run("npx", ["vite", "build"], { KERNEL_ELECTRON: "1" });
-  run("npx", ["electron-builder", "--win", "--x64", "--publish", process.env.CI ? "always" : "never"]);
+  run("node", ["scripts/package-windows.mjs", "package"]);
+  run("node", ["scripts/package-windows.mjs", "installer"]);
 }
-

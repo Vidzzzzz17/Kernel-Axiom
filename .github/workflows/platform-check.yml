@@ -1,0 +1,78 @@
+name: Platform checks
+on:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: platform-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-password
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: disposable-ci-password
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -v ON_ERROR_STOP=1 -f database/ci-auth.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206182601_kernel_platform.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/platform.test.sql
+      - run: cmp database/platform.sql supabase/migrations/*_kernel_platform.sql
+      - run: cmp database/agent-runtime.sql supabase/migrations/*_agent_runtime.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207085149_agent_runtime.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/agent-runtime.test.sql
+      - run: cmp database/semantic-memory.sql supabase/migrations/*_semantic_memory.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207151129_semantic_memory.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/semantic-memory.test.sql
+      - run: cmp database/schedules.sql supabase/migrations/*_schedules.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207151830_schedules.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/schedules.test.sql
+      - run: cmp database/connectors.sql supabase/migrations/*_connectors.sql
+      - run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207152351_connectors.sql
+      - run: psql -v ON_ERROR_STOP=1 -f database/connectors.test.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-migration
+          path: supabase/migrations/*.sql
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun run test:platform
+      - run: bun run test
+      - run: bun run build
+      - run: bunx tsc --noEmit
+      - run: bun run lint
+        id: lint
+        if: ${{ !cancelled() }}
+      - run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
+      - run: .smoke-tools/node_modules/.bin/playwright install --with-deps chromium
+      - name: Verify persisted branching across independent browser runs
+        run: |
+          node scripts/web-smoke.cjs
+          node scripts/web-smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: responsive-web-smoke
+          path: test-results/*.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generated-route-types
+          path: src/routeTree.gen.ts

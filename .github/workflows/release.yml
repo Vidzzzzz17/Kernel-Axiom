@@ -1,12 +1,9 @@
 name: Release
-
 on:
   push:
     tags: ["v*"]
-
 permissions:
   contents: write
-
 jobs:
   windows:
     runs-on: windows-latest
@@ -18,44 +15,20 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun run test:computer
+      - run: bun run test:platform
       - run: bun run test
+      - run: bun run build
+        env:
+          KERNEL_ELECTRON: "1"
       - run: bunx tsc --noEmit
       - run: bunx tsc -p tsconfig.electron.json
-      - name: Build Windows installer
-        run: |
-          bun run electron:compile
-          bun run build
-          bunx electron-builder --win --x64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          KERNEL_ELECTRON: "1"
-          VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/KernelAxiom-Setup-x64.exe
-            release/*.blockmap
-            release/latest.yml:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: bun install --frozen-lockfile
-      - run: bun run test:computer
-      - run: bun run test
-      - name: Build installer and publish to GitHub Releases
-        run: bun run electron:build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CI: "true"
-          VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
+      - run: bun run electron:compile
+      - run: node scripts/package-windows.mjs package
+      - run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
+      - run: node scripts/desktop-smoke.cjs
+      - run: choco install nsis --no-progress -y
+      - run: node scripts/package-windows.mjs installer
       - uses: softprops/action-gh-release@v2
         with:
-          files: release/*.exe
-
+          files: release/KernelAxiom-Setup-x64.exe
+          fail_on_unmatched_files: true

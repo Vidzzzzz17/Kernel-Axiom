@@ -3,9 +3,24 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Copy, Download, Menu, Monitor, PanelRight, X } from "lucide-react";
 import ReactMarkdownLite from "./MessageText";
-import { db, DEFAULT_SETTINGS, deleteTask, getSettings, saveSettings, uid } from "@/lib/kernel/db";
+import {
+  db,
+  DEFAULT_SETTINGS,
+  deleteTask,
+  getSettings,
+  saveSettings,
+  uid,
+  branchConversation,
+} from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
-import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
+import type {
+  ApprovalRecord,
+  ApprovalRequest,
+  ChatMessage,
+  OrbState,
+  Step,
+  WorkspaceView,
+} from "@/lib/kernel/types";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Backdrop } from "./Backdrop";
@@ -52,12 +67,18 @@ export function KernelApp() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const messages =
     useLiveQuery(
-      () => (activeId ? db.messages.where("taskId").equals(activeId).sortBy("createdAt") : Promise.resolve([] as ChatMessage[])),
+      () =>
+        activeId
+          ? db.messages.where("taskId").equals(activeId).sortBy("createdAt")
+          : Promise.resolve([] as ChatMessage[]),
       [activeId],
     ) ?? [];
 
   const [run, setRun] = useState<RunState | null>(null);
-  const [pending, setPending] = useState<{ req: ApprovalRequest; resolve: (ok: boolean) => void } | null>(null);
+  const [pending, setPending] = useState<{
+    req: ApprovalRequest;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
   const [view, setView] = useState<WorkspaceView>(EMPTY_VIEW);
   const [wsOpen, setWsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -71,13 +92,18 @@ export function KernelApp() {
   const [restOrb, setRestOrb] = useState<OrbState>("looking");
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
   const steerRef = useRef<string[]>([]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
-  const running = !!run && !["done", "celebrating", "error", "paused"].includes(run.orb);
+  // A response remains active until its final message is durably stored.
+  const running = !!run;
   useEffect(() => {
-    void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
+    void window.kernel?.computer
+      ?.status()
+      .then((s) => setComputerEnabled(s.enabled))
+      .catch(() => undefined);
     return window.kernel?.computer?.onStopped(() => {
       setComputerEnabled(false);
       abortRef.current?.abort();
@@ -101,7 +127,10 @@ export function KernelApp() {
     };
     window.addEventListener("keydown", onKey);
     const unsubscribe = window.kernel?.onFocusCommandBar?.(() => composerRef.current?.focus());
-    return () => { window.removeEventListener("keydown", onKey); unsubscribe?.(); };
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -109,91 +138,117 @@ export function KernelApp() {
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
   const send = useCallback(
-    async (text: string) => {
-      if (running) {
+    async (text: string, targetTaskId?: string) => {
+      if (sendingRef.current) {
         steerRef.current.push(text);
         return;
       }
-      const s = settings ?? DEFAULT_SETTINGS;
-      let taskId = activeId;
-      const ts = Date.now();
-      if (!taskId) {
-        taskId = uid();
-        await db.tasks.put({ id: taskId, title: text.slice(0, 48), createdAt: ts, updatedAt: ts });
-        setActiveId(taskId);
-      } else await db.tasks.update(taskId, { updatedAt: ts });
-      const history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
-      await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
-
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      steerRef.current = [];
-      setView(EMPTY_VIEW);
-      const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
-      setRun({ ...state });
-      const commit = () => setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
-
+      sendingRef.current = true;
       try {
-        await runAgent({
-          prompt: text,
-          history,
-          settings: s,
-          signal: ctrl.signal,
-          takeSteer: () => steerRef.current.splice(0),
-          requestApproval: (req) =>
-            new Promise<boolean>((resolve) => {
-              if (ctrl.signal.aborted) { resolve(false); return; }
-              const done = (ok: boolean) => {
-                ctrl.signal.removeEventListener("abort", cancelled);
-                setPending(null);
-                resolve(ok);
-              };
-              const cancelled = () => done(false);
-              ctrl.signal.addEventListener("abort", cancelled, { once: true });
-              setPending({ req, resolve: done });
-            }),
-          emit: (e) => {
-            if (e.type === "status") Object.assign(state, { orb: e.orb, label: e.label });
-            if (e.type === "text") state.text += e.delta;
-            if (e.type === "step") {
-              const i = state.steps.findIndex((x) => x.id === e.step.id);
-              if (i >= 0) state.steps[i] = { ...e.step };
-              else state.steps.push({ ...e.step });
-            }
-            if (e.type === "approval-result") state.approvals.push(e.record);
-            if (e.type === "workspace") {
-              setView((v) => ({ ...v, ...e.patch }));
-              if (e.patch.url && !isMobile) setWsOpen(true);
-            }
-            commit();
-          },
-        });
-      } catch (err) {
-        if ((err as Error).name === "AbortError") {
-          if (state.orb !== "paused") Object.assign(state, { orb: "done", label: "Stopped" });
-          state.text += state.text ? "\n\n_Stopped._" : "_Stopped._";
-        } else {
-          Object.assign(state, { orb: "error", label: "Error" });
-          state.text += `\n\n${(err as Error).message}`;
+        const s = settings ?? DEFAULT_SETTINGS;
+        let taskId = targetTaskId ?? activeId;
+        const ts = Date.now();
+        if (!taskId) {
+          taskId = uid();
+          await db.tasks.put({
+            id: taskId,
+            title: text.slice(0, 48),
+            createdAt: ts,
+            updatedAt: ts,
+          });
+          setActiveId(taskId);
+        } else await db.tasks.update(taskId, { updatedAt: ts });
+        const history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
+        await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
+
+        const ctrl = new AbortController();
+        abortRef.current = ctrl;
+        steerRef.current = [];
+        setView(EMPTY_VIEW);
+        const state: RunState = {
+          taskId,
+          orb: "thinking",
+          label: "Working",
+          steps: [],
+          text: "",
+          approvals: [],
+          startedAt: ts,
+        };
+        setRun({ ...state });
+        const commit = () =>
+          setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
+
+        try {
+          await runAgent({
+            prompt: text,
+            history,
+            settings: s,
+            signal: ctrl.signal,
+            takeSteer: () => steerRef.current.splice(0),
+            requestApproval: (req) =>
+              new Promise<boolean>((resolve) => {
+                if (ctrl.signal.aborted) {
+                  resolve(false);
+                  return;
+                }
+                const done = (ok: boolean) => {
+                  ctrl.signal.removeEventListener("abort", cancelled);
+                  setPending(null);
+                  resolve(ok);
+                };
+                const cancelled = () => done(false);
+                ctrl.signal.addEventListener("abort", cancelled, { once: true });
+                setPending({ req, resolve: done });
+              }),
+            emit: (e) => {
+              if (e.type === "status") Object.assign(state, { orb: e.orb, label: e.label });
+              if (e.type === "text") state.text += e.delta;
+              if (e.type === "step") {
+                const i = state.steps.findIndex((x) => x.id === e.step.id);
+                if (i >= 0) state.steps[i] = { ...e.step };
+                else state.steps.push({ ...e.step });
+              }
+              if (e.type === "approval-result") state.approvals.push(e.record);
+              if (e.type === "workspace") {
+                setView((v) => ({ ...v, ...e.patch }));
+                if (e.patch.url && !isMobile) setWsOpen(true);
+              }
+              commit();
+            },
+          });
+        } catch (err) {
+          if ((err as Error).name === "AbortError") {
+            if (state.orb !== "paused") Object.assign(state, { orb: "done", label: "Stopped" });
+            state.text += state.text ? "\n\n_Stopped._" : "_Stopped._";
+          } else {
+            Object.assign(state, { orb: "error", label: "Error" });
+            state.text += `\n\n${(err as Error).message}`;
+          }
+          state.steps = state.steps.map((x) =>
+            x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x,
+          );
+          commit();
         }
-        state.steps = state.steps.map((x) => (x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x));
-        commit();
+        await db.messages.put({
+          id: uid(),
+          taskId,
+          role: "assistant",
+          content: state.text,
+          steps: state.steps,
+          approvals: state.approvals,
+          createdAt: Date.now(),
+        });
+        setRestOrb(state.orb);
+        setRun(null);
+        setTimeout(() => setRestOrb("idle"), 2400);
+        composerRef.current?.focus();
+      } finally {
+        sendingRef.current = false;
+        abortRef.current = null;
+        setRun(null);
       }
-      await db.messages.put({
-        id: uid(),
-        taskId,
-        role: "assistant",
-        content: state.text,
-        steps: state.steps,
-        approvals: state.approvals,
-        createdAt: Date.now(),
-      });
-      setRestOrb(state.orb);
-      setRun(null);
-      setTimeout(() => setRestOrb("idle"), 2400);
-      composerRef.current?.focus();
     },
-    [running, settings, activeId, isMobile],
+    [settings, activeId, isMobile],
   );
 
   const stop = () => abortRef.current?.abort();
@@ -216,10 +271,17 @@ export function KernelApp() {
     setTimeout(() => composerRef.current?.focus(), 50);
   };
 
-  const selectTask = (id: string) => { setActiveId(id); setLibrary(null); setNavOpen(false); };
+  const selectTask = (id: string) => {
+    setActiveId(id);
+    setLibrary(null);
+    setNavOpen(false);
+  };
   const sidebarAction = (action: SidebarAction) => {
     setNavOpen(false);
-    if (action === "notes" || action === "prompts") { setLibrary(action); setWsOpen(false); }
+    if (action === "notes" || action === "prompts") {
+      setLibrary(action);
+      setWsOpen(false);
+    }
     if (action === "memory") setSettingsOpen("Memory");
     if (action === "data") setSettingsOpen("Data");
     if (action === "voice") setVoiceOpen(true);
@@ -230,16 +292,29 @@ export function KernelApp() {
     setDraft({ text, nonce: Date.now() });
   };
   const sidebarProps = {
-    tasks, activeId, library,
-    noteCount: notes.filter(n => !n.path.startsWith(PROMPT_PREFIX)).length,
-    onSelect: selectTask, onNew: newTask, onSettings: () => { setNavOpen(false); setSettingsOpen("Model"); },
-    onDelete: removeTask, onAction: sidebarAction,
-    onPin: (id: string, pinned: boolean) => { void db.tasks.update(id, { pinned }); },
-    onRename: (id: string, title: string) => { void db.tasks.update(id, { title }); },
+    tasks,
+    activeId,
+    library,
+    noteCount: notes.filter((n) => !n.path.startsWith(PROMPT_PREFIX)).length,
+    onSelect: selectTask,
+    onNew: newTask,
+    onSettings: () => {
+      setNavOpen(false);
+      setSettingsOpen("Model");
+    },
+    onDelete: removeTask,
+    onAction: sidebarAction,
+    onPin: (id: string, pinned: boolean) => {
+      void db.tasks.update(id, { pinned });
+    },
+    onRename: (id: string, title: string) => {
+      void db.tasks.update(id, { title });
+    },
   };
 
   if (settings === undefined) return <Backdrop />; // loading from IndexedDB
-  if (!settings.onboarded) return <Onboarding onDone={(p) => saveSettings({ ...p, onboarded: true })} />;
+  if (!settings.onboarded)
+    return <Onboarding onDone={(p) => saveSettings({ ...p, onboarded: true })} />;
 
   const activeTask = tasks.find((t) => t.id === activeId);
   const showRun = run && run.taskId === activeId;
@@ -256,8 +331,21 @@ export function KernelApp() {
         </div>
         <AnimatePresence>
           {navOpen && (
-            <motion.div className="fixed inset-0 z-40 bg-background/40 p-3 backdrop-blur-sm md:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setNavOpen(false)}>
-              <motion.div initial={{ x: -40 }} animate={{ x: 0 }} exit={{ x: -40 }} transition={spring} className="h-full w-fit" onClick={(e) => e.stopPropagation()}>
+            <motion.div
+              className="fixed inset-0 z-40 bg-background/40 p-3 backdrop-blur-sm md:hidden"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setNavOpen(false)}
+            >
+              <motion.div
+                initial={{ x: -40 }}
+                animate={{ x: 0 }}
+                exit={{ x: -40 }}
+                transition={spring}
+                className="h-full w-fit"
+                onClick={(e) => e.stopPropagation()}
+              >
                 <Sidebar {...sidebarProps} />
               </motion.div>
             </motion.div>
@@ -265,59 +353,139 @@ export function KernelApp() {
         </AnimatePresence>
 
         {/* Main column */}
-        <main className={cn("relative flex min-h-0 min-w-0 flex-col", wsOpen ? "hidden w-[380px] shrink-0 lg:flex" : "flex-1")}>
+        <main
+          className={cn(
+            "relative flex min-h-0 min-w-0 flex-col",
+            wsOpen ? "hidden w-[380px] shrink-0 lg:flex" : "flex-1",
+          )}
+        >
           <header className="flex min-h-12 items-center gap-2 px-1">
             <IconButton label="Open tasks" className="md:hidden" onClick={() => setNavOpen(true)}>
               <Menu className="size-5" aria-hidden />
             </IconButton>
             <h1 className="truncate text-sm">{activeTask?.title ?? ""}</h1>
             <div className="ml-auto flex items-center gap-1">
-              <KButton variant="glass" className="gap-2 text-xs" onClick={() => setComputerOpen(true)}>
-                <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}
+              <KButton
+                variant="glass"
+                className="gap-2 text-xs"
+                onClick={() => setComputerOpen(true)}
+              >
+                <Monitor className="size-4" aria-hidden />
+                {computerEnabled ? "PC control on" : "PC setup"}
               </KButton>
-              {computerEnabled && <KButton className="text-xs text-destructive" onClick={() => { abortRef.current?.abort(); void window.kernel?.computer?.stop().catch(() => undefined); }}>Stop PC</KButton>}
+              {computerEnabled && (
+                <KButton
+                  className="text-xs text-destructive"
+                  onClick={() => {
+                    abortRef.current?.abort();
+                    void window.kernel?.computer?.stop().catch(() => undefined);
+                  }}
+                >
+                  Stop PC
+                </KButton>
+              )}
               {activeId && !wsOpen && (
                 <IconButton label="Open workspace" variant="glass" onClick={() => setWsOpen(true)}>
                   <PanelRight className="size-4" aria-hidden />
                 </IconButton>
               )}
-              <KButton variant="glass" className="hidden min-h-11 rounded-xl text-xs sm:inline-flex" onClick={() => setPaletteOpen(true)}>
+              <KButton
+                variant="glass"
+                className="hidden min-h-11 rounded-xl text-xs sm:inline-flex"
+                onClick={() => setPaletteOpen(true)}
+              >
                 <span className="font-mono">⌘K</span>
               </KButton>
             </div>
           </header>
 
-          {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
+          {library ? (
+            <LibraryPanel
+              key={library}
+              kind={library}
+              onClose={() => setLibrary(null)}
+              onUse={usePrompt}
+            />
+          ) : isHome ? (
             <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
-              <h2 className="rise-in mt-8 text-center text-4xl sm:text-5xl">What should we work on?</h2>
-              <Composer ref={composerRef} draft={draft} className="mt-8 w-full max-w-2xl" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
+              <h2 className="rise-in mt-8 text-center text-4xl sm:text-5xl">
+                What should we work on?
+              </h2>
+              <Composer
+                ref={composerRef}
+                draft={draft}
+                className="mt-8 w-full max-w-2xl"
+                onSend={send}
+                onVoice={() => setVoiceOpen(true)}
+                hint
+              />
               <ul className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
                   <li key={s}>
-                    <KButton variant="glass" className="text-left text-xs sm:text-sm" onClick={() => send(s)}>
+                    <KButton
+                      variant="glass"
+                      className="text-left text-xs sm:text-sm"
+                      onClick={() => send(s)}
+                    >
                       {s}
                     </KButton>
                   </li>
                 ))}
               </ul>
               {settings.provider === "demo" && (
-                <p className="label-mono mt-8 text-muted-foreground">Demo mode · switch models in settings</p>
+                <p className="label-mono mt-8 text-muted-foreground">
+                  Demo mode · switch models in settings
+                </p>
               )}
             </div>
           ) : (
             <>
               <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-                <div className={cn("mx-auto space-y-6 px-1 py-4", wsOpen ? "max-w-full" : "max-w-3xl")}>
+                <div
+                  className={cn("mx-auto space-y-6 px-1 py-4", wsOpen ? "max-w-full" : "max-w-3xl")}
+                >
                   <AnimatePresence initial={false}>
                     {messages.map((m) => (
-                      <motion.div key={m.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
+                      <motion.div
+                        key={m.id}
+                        layout
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={spring}
+                      >
                         {m.role === "user" ? (
                           <UserBubble text={m.content} />
                         ) : (
-                          <AssistantBlock orb="idle" steps={m.steps ?? []} text={m.content} approvals={m.approvals ?? []} startedAt={m.steps?.[0]?.startedAt} />
+                          <AssistantBlock
+                            orb="idle"
+                            steps={m.steps ?? []}
+                            text={m.content}
+                            approvals={m.approvals ?? []}
+                            startedAt={m.steps?.[0]?.startedAt}
+                          />
                         )}
+                        <div className="mt-2 flex justify-end gap-2">
+                          <KButton
+                            disabled={running}
+                            variant="ghost"
+                            className="text-xs"
+                            onClick={async () => {
+                              try {
+                                const branch = await branchConversation(m.taskId, m.id);
+                                setActiveId(branch.id);
+                                if (m.role === "user")
+                                  setDraft({ text: branch.prompt, nonce: Date.now() });
+                                else await send(branch.prompt, branch.id);
+                              } catch (error) {
+                                window.alert((error as Error).message);
+                              }
+                            }}
+                          >
+                            {m.role === "user" ? "Edit in new branch" : "Regenerate in new branch"}
+                          </KButton>
+                        </div>
                       </motion.div>
                     ))}
                   </AnimatePresence>
@@ -342,9 +510,13 @@ export function KernelApp() {
                   onSend={send}
                   onStop={stop}
                   onVoice={() => setVoiceOpen(true)}
-                  placeholder={running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined}
+                  placeholder={
+                    running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined
+                  }
                 />
-                <p className="mt-2 text-center text-xs text-muted-foreground">Actions that change files or send data ask first.</p>
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Actions that change files or send data ask first.
+                </p>
               </div>
             </>
           )}
@@ -353,7 +525,13 @@ export function KernelApp() {
         {/* Workspace */}
         <AnimatePresence>
           {wsOpen && activeId && (
-            <Workspace view={view} running={running} elapsed={run ? now - run.startedAt : 0} onTakeOver={takeOver} onClose={() => setWsOpen(false)} />
+            <Workspace
+              view={view}
+              running={running}
+              elapsed={run ? now - run.startedAt : 0}
+              onTakeOver={takeOver}
+              onClose={() => setWsOpen(false)}
+            />
           )}
         </AnimatePresence>
       </div>
@@ -361,7 +539,13 @@ export function KernelApp() {
       {/* Mobile approval sheet */}
       <AnimatePresence>
         {isMobile && pending && (
-          <motion.div className="fixed inset-x-0 bottom-0 z-40 p-3" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }} transition={{ type: "spring", stiffness: 300, damping: 24 }}>
+          <motion.div
+            className="fixed inset-x-0 bottom-0 z-40 p-3"
+            initial={{ y: 80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 80, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 300, damping: 24 }}
+          >
             <div className="mb-3 flex justify-center">
               <Orb size={48} state="needs-approval" />
             </div>
@@ -384,23 +568,43 @@ export function KernelApp() {
           if (a === "workspace") setWsOpen(true);
         }}
       />
-      {computerOpen && <ComputerSetup settings={settings} onClose={() => setComputerOpen(false)} onStatus={setComputerEnabled} />}
+      {computerOpen && (
+        <ComputerSetup
+          settings={settings}
+          onClose={() => setComputerOpen(false)}
+          onStatus={setComputerEnabled}
+        />
+      )}
       <AnimatePresence>
-        {settingsOpen && <SettingsPanel settings={settings} initialTab={settingsOpen} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && (
+          <SettingsPanel
+            settings={settings}
+            initialTab={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
       </AnimatePresence>
       <AnimatePresence>
         {voiceOpen && (
           <VoiceMode
             running={running}
             orb={run?.orb ?? "listening"}
-            toolLabel={run?.steps.at(-1)?.status === "running" ? run.steps.at(-1)?.title ?? "" : run?.label ?? ""}
+            toolLabel={
+              run?.steps.at(-1)?.status === "running"
+                ? (run.steps.at(-1)?.title ?? "")
+                : (run?.label ?? "")
+            }
             reply={run?.text ?? ""}
             onSend={send}
             onClose={() => setVoiceOpen(false)}
           />
         )}
       </AnimatePresence>
-      {pending && <span className="sr-only" role="status">Kernel Axiom needs your approval</span>}
+      {pending && (
+        <span className="sr-only" role="status">
+          Kernel Axiom needs your approval
+        </span>
+      )}
     </div>
   );
 }
@@ -408,7 +612,9 @@ export function KernelApp() {
 function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end">
-      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-whisper px-4 py-3 text-[15px]">{text}</p>
+      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-whisper px-4 py-3 text-[15px]">
+        {text}
+      </p>
     </div>
   );
 }
@@ -435,34 +641,72 @@ function AssistantBlock({
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex gap-3">
-      <div className={cn("mt-0.5 h-fit rounded-full", live && !["done", "celebrating", "error", "paused"].includes(orb) && "orb-halo")}>
+      <div
+        className={cn(
+          "mt-0.5 h-fit rounded-full",
+          live && !["done", "celebrating", "error", "paused"].includes(orb) && "orb-halo",
+        )}
+      >
         <Orb size={32} state={orb} />
       </div>
       <div className="min-w-0 flex-1 space-y-3">
         <p className="flex items-center gap-2 text-sm">
           Kernel Axiom
           {live && label && (
-            <span className={cn("text-muted-foreground", !["done", "celebrating", "error", "paused"].includes(orb) && "shimmer-text")}>{label}</span>
+            <span
+              className={cn(
+                "text-muted-foreground",
+                !["done", "celebrating", "error", "paused"].includes(orb) && "shimmer-text",
+              )}
+            >
+              {label}
+            </span>
           )}
         </p>
         {steps.length > 0 && <StepsCard steps={steps} startedAt={startedAt} live={live} />}
         {text && <ReactMarkdownLite text={text} streaming={live && orb === "speaking"} />}
-        {text && !live && <div className="flex gap-1">
-          <IconButton label={copied ? "Copied reply" : "Copy reply"} onClick={async () => {
-            try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }
-            catch { setCopied(false); }
-          }}><Copy className="size-4" aria-hidden /></IconButton>
-          <IconButton label="Download reply" onClick={() => {
-            const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-            const link = document.createElement("a"); link.href = url; link.download = "kernel-axiom-reply.md"; link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}><Download className="size-4" aria-hidden /></IconButton>
-        </div>}
-        {live && !text && orb === "thinking" && steps.length === 0 && <p className="shimmer-text text-[15px]">Thinking it through</p>}
+        {text && !live && (
+          <div className="flex gap-1">
+            <IconButton
+              label={copied ? "Copied reply" : "Copy reply"}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(text);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  setCopied(false);
+                }
+              }}
+            >
+              <Copy className="size-4" aria-hidden />
+            </IconButton>
+            <IconButton
+              label="Download reply"
+              onClick={() => {
+                const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "kernel-axiom-reply.md";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}
+            >
+              <Download className="size-4" aria-hidden />
+            </IconButton>
+          </div>
+        )}
+        {live && !text && orb === "thinking" && steps.length === 0 && (
+          <p className="shimmer-text text-[15px]">Thinking it through</p>
+        )}
         {approvals.map((a) => (
           <ApprovalCard key={a.id} request={a} record />
         ))}
-        <AnimatePresence>{pending && <ApprovalCard key={pending.req.id} request={pending.req} onDecide={pending.resolve} />}</AnimatePresence>
+        <AnimatePresence>
+          {pending && (
+            <ApprovalCard key={pending.req.id} request={pending.req} onDecide={pending.resolve} />
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );
@@ -473,14 +717,25 @@ function Onboarding({ onDone }: { onDone: (p: Parameters<typeof saveSettings>[0]
   return (
     <div className="grid min-h-dvh place-items-center p-4">
       <Backdrop />
-      <motion.div layout transition={spring} className="glass w-full max-w-xl rounded-3xl p-6 sm:p-8">
+      <motion.div
+        layout
+        transition={spring}
+        className="glass w-full max-w-xl rounded-3xl p-6 sm:p-8"
+      >
         <AnimatePresence mode="wait">
           {step === 0 ? (
-            <motion.div key="a" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="flex flex-col items-center text-center">
+            <motion.div
+              key="a"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="flex flex-col items-center text-center"
+            >
               <img src={kernelLogo} alt="Kernel Axiom" className="size-24 rounded-3xl" />
               <h1 className="mt-6 text-4xl">Kernel Axiom</h1>
               <p className="mt-3 max-w-sm text-muted-foreground">
-                A calm agent that lives on your device. No accounts. It asks before it changes anything.
+                A calm agent that lives on your device. No accounts. It asks before it changes
+                anything.
               </p>
               <KButton variant="primary" className="mt-8" onClick={() => setStep(1)}>
                 Get started
@@ -502,4 +757,3 @@ function Onboarding({ onDone }: { onDone: (p: Parameters<typeof saveSettings>[0]
     </div>
   );
 }
-

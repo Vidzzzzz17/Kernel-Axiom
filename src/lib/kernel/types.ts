@@ -19,9 +19,24 @@ export type OrbState =
   | "surprised";
 
 export const ORB_STATES: OrbState[] = [
-  "idle", "looking", "reading", "thinking", "needs-approval", "done", "listening", "speaking",
-  "searching", "writing-code", "saving-memory", "confused", "error", "paused", "sleeping",
-  "offline", "celebrating", "surprised",
+  "idle",
+  "looking",
+  "reading",
+  "thinking",
+  "needs-approval",
+  "done",
+  "listening",
+  "speaking",
+  "searching",
+  "writing-code",
+  "saving-memory",
+  "confused",
+  "error",
+  "paused",
+  "sleeping",
+  "offline",
+  "celebrating",
+  "surprised",
 ];
 
 export type StepStatus = "pending" | "running" | "done" | "failed";
@@ -52,6 +67,7 @@ export interface Task {
   createdAt: number;
   updatedAt: number;
   pinned?: boolean;
+  parentTaskId?: string;
 }
 
 export interface ChatMessage {
@@ -71,7 +87,16 @@ export interface MemoryNote {
   updatedAt: number;
 }
 
-export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama";
+export type ProviderKind =
+  | "cloud"
+  | "opensource"
+  | "openrouterfree"
+  | "kernel"
+  | "demo"
+  | "openai"
+  | "openrouter"
+  | "together"
+  | "ollama";
 
 export interface Settings {
   id: "settings";
@@ -94,4 +119,3 @@ export type AgentEvent =
   | { type: "text"; delta: string }
   | { type: "workspace"; patch: Partial<WorkspaceView> }
   | { type: "approval-result"; record: ApprovalRecord };
-

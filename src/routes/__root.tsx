@@ -85,9 +85,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-title", content: "Kernel Axiom" },
       { title: "Kernel Axiom" },
-      { name: "description", content: "A calm, local-first AI agent that plans, reads, and asks before it acts." },
+      {
+        name: "description",
+        content: "A calm, local-first AI agent that plans, reads, and asks before it acts.",
+      },
       { property: "og:title", content: "Kernel Axiom" },
-      { property: "og:description", content: "A calm, local-first AI agent that plans, reads, and asks before it acts." },
+      {
+        property: "og:description",
+        content: "A calm, local-first AI agent that plans, reads, and asks before it acts.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
@@ -138,4 +144,3 @@ function RootComponent() {
     </QueryClientProvider>
   );
 }
-

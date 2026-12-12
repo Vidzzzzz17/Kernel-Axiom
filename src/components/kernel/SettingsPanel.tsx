@@ -3,22 +3,32 @@ import { motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { X } from "lucide-react";
 import { db, deleteAllChats, exportAll, importAll, saveSettings } from "@/lib/kernel/db";
-import { ORB_STATES, type Settings } from "@/lib/kernel/types";
+import { type Settings } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
-import { Orb } from "./Orb";
+import { CloudWorkspace } from "./CloudWorkspace";
 import { ProviderForm } from "./ProviderForm";
 import { IconButton, KButton, spring } from "./ui";
 
-type Tab = "Model" | "Memory" | "Data" | "Orb";
+type Tab = "Model" | "Cloud" | "Memory" | "Data";
 
-export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
+export function SettingsPanel({
+  settings,
+  onClose,
+  initialTab = "Model",
+}: {
+  settings: Settings;
+  onClose: () => void;
+  initialTab?: Tab;
+}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [msg, setMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const notes = useLiveQuery(() => db.memory.orderBy("updatedAt").reverse().toArray(), []) ?? [];
 
   const doExport = async () => {
-    const blob = new Blob([JSON.stringify(await exportAll(), null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(await exportAll(), null, 2)], {
+      type: "application/json",
+    });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `kernel-axiom-${new Date().toISOString().slice(0, 10)}.json`;
@@ -52,15 +62,18 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
           </IconButton>
         </header>
         <div role="tablist" className="flex gap-1 px-3 pt-3">
-          {(["Model", "Memory", "Data", "Orb"] as Tab[]).map((t) => (
+          {(["Model", "Cloud", "Memory", "Data"] as Tab[]).map((t) => (
             <button
               key={t}
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={cn("min-h-11 rounded-xl px-4 text-sm", tab === t ? "bg-primary text-primary-foreground" : "hover:bg-foreground/5")}
+              className={cn(
+                "min-h-11 rounded-xl px-4 text-sm",
+                tab === t ? "bg-primary text-primary-foreground" : "hover:bg-foreground/5",
+              )}
             >
-              {t === "Orb" ? "Orb states" : t}
+              {t}
             </button>
           ))}
         </div>
@@ -76,16 +89,26 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
           )}
           {tab === "Memory" && (
             <ul className="space-y-2">
-              {notes.length === 0 && <li className="text-sm text-muted-foreground">Nothing saved yet. Notes the agent writes land here.</li>}
+              {notes.length === 0 && (
+                <li className="text-sm text-muted-foreground">
+                  Nothing saved yet. Notes the agent writes land here.
+                </li>
+              )}
               {notes.map((n) => (
                 <li key={n.id} className="rounded-2xl border border-border p-4">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-mono text-xs">{n.path}</p>
-                    <KButton variant="ghost" className="min-h-9 px-3 text-xs" onClick={() => db.memory.delete(n.id)}>
+                    <KButton
+                      variant="ghost"
+                      className="min-h-9 px-3 text-xs"
+                      onClick={() => db.memory.delete(n.id)}
+                    >
                       Delete
                     </KButton>
                   </div>
-                  <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-muted-foreground">{n.content}</pre>
+                  <pre className="mt-2 whitespace-pre-wrap font-mono text-xs text-muted-foreground">
+                    {n.content}
+                  </pre>
                 </li>
               ))}
             </ul>
@@ -93,7 +116,8 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
           {tab === "Data" && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                Everything lives on this device. Export a JSON backup of tasks, chats, memory and settings, or restore one.
+                Local chats and notes live on this device. Cloud records are managed in the Cloud
+                tab. Export a JSON backup of tasks, chats, memory and settings, or restore one.
               </p>
               <div className="flex flex-wrap gap-2">
                 <KButton variant="primary" onClick={doExport}>
@@ -103,7 +127,10 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
                 <KButton
                   variant="ghost"
                   onClick={async () => {
-                    if (!confirm("Delete all chats? Notes and memory are kept. This can't be undone.")) return;
+                    if (
+                      !confirm("Delete all chats? Notes and memory are kept. This can't be undone.")
+                    )
+                      return;
                     await deleteAllChats();
                     setMsg("All chats deleted.");
                   }}
@@ -130,16 +157,7 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
               </div>
             </div>
           )}
-          {tab === "Orb" && (
-            <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-              {ORB_STATES.map((s) => (
-                <li key={s} className="flex flex-col items-center gap-2 rounded-2xl border border-border p-3">
-                  <Orb size={44} state={s} />
-                  <span className="label-mono text-center text-[10px] text-muted-foreground">{s}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {tab === "Cloud" && <CloudWorkspace />}
           {msg && (
             <p className="mt-4 text-sm" role="status">
               {msg}
