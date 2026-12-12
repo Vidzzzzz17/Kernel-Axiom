@@ -54,18 +54,6 @@ jobs:
           unzip -p Kernel-Axiom-Android.apk assets/_shell.html > "$RUNNER_TEMP/shell.html"
           test -s "$RUNNER_TEMP/shell.html"
           sha256sum Kernel-Axiom-Android.apk | tee SHA256SUMS
-      - name: Launch on Android 15 and exercise a shared draft
-        run: |
-          sudo apt-get install -y acl
-          sudo setfacl -m u:"$(whoami)":rw /dev/kvm
-          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd -n axiom -k "system-images;android-35;google_apis;x86_64" -d pixel_6
-          "$ANDROID_HOME/emulator/emulator" -avd axiom -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 240 adb wait-for-device
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
-          adb shell input keyevent 82
-          adb install Kernel-Axiom-Android.apk
-          python3 android/smoke.py
       - uses: actions/upload-artifact@v4
         with:
           name: Kernel-Axiom-Android
@@ -74,6 +62,23 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+      - name: Prepare emulator acceleration
+        run: |
+          sudo apt-get install -y acl libpulse0
+          sudo setfacl -m u:"$(whoami)":rw /dev/kvm
+          adb start-server
+      - name: Launch on Android 15 and exercise a shared draft
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 240
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install Kernel-Axiom-Android.apk
+            python3 android/smoke.py || { adb logcat -d -s AndroidRuntime:E chromium:E | tail -80; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
