@@ -33,6 +33,5 @@ gradle -p android :app:assembleDebug
 
 The APK is in android/app/build/outputs/apk/debug. Always rebuild the SPA
 with these flags before assembling. The Android workflow checks the signature,
-installs on a disposable emulator and checks the shared draft. Its optional
-online math check reports a warning when the free provider is unavailable.
+installs on a disposable emulator and checks the shared draft. Its online\nmath check requires a real provider response for the workflow to pass.
 Physical-device speech, sharing and accessibility still need manual validation.

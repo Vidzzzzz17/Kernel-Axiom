@@ -42,9 +42,8 @@ assert find("Add to draft", tap=True), "Missing share review"
 assert find(query), "Draft was lost or submitted automatically"
 screen("draft")
 assert find("Send", tap=True), "No send control"
-if find("491", seconds=100):
-    print("Live free chat returned the expected arithmetic result on Android.")
-    assert find("Read aloud") and find("Share reply"), "Reply controls missing"
-else:
-    print("::warning::Live free reply unverified. Inspect emulator evidence and provider limits.")
+answered = find("491", seconds=105)
 screen("reply")
+assert answered, "Live free reply unverified. Inspect emulator evidence and provider limits."
+print("Live free chat returned the expected arithmetic result on Android.")
+assert find("Read aloud") and find("Share reply"), "Reply controls missing"

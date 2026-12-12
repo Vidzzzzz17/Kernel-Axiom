@@ -5,23 +5,29 @@ import android.os.Looper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
-import java.net.URL;
+import java.net.UnknownHostException;
+import javax.net.ssl.SSLException;
+import android.util.Log;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
-import javax.net.ssl.HttpsURLConnection;
+import okhttp3.*;
 
 /** One credential-free stream at a time. Never proxy a caller-provided URL or headers. */
 final class FreeChat {
     interface Output { void send(String type, String text, int status); }
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final OkHttpClient http = new OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(65, TimeUnit.SECONDS)
+        .callTimeout(85, TimeUnit.SECONDS).build();
     private Job active;
 
     private final class Job implements Runnable {
         final String id, body;
         final Output output;
         volatile boolean stopped;
-        volatile HttpsURLConnection connection;
+        volatile Call connection;
         final Runnable timeout = this::onTimeout;
         void onTimeout() {
             if (active == this) {
@@ -56,7 +62,7 @@ final class FreeChat {
                     return;
                 }
                 JSONObject request = new JSONObject().put("model", "openai-fast")
-                    .put("messages", messages).put("stream", true);
+                    .put("messages", messages).put("stream", true).put("max_tokens", 4096);
                 JSONArray tools = input.optJSONArray("tools");
                 if (tools != null && tools.length() > 0) request.put("tools", tools);
                 byte[] bytes = request.toString().getBytes(StandardCharsets.UTF_8);
@@ -64,27 +70,26 @@ final class FreeChat {
                     emit("error", "This conversation is too large. Start a new chat.", 0, true);
                     return;
                 }
-                HttpsURLConnection c = (HttpsURLConnection) new URL(
-                    "https://text.pollinations.ai/openai/chat/completions").openConnection();
-                connection = c;
-                if (stopped) return;
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(65000);
-                c.setUseCaches(false);
-                c.setInstanceFollowRedirects(false);
-                c.setRequestMethod("POST");
-                c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("Accept", "text/event-stream");
-                c.setDoOutput(true);
-                c.setFixedLengthStreamingMode(bytes.length);
-                try (OutputStream out = c.getOutputStream()) { out.write(bytes); }
-                int status = c.getResponseCode();
-                if (status != 200) {
-                    emit("headers", "", status >= 400 && status <= 599 ? status : 502, true);
-                    return;
-                }
-                emit("headers", "", 200, false);
-                try (Reader in = new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8)) {
+                Request upload = new Request.Builder()
+                    .url("https://text.pollinations.ai/openai/chat/completions")
+                    .post(RequestBody.create(bytes, MediaType.get("application/json")))
+                    .build();
+                Call call = http.newCall(upload);
+                connection = call;
+                if (stopped) { call.cancel(); return; }
+                try (Response response = call.execute()) {
+                    int status = response.code();
+                    if (status != 200) {
+                        emit("headers", "", status >= 400 && status <= 599 ? status : 502, true);
+                        return;
+                    }
+                    ResponseBody stream = response.body();
+                    if (stream == null || !response.header("Content-Type", "").contains("text/event-stream")) {
+                        emit("error", "The free service did not return a chat stream. Try again later.", 0, true);
+                        return;
+                    }
+                    emit("headers", "", 200, false);
+                    Reader in = stream.charStream();
                     char[] buffer = new char[8192];
                     int count, total = 0;
                     String carry = "";
@@ -101,9 +106,15 @@ final class FreeChat {
                 }
                 emit("done", "", 0, true);
             } catch (Exception e) {
-                emit("error", "Free chat interrupted. Check your connection and try again.", 0, true);
-            } finally {
-                if (connection != null) connection.disconnect();
+                if (stopped) return;
+                // Do not log the response, request, user content or exception message.
+                Log.w("AxiomChat", e.getClass().getSimpleName());
+                String reason = e instanceof UnknownHostException
+                    ? "Cannot reach Pollinations. Check your internet connection and DNS."
+                    : e instanceof SSLException ? "Secure connection failed. Check the device time and network."
+                    : e instanceof InterruptedIOException ? "Free chat timed out. Try again later."
+                    : "Free chat interrupted. Check your connection and try again.";
+                emit("error", reason, 0, true);
             }
         }
     }
@@ -124,8 +135,8 @@ final class FreeChat {
         active = null;
         job.stopped = true;
         ui.removeCallbacks(job.timeout);
-        HttpsURLConnection c = job.connection;
-        if (c != null) new Thread(c::disconnect).start();
+        Call call = job.connection;
+        if (call != null) call.cancel();
     }
 
     void close() {

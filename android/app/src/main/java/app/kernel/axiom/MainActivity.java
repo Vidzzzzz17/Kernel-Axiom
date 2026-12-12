@@ -44,6 +44,12 @@ public final class MainActivity extends Activity {
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
+            int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            root.post(() -> {
+                WindowInsetsController bars = root.getWindowInsetsController();
+                if (bars != null) bars.setSystemBarsAppearance(lightBars, lightBars);
+            });
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets edges = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
