@@ -32,6 +32,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
@@ -45,7 +48,6 @@ jobs:
       - run: bunx tsc --noEmit
       - name: Build and check APK
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
           gradle -p android :app:assembleDebug
           cp android/app/build/outputs/apk/debug/app-debug.apk Kernel-Axiom-Android.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Kernel-Axiom-Android.apk
@@ -54,6 +56,7 @@ jobs:
           sha256sum Kernel-Axiom-Android.apk | tee SHA256SUMS
       - name: Launch on Android 15 and exercise a shared draft
         run: |
+          sudo apt-get install -y acl
           sudo setfacl -m u:"$(whoami)":rw /dev/kvm
           sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd -n axiom -k "system-images;android-35;google_apis;x86_64" -d pixel_6
