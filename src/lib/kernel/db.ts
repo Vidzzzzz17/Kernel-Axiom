@@ -1,3 +1,4 @@
+import { android } from "./android";
 import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
 import type { ChatMessage, MemoryNote, Settings, Task } from "./types";
@@ -31,7 +32,8 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export async function getSettings(): Promise<Settings> {
-  return normalizeProviderSettings((await db.settings.get("settings")) ?? DEFAULT_SETTINGS);
+  const saved = (await db.settings.get("settings")) ?? DEFAULT_SETTINGS;
+  return normalizeProviderSettings(android ? { ...saved, provider: "opensource" } : saved);
 }
 
 export async function saveSettings(patch: Partial<Settings>) {

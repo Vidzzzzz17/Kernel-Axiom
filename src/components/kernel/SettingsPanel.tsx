@@ -9,6 +9,7 @@ import { CloudWorkspace } from "./CloudWorkspace";
 import { ProviderForm } from "./ProviderForm";
 import { IconButton, KButton, spring } from "./ui";
 
+import { android, nativeAction } from "@/lib/kernel/android";
 type Tab = "Model" | "Cloud" | "Memory" | "Data";
 
 export function SettingsPanel({
@@ -26,6 +27,14 @@ export function SettingsPanel({
   const notes = useLiveQuery(() => db.memory.orderBy("updatedAt").reverse().toArray(), []) ?? [];
 
   const doExport = async () => {
+    if (android) {
+      try {
+        setMsg(await nativeAction("save", JSON.stringify(await exportAll(), null, 2)));
+      } catch (error) {
+        setMsg((error as Error).message);
+      }
+      return;
+    }
     const blob = new Blob([JSON.stringify(await exportAll(), null, 2)], {
       type: "application/json",
     });
@@ -62,20 +71,22 @@ export function SettingsPanel({
           </IconButton>
         </header>
         <div role="tablist" className="flex gap-1 px-3 pt-3">
-          {(["Model", "Cloud", "Memory", "Data"] as Tab[]).map((t) => (
-            <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={cn(
-                "min-h-11 rounded-xl px-4 text-sm",
-                tab === t ? "bg-primary text-primary-foreground" : "hover:bg-foreground/5",
-              )}
-            >
-              {t}
-            </button>
-          ))}
+          {(["Model", "Cloud", "Memory", "Data"] as Tab[])
+            .filter((t) => !android || t !== "Cloud")
+            .map((t) => (
+              <button
+                key={t}
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={cn(
+                  "min-h-11 rounded-xl px-4 text-sm",
+                  tab === t ? "bg-primary text-primary-foreground" : "hover:bg-foreground/5",
+                )}
+              >
+                {t}
+              </button>
+            ))}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {tab === "Model" && (
@@ -116,8 +127,9 @@ export function SettingsPanel({
           {tab === "Data" && (
             <div className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                Local chats and notes live on this device. Cloud records are managed in the Cloud
-                tab. Export a JSON backup of tasks, chats, memory and settings, or restore one.
+                Local chats and notes live on this device.{" "}
+                {!android && "Cloud records are managed in the Cloud tab."} Export a JSON backup of
+                tasks, chats, memory and settings, or restore one.
               </p>
               <div className="flex flex-wrap gap-2">
                 <KButton variant="primary" onClick={doExport}>

@@ -1,3 +1,4 @@
+import { android } from "@/lib/kernel/android";
 import { useEffect, useRef, useState } from "react";
 import {
   PROVIDER_PRESETS,
@@ -182,7 +183,7 @@ export function ProviderForm({
           <option value="opensource">{PROVIDER_PRESETS.opensource.label}</option>
           <optgroup label="Other connections">
             {(Object.keys(PROVIDER_PRESETS) as ProviderKind[])
-              .filter((p) => !freeOnly || p === "cloud")
+              .filter((p) => !android && (!freeOnly || p === "cloud"))
               .filter((p) => p !== "opensource" && p !== "demo" && !(p === "cloud" && isDesktop()))
               .map((p) => (
                 <option key={p} value={p}>

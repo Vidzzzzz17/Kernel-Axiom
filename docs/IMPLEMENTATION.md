@@ -1,6 +1,6 @@
 # Autonomous platform implementation record
 
-Updated 2026-12-12 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
+Updated 2026-12-13 (Asia/Kolkata). Repository: **vidit5791/Kernel-Axiom**,
 ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 **codex/autonomous-platform**, existing **draft PR #3**. Initial main:
 2eeab3bcf0cedeae51eb9cb2eec16f408f6cae71. See [repository boundaries](REPOSITORIES.md).
@@ -8,6 +8,17 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 **The master prompt is not complete. This is not yet a production-verified Dots/Grokbot equivalent.**
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
+
+## Android preview and chat controls — 2026-12-13
+
+- Implemented — Android APK with a bundled SPA, origin-restricted native messaging,
+  fixed keyless free chat, local history, approval-gated notes, dictation, read-aloud,
+  reviewed share drafts, reply sharing, text attachments and JSON backup. Shared UI
+  adds editable quick prompts, mobile keyboard handling and supported speech/share controls.
+- Integration-tested — pending CI. Stream tests use fixtures. Android emulator UI
+  checks and live provider evidence are tracked independently.
+- Production-verified — pending. See [preview instructions](../android/README.md).
+  No stable release signing, Play publication, physical phone tests or Android PC control.
 
 ## Live setup progress — 2026-12-09
 

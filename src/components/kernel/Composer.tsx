@@ -11,6 +11,8 @@ interface Props {
   placeholder?: string | undefined;
   hint?: boolean;
   className?: string;
+  addition?: { text: string; prefix: boolean } | null;
+  onAdded?: () => void;
   draft?: { text: string; nonce: number } | null;
 }
 
@@ -25,6 +27,8 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
       hint,
       className,
       draft,
+      addition,
+      onAdded,
     },
     ref,
   ) => {
@@ -34,6 +38,13 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
     useEffect(() => {
       if (draft) setValue(draft.text);
     }, [draft]);
+    useEffect(() => {
+      if (!addition) return;
+      setValue((v) =>
+        addition.prefix ? addition.text + v : [v, addition.text].filter(Boolean).join("\n\n"),
+      );
+      onAdded?.();
+    }, [addition, onAdded]);
     const submit = () => {
       const t = value.trim();
       if (!t) return;
@@ -87,13 +98,18 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                !window.matchMedia("(pointer: coarse)").matches
+              ) {
                 e.preventDefault();
                 submit();
               }
             }}
             placeholder={placeholder}
-            className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-[15px] outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+            className="max-h-40 min-h-11 min-w-0 flex-1 field-sizing-content resize-none bg-transparent py-2.5 text-base sm:text-[15px] outline-none placeholder:text-muted-foreground focus-visible:outline-none"
           />
           {hint && !value && (
             <kbd className="mb-3 mr-1 hidden font-mono text-xs text-muted-foreground sm:block">

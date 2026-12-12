@@ -40,6 +40,13 @@ server.stderr.on("data", (d) => {
     await page.getByRole("combobox", { name: "Model provider" }).selectOption("cloud");
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
+    const composer = page.getByRole("textbox", { name: "Message", exact: true });
+    await composer.fill("existing draft");
+    await page.getByRole("button", { name: "Explain", exact: true }).click();
+    await page.waitForFunction(() =>
+      document.querySelector("#composer")?.value.startsWith("Explain this"),
+    );
+    assert.match(await composer.inputValue(), /existing draft$/);
     await page
       .getByRole("textbox", { name: "Message", exact: true })
       .fill("Verify cloud availability");

@@ -30,6 +30,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Orb } from "./Orb";
 import { IconButton, KButton } from "./ui";
 
+import { android } from "@/lib/kernel/android";
 export type SidebarAction = "notes" | "prompts" | "memory" | "voice" | "computer" | "data";
 export function Sidebar({
   tasks,
@@ -150,24 +151,28 @@ export function Sidebar({
               { id: "voice", label: "Voice", icon: Mic },
               { id: "computer", label: "Computer", icon: Monitor },
             ] as const
-          ).map((item) => (
-            <KButton
-              key={item.id}
-              variant="ghost"
-              onClick={() => onAction(item.id)}
-              aria-current={library === item.id ? "page" : undefined}
-              className={cn(
-                "w-full justify-start rounded-xl px-2",
-                library === item.id && "bg-foreground/5",
-              )}
-            >
-              <item.icon className="size-4" />
-              {item.label}
-              {item.id === "notes" && (
-                <span className="ml-auto font-mono text-xs text-muted-foreground">{noteCount}</span>
-              )}
-            </KButton>
-          ))}
+          )
+            .filter((item) => !android || item.id !== "computer")
+            .map((item) => (
+              <KButton
+                key={item.id}
+                variant="ghost"
+                onClick={() => onAction(item.id)}
+                aria-current={library === item.id ? "page" : undefined}
+                className={cn(
+                  "w-full justify-start rounded-xl px-2",
+                  library === item.id && "bg-foreground/5",
+                )}
+              >
+                <item.icon className="size-4" />
+                {item.label}
+                {item.id === "notes" && (
+                  <span className="ml-auto font-mono text-xs text-muted-foreground">
+                    {noteCount}
+                  </span>
+                )}
+              </KButton>
+            ))}
         </nav>
         <nav aria-label="Conversations" className="mt-3 border-t border-border pb-3">
           {group(

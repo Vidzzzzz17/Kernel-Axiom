@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Copy, Download, Menu, Monitor, PanelRight, X } from "lucide-react";
+import { android, listenForShares, nativeAction } from "@/lib/kernel/android";
+import { ReplyTools } from "./ReplyTools";
+import {
+  Copy,
+  Download,
+  Menu,
+  Monitor,
+  PanelRight,
+  X,
+  BookOpen,
+  ListChecks,
+  Languages,
+  PenLine,
+} from "lucide-react";
 import ReactMarkdownLite from "./MessageText";
 import {
   db,
@@ -41,6 +54,20 @@ import { ComputerSetup } from "./ComputerSetup";
 import kernelLogo from "@/assets/kernel-logo.png";
 import { IconButton, KButton, spring } from "./ui";
 
+const quickActions = [
+  {
+    label: "Explain",
+    icon: BookOpen,
+    prompt: "Explain this in plain language with an example.\n\n",
+  },
+  { label: "Plan", icon: ListChecks, prompt: "Turn this into a practical step-by-step plan.\n\n" },
+  { label: "Rewrite", icon: PenLine, prompt: "Rewrite this clearly and keep my tone.\n\n" },
+  {
+    label: "Translate",
+    icon: Languages,
+    prompt: "Translate this into English and preserve the meaning.\n\n",
+  },
+];
 const SUGGESTIONS = [
   "Find the best open models for tool calling and save a shortlist",
   "Summarise my notes into a one-page brief",
@@ -85,6 +112,10 @@ export function KernelApp() {
   const [settingsOpen, setSettingsOpen] = useState<false | "Model" | "Memory" | "Data">(false);
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
   const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [shared, setShared] = useState("");
+  const [voiceError, setVoiceError] = useState("");
+  const [addition, setAddition] = useState<{ text: string; prefix: boolean } | null>(null);
+  const added = useCallback(() => setAddition(null), []);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [computerOpen, setComputerOpen] = useState(false);
   const [computerEnabled, setComputerEnabled] = useState(false);
@@ -109,6 +140,31 @@ export function KernelApp() {
       abortRef.current?.abort();
     });
   }, []);
+
+  useEffect(() => {
+    if (!android || !settings?.onboarded) return;
+    return listenForShares((text) => {
+      setShared(text);
+      setNavOpen(false);
+      setLibrary(null);
+      setWsOpen(false);
+    });
+  }, [settings?.onboarded]);
+  const startVoice = async () => {
+    if (!android) {
+      setVoiceOpen(true);
+      return;
+    }
+    setLibrary(null);
+    setWsOpen(false);
+    setVoiceError("");
+    try {
+      const text = await nativeAction("dictate");
+      if (text) setAddition({ text, prefix: false });
+    } catch {
+      setVoiceError("Voice input unavailable. Check your Android speech service.");
+    }
+  };
 
   // ticking clock while running
   useEffect(() => {
@@ -284,7 +340,7 @@ export function KernelApp() {
     }
     if (action === "memory") setSettingsOpen("Memory");
     if (action === "data") setSettingsOpen("Data");
-    if (action === "voice") setVoiceOpen(true);
+    if (action === "voice") void startVoice();
     if (action === "computer") setComputerOpen(true);
   };
   const usePrompt = (text: string) => {
@@ -313,6 +369,32 @@ export function KernelApp() {
   };
 
   if (settings === undefined) return <Backdrop />; // loading from IndexedDB
+  if (android && !settings.onboarded)
+    return (
+      <div className="grid min-h-dvh place-items-center p-6">
+        <Backdrop />
+        <section className="glass max-w-sm rounded-3xl p-7 text-center">
+          <img src={kernelLogo} alt="" className="mx-auto size-20 rounded-2xl" />
+          <h1 className="mt-6 text-3xl">Kernel Axiom</h1>
+          <p className="mt-4 text-sm leading-6 text-muted-foreground">
+            Chats stay on this phone. When you send a message, Pollinations receives the
+            conversation, relevant notes and saved memories for free online replies. Usage limits
+            apply.
+          </p>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Dictation and read-aloud use Android speech services. You can review drafts before
+            sending.
+          </p>
+          <KButton
+            variant="primary"
+            className="mt-6 w-full"
+            onClick={() => saveSettings({ ...DEFAULT_SETTINGS, onboarded: true })}
+          >
+            Start chatting
+          </KButton>
+        </section>
+      </div>
+    );
   if (!settings.onboarded)
     return <Onboarding onDone={(p) => saveSettings({ ...p, onboarded: true })} />;
 
@@ -365,14 +447,16 @@ export function KernelApp() {
             </IconButton>
             <h1 className="truncate text-sm">{activeTask?.title ?? ""}</h1>
             <div className="ml-auto flex items-center gap-1">
-              <KButton
-                variant="glass"
-                className="gap-2 text-xs"
-                onClick={() => setComputerOpen(true)}
-              >
-                <Monitor className="size-4" aria-hidden />
-                {computerEnabled ? "PC control on" : "PC setup"}
-              </KButton>
+              {!android && (
+                <KButton
+                  variant="glass"
+                  className="gap-2 text-xs"
+                  onClick={() => setComputerOpen(true)}
+                >
+                  <Monitor className="size-4" aria-hidden />
+                  {computerEnabled ? "PC control on" : "PC setup"}
+                </KButton>
+              )}
               {computerEnabled && (
                 <KButton
                   className="text-xs text-destructive"
@@ -399,6 +483,29 @@ export function KernelApp() {
             </div>
           </header>
 
+          {shared && (
+            <section className="glass rounded-2xl p-3" aria-label="Shared text">
+              <p className="line-clamp-2 break-words text-sm">{shared}</p>
+              <div className="mt-2 flex gap-2">
+                <KButton
+                  disabled={running}
+                  onClick={() => {
+                    setLibrary(null);
+                    setAddition({ text: shared, prefix: false });
+                    setShared("");
+                  }}
+                >
+                  Add to draft
+                </KButton>
+                <KButton onClick={() => setShared("")}>Dismiss</KButton>
+              </div>
+            </section>
+          )}
+          {voiceError && (
+            <p className="text-sm text-destructive" role="alert">
+              {voiceError}
+            </p>
+          )}
           {library ? (
             <LibraryPanel
               key={library}
@@ -407,10 +514,10 @@ export function KernelApp() {
               onUse={usePrompt}
             />
           ) : isHome ? (
-            <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-safe-center overflow-y-auto px-1 pb-4 sm:px-4 sm:pb-10">
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
-              <h2 className="rise-in mt-8 text-center text-4xl sm:text-5xl">
+              <h2 className="rise-in mt-5 text-center text-3xl sm:mt-8 sm:text-5xl">
                 What should we work on?
               </h2>
               <Composer
@@ -418,22 +525,50 @@ export function KernelApp() {
                 draft={draft}
                 className="mt-8 w-full max-w-2xl"
                 onSend={send}
-                onVoice={() => setVoiceOpen(true)}
+                onVoice={startVoice}
+                addition={addition}
+                onAdded={added}
                 hint
               />
-              <ul className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
-                {SUGGESTIONS.map((s) => (
-                  <li key={s}>
-                    <KButton
-                      variant="glass"
-                      className="text-left text-xs sm:text-sm"
-                      onClick={() => send(s)}
-                    >
-                      {s}
-                    </KButton>
-                  </li>
+              <div
+                className="mt-4 flex max-w-lg flex-wrap justify-center gap-2"
+                aria-label="Quick prompts"
+              >
+                {quickActions.map(({ label, icon: Icon, prompt }) => (
+                  <KButton
+                    key={label}
+                    variant="glass"
+                    className="gap-2 text-sm"
+                    onClick={() => {
+                      setAddition({ text: prompt, prefix: true });
+                      composerRef.current?.focus();
+                    }}
+                  >
+                    <Icon className="size-4" aria-hidden />
+                    {label}
+                  </KButton>
                 ))}
-              </ul>
+              </div>
+              {android && (
+                <p className="mt-5 text-center text-xs text-muted-foreground">
+                  Pollinations Classic · Free online chat
+                </p>
+              )}
+              {!android && (
+                <ul className="mt-4 hidden max-w-2xl flex-wrap justify-center gap-2 sm:flex">
+                  {SUGGESTIONS.map((s) => (
+                    <li key={s}>
+                      <KButton
+                        variant="glass"
+                        className="text-left text-xs sm:text-sm"
+                        onClick={() => send(s)}
+                      >
+                        {s}
+                      </KButton>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {settings.provider === "demo" && (
                 <p className="label-mono mt-8 text-muted-foreground">
                   Demo mode · switch models in settings
@@ -509,7 +644,9 @@ export function KernelApp() {
                   running={running}
                   onSend={send}
                   onStop={stop}
-                  onVoice={() => setVoiceOpen(true)}
+                  onVoice={startVoice}
+                  addition={addition}
+                  onAdded={added}
                   placeholder={
                     running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined
                   }
@@ -564,7 +701,7 @@ export function KernelApp() {
           if (a === "new") newTask();
           if (a === "settings") setSettingsOpen("Model");
           if (a === "memory") setSettingsOpen("Memory");
-          if (a === "voice") setVoiceOpen(true);
+          if (a === "voice") void startVoice();
           if (a === "workspace") setWsOpen(true);
         }}
       />
@@ -666,7 +803,7 @@ function AssistantBlock({
         {steps.length > 0 && <StepsCard steps={steps} startedAt={startedAt} live={live} />}
         {text && <ReactMarkdownLite text={text} streaming={live && orb === "speaking"} />}
         {text && !live && (
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             <IconButton
               label={copied ? "Copied reply" : "Copy reply"}
               onClick={async () => {
@@ -681,19 +818,22 @@ function AssistantBlock({
             >
               <Copy className="size-4" aria-hidden />
             </IconButton>
-            <IconButton
-              label="Download reply"
-              onClick={() => {
-                const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-                const link = document.createElement("a");
-                link.href = url;
-                link.download = "kernel-axiom-reply.md";
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}
-            >
-              <Download className="size-4" aria-hidden />
-            </IconButton>
+            <ReplyTools text={text} />
+            {!android && (
+              <IconButton
+                label="Download reply"
+                onClick={() => {
+                  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "kernel-axiom-reply.md";
+                  link.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }}
+              >
+                <Download className="size-4" aria-hidden />
+              </IconButton>
+            )}
           </div>
         )}
         {live && !text && orb === "thinking" && steps.length === 0 && (

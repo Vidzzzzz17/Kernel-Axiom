@@ -1,0 +1,78 @@
+name: Android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/autonomous-platform]
+    paths:
+      - "android/**"
+      - "src/**"
+      - "public/**"
+      - "vite.config.ts"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/android.yml"
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+      - run: bun install --frozen-lockfile
+      - run: bun run test src/lib/kernel/android.test.ts
+      - run: bun run build
+        env:
+          VITE_KERNEL_ANDROID: "true"
+          VITE_KERNEL_FREE_ONLY: "true"
+      - run: bunx tsc --noEmit
+      - name: Build and check APK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          gradle -p android :app:assembleDebug
+          cp android/app/build/outputs/apk/debug/app-debug.apk Kernel-Axiom-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Kernel-Axiom-Android.apk
+          unzip -p Kernel-Axiom-Android.apk assets/_shell.html > "$RUNNER_TEMP/shell.html"
+          test -s "$RUNNER_TEMP/shell.html"
+          sha256sum Kernel-Axiom-Android.apk | tee SHA256SUMS
+      - name: Launch on Android 15 and exercise a shared draft
+        run: |
+          sudo setfacl -m u:"$(whoami)":rw /dev/kvm
+          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n axiom -k "system-images;android-35;google_apis;x86_64" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd axiom -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install Kernel-Axiom-Android.apk
+          python3 android/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-Axiom-Android
+          path: |
+            Kernel-Axiom-Android.apk
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-screens
+          path: android-*.png

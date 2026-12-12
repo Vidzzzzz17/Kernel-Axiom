@@ -1,9 +1,10 @@
 import type { ProviderKind, Settings } from "./types";
 import { secrets } from "./bridge";
 import { normalizeProviderSettings } from "./providerSettings";
+import { android, androidChat } from "./android";
 import { readSSE } from "./sse";
 
-export const freeOnly = import.meta.env["VITE_KERNEL_FREE_ONLY"] === "true";
+export const freeOnly = android || import.meta.env["VITE_KERNEL_FREE_ONLY"] === "true";
 
 export const PROVIDER_PRESETS: Record<
   ProviderKind,
@@ -117,6 +118,7 @@ export interface StreamResult {
 
 /** List the free open-source models (our own /api/opensource/models bridge). */
 export async function listOpenSourceModels(): Promise<string[]> {
+  if (android) return ["openai-fast"];
   const res = await fetch(`${resolveBase("/api/opensource")}/models`);
   if (!res.ok) throw new Error(`Open-source model list answered ${res.status}`);
   const json = (await res.json()) as { models?: string[] };
@@ -165,18 +167,21 @@ export async function streamChat(opts: {
   if (settings.provider === "openrouter" || settings.provider === "openrouterfree")
     headers["X-Title"] = "Kernel Axiom";
 
-  const res = await fetch(`${resolveBase(settings.baseUrl || preset.baseUrl)}/chat/completions`, {
-    method: "POST",
-    headers,
-    signal: opts.signal ?? null,
-    body: JSON.stringify({
-      model: settings.model || preset.model,
-      ...(settings.provider === "cloud" ? { provider: settings.model } : {}),
-      messages: opts.messages,
-      tools: opts.tools?.length ? opts.tools : undefined,
-      stream: true,
-    }),
+  const payload = JSON.stringify({
+    model: settings.model || preset.model,
+    ...(settings.provider === "cloud" ? { provider: settings.model } : {}),
+    messages: opts.messages,
+    tools: opts.tools?.length ? opts.tools : undefined,
+    stream: true,
   });
+  const res = android
+    ? await androidChat(payload, opts.signal)
+    : await fetch(`${resolveBase(settings.baseUrl || preset.baseUrl)}/chat/completions`, {
+        method: "POST",
+        headers,
+        signal: opts.signal ?? null,
+        body: payload,
+      });
   if (!res.ok || !res.body) {
     const body = await res.text().catch(() => "");
     throw new ModelError(
