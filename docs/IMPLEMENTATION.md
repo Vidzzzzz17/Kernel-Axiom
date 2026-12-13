@@ -21,8 +21,18 @@ No credentials, production data migrations or model defaults have been fabricate
   in Edit task to stop it. Reopening history restores a one-off task.
   No background process or provider is involved. JSON backups retain repeats.
 - Local planner assertions passed in Asia/Kolkata, America/New_York and UTC.
-  Integration tests added for mobile layout, moving and undoing, reload,
-  recurrence, and reopening history. CI verification pending.
+  An independent date comparison covered 140,256 cases across four zones.
+- Integration-tested on `6039bda1`. [Platform checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49123328695)
+  passed 38 platform tests, 42 unit tests, database checks, build, types,
+  lint and two Chromium runs. The 390px flow opened /week, moved and undid
+  a task, navigated weeks, added a daily repeat and verified reopening a
+  completed task after reload did not duplicate tomorrow's occurrence.
+  [Android 15](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49123325243)
+  verified My Day opens, a live routine, chat and both launcher widgets.
+  [Windows](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49123328660)
+  passed package, install and uninstall checks. The new Week interaction
+  was exercised in Chromium only. Windows download points to the tested
+  unsigned installer archive.
 - Production verification pending. No production deployment performed.
 
 ## Axiom Routines — 2026-12-13
