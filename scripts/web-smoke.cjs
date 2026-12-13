@@ -209,7 +209,7 @@ server.stderr.on("data", (d) => {
     await page.reload();
     // Transport fixture only. Android verifies the real free model separately.
     const requests = [];
-    await page.route("**/api/opensource/chat/completions", async (route) => {
+    await page.context().route("**/api/opensource/chat/completions", async (route) => {
       requests.push(route.request().postDataJSON());
       const frame = JSON.stringify({
         choices: [{ delta: { content: "- Review the test plan\n- Confirm the release" } }],
@@ -220,6 +220,11 @@ server.stderr.on("data", (d) => {
         body: "data: " + frame + "\n\ndata: [DONE]\n\n",
       });
     });
+    // Both tabs watch the same database. Exactly one can claim a due occurrence.
+    const second = await page.context().newPage();
+    await second.goto(base);
+    await second.getByRole("button", { name: "Open daily brief", exact: true }).waitFor();
+    await page.bringToFront();
     await composer.fill("/routine Prepare a checklist");
     await button("Send").click();
     const routines = page.getByRole("dialog", { name: "Routines", exact: true });
@@ -228,9 +233,11 @@ server.stderr.on("data", (d) => {
     assert.equal(requests.length, 0);
     await button("Approve and run").click();
     await button("Open result for Sunday review").waitFor();
+    await second.getByRole("button", { name: "1 new routine result · Open inbox" }).waitFor();
+    await second.close();
     assert.equal(requests.length, 1);
     assert.equal(requests[0].messages.length, 1);
-    assert.match(requests[0].messages[0].content, /^Local date: [0-9-]+\\n\\nPrepare a checklist$/);
+    assert.match(requests[0].messages[0].content, /^Local date: [0-9-]+\n\nPrepare a checklist$/);
     assert.equal(requests[0].tools, undefined);
     await page.reload();
     await button("1 new routine result · Open inbox").click();
