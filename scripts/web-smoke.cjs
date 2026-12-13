@@ -167,9 +167,8 @@ server.stderr.on("data", (d) => {
     await day.waitFor({ state: "hidden" });
     await page.waitForFunction(() => document.activeElement?.id.startsWith("message-"));
     await button("Edit in new branch").click();
-    await page.waitForFunction(
-      () => document.querySelector("#composer")?.value === "Verify cloud availability",
-    );
+    await button("Edit in new branch").waitFor({ state: "hidden" });
+    assert.equal(await composer.inputValue(), "Verify cloud availability");
     assert.equal((await snapshot()).messages.length, 4);
     await page.reload();
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();

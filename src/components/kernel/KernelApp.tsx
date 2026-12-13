@@ -128,7 +128,11 @@ function MainApp() {
   const [planner, setPlanner] = useState<PlannerStart | null>(null);
   const [target, setTarget] = useState<{ taskId: string; id: string } | null>(null);
   const jumping = useRef(false);
-  const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [draft, setDraft] = useState<{
+    text: string;
+    nonce: number;
+    taskId?: string;
+  } | null>(null);
   const [shared, setShared] = useState("");
   const [voiceError, setVoiceError] = useState("");
   const [addition, setAddition] = useState<{ text: string; prefix: boolean } | null>(null);
@@ -402,13 +406,13 @@ function MainApp() {
     setNavOpen(false);
   };
   const submitMessage = (text: string) => {
+    setDraft(null);
     const local = text.match(/^\/(todo|find|saved)(?:\s+([\s\S]*))?$/i);
     const command = local?.[1]?.toLowerCase();
     if (command === "todo") setPlanner({ page: "Tasks", draft: local?.[2] ?? "" });
     else if (command === "find") setPlanner({ page: "Find", query: local?.[2] ?? "" });
     else if (command === "saved" && !local?.[2]) setPlanner({ page: "Saved" });
     else {
-      setDraft(null);
       void send(text);
     }
   };
@@ -633,7 +637,7 @@ function MainApp() {
               </h2>
               <Composer
                 ref={composerRef}
-                draft={draft}
+                draft={draft?.taskId ? null : draft}
                 className="mt-8 w-full max-w-2xl"
                 onSend={submitMessage}
                 onVoice={startVoice}
@@ -733,7 +737,11 @@ function MainApp() {
                                 const branch = await branchConversation(m.taskId, m.id);
                                 setActiveId(branch.id);
                                 if (m.role === "user")
-                                  setAddition({ text: branch.prompt, prefix: false });
+                                  setDraft({
+                                    text: branch.prompt,
+                                    nonce: Date.now(),
+                                    taskId: branch.id,
+                                  });
                                 else await send(branch.prompt, branch.id);
                               } catch (error) {
                                 window.alert((error as Error).message);
@@ -763,6 +771,7 @@ function MainApp() {
               <div className={cn("mx-auto w-full pt-2", wsOpen ? "max-w-full" : "max-w-3xl")}>
                 <Composer
                   key={activeId}
+                  draft={draft?.taskId === activeId ? draft : null}
                   ref={composerRef}
                   running={running}
                   onSend={submitMessage}

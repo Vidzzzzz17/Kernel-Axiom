@@ -32,7 +32,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
     },
     ref,
   ) => {
-    const [value, setValue] = useState("");
+    const [value, setValue] = useState(draft?.text ?? "");
     const [fileError, setFileError] = useState("");
     const fileRef = useRef<HTMLInputElement>(null);
     useEffect(() => {
