@@ -32,15 +32,8 @@ import { Orb } from "./Orb";
 import { IconButton, KButton } from "./ui";
 
 import { android } from "@/lib/kernel/android";
-export type SidebarAction =
-  | "day"
-  | "find"
-  | "notes"
-  | "prompts"
-  | "memory"
-  | "voice"
-  | "computer"
-  | "data";
+type ToolAction = "notes" | "prompts" | "memory" | "voice" | "computer" | "data";
+export type SidebarAction = ToolAction | "day" | "find";
 export function Sidebar({
   tasks,
   activeId,

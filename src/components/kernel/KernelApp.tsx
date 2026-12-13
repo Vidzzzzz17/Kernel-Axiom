@@ -98,6 +98,8 @@ export function KernelApp() {
   return typeof window !== "undefined" && window.axiomPeek ? <FloatingPeek /> : <MainApp />;
 }
 
+const emptyMessages: ChatMessage[] = [];
+
 function MainApp() {
   // undefined only while loading; a missing row means first launch.
   const settings = useLiveQuery(getSettings, []);
@@ -111,7 +113,7 @@ function MainApp() {
           ? db.messages.where("taskId").equals(activeId).sortBy("createdAt")
           : Promise.resolve([] as ChatMessage[]),
       [activeId],
-    ) ?? [];
+    ) ?? emptyMessages;
 
   const [run, setRun] = useState<RunState | null>(null);
   const [pending, setPending] = useState<{
@@ -238,7 +240,13 @@ function MainApp() {
       setTarget(null);
       return;
     }
-    if (!messages.some((m) => m.taskId === target.taskId && m.id === target.id)) return;
+    if (!messages.some((m) => m.taskId === target.taskId && m.id === target.id)) {
+      const timeout = setTimeout(() => {
+        jumping.current = false;
+        setTarget(null);
+      }, 3000);
+      return () => clearTimeout(timeout);
+    }
     const el = document.getElementById("message-" + target.id);
     if (!el) return;
     const frame = requestAnimationFrame(() => {
