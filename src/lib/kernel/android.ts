@@ -40,17 +40,11 @@ export function listenForShares(
   };
 }
 
+type SpeechAction = "dictate" | "speak" | "quiet";
+type WidgetAction = "peek" | "pinWidget" | "alerts" | "brief";
+
 export function nativeAction(
-  type:
-    | "dictate"
-    | "speak"
-    | "quiet"
-    | "share"
-    | "save"
-    | "peek"
-    | "pinWidget"
-    | "alerts"
-    | "brief",
+  type: SpeechAction | WidgetAction | "share" | "save",
   text = "",
 ): Promise<string> {
   return new Promise((resolve, reject) => {
