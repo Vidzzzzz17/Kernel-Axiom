@@ -31,7 +31,8 @@ server.stderr.on("data", (d) => {
     }
     assert.equal(ready, true, logs);
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
     page.setDefaultTimeout(20000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -209,7 +210,7 @@ server.stderr.on("data", (d) => {
     await page.reload();
     // Transport fixture only. Android verifies the real free model separately.
     const requests = [];
-    await page.context().route("**/api/opensource/chat/completions", async (route) => {
+    await context.route("**/api/opensource/chat/completions", async (route) => {
       requests.push(route.request().postDataJSON());
       const frame = JSON.stringify({
         choices: [{ delta: { content: "- Review the test plan\n- Confirm the release" } }],
@@ -221,7 +222,7 @@ server.stderr.on("data", (d) => {
       });
     });
     // Both tabs watch the same database. Exactly one can claim a due occurrence.
-    const second = await page.context().newPage();
+    const second = await context.newPage();
     await second.goto(base);
     await second.getByRole("button", { name: "Open daily brief", exact: true }).waitFor();
     await page.bringToFront();
