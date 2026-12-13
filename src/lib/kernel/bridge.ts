@@ -2,7 +2,13 @@
  * Bridge to the Electron preload (window.kernel). In the browser everything
  * falls back: secrets live in memory only, tools run against local IndexedDB.
  */
+import type { Snapshot, PeekAction } from "./peek";
 export interface KernelBridge {
+  peek?: {
+    pin(): void;
+    update(status: Snapshot): void;
+    onAction(cb: (action: PeekAction) => void): () => void;
+  };
   computer?: {
     status(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
     enable(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
@@ -10,7 +16,10 @@ export interface KernelBridge {
     execute(action: unknown): Promise<Record<string, unknown>>;
     onStopped(cb: () => void): () => void;
   };
-  secrets: { get(name: string): Promise<string | null>; set(name: string, value: string): Promise<void> };
+  secrets: {
+    get(name: string): Promise<string | null>;
+    set(name: string, value: string): Promise<void>;
+  };
   window?: { minimize(): void; toggleMaximize(): void; close(): void };
   workspace?: {
     choose(): Promise<string | null>;
@@ -40,8 +49,8 @@ export const secrets = {
     return memory.get(name) ?? null;
   },
   async set(name: string, value: string) {
-    if (typeof window !== "undefined" && window.kernel) return window.kernel.secrets.set(name, value);
+    if (typeof window !== "undefined" && window.kernel)
+      return window.kernel.secrets.set(name, value);
     memory.set(name, value);
   },
 };
-

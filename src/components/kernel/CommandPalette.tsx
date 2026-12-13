@@ -58,40 +58,67 @@ export function CommandPalette({
                 />
               </div>
               <Command.List className="max-h-[50vh] overflow-y-auto p-2">
-                <Command.Empty className="p-4 text-sm text-muted-foreground">Nothing found.</Command.Empty>
+                <Command.Empty className="p-4 text-sm text-muted-foreground">
+                  Nothing found.
+                </Command.Empty>
                 <Command.Group heading="Tasks" className={groupCls}>
                   <Command.Item className={itemCls} onSelect={() => run(() => onAction("new"))}>
                     New task <span className="label-mono text-muted-foreground">Action</span>
                   </Command.Item>
                   {tasks.slice(0, 6).map((t) => (
-                    <Command.Item key={t.id} value={`task ${t.title} ${t.id}`} className={itemCls} onSelect={() => run(() => onTask(t.id))}>
+                    <Command.Item
+                      key={t.id}
+                      value={`task ${t.title} ${t.id}`}
+                      className={itemCls}
+                      onSelect={() => run(() => onTask(t.id))}
+                    >
                       <span className="truncate">{t.title}</span>
-                      <span className="label-mono text-muted-foreground">{t.updatedAt >= startOfDay ? "Today" : "Earlier"}</span>
+                      <span className="label-mono text-muted-foreground">
+                        {t.updatedAt >= startOfDay ? "Today" : "Earlier"}
+                      </span>
                     </Command.Item>
                   ))}
                 </Command.Group>
                 <Command.Group heading="Tools" className={groupCls}>
-                  <Command.Item className={itemCls} onSelect={() => run(() => onAction("workspace"))}>
+                  <Command.Item
+                    className={itemCls}
+                    onSelect={() => run(() => onAction("workspace"))}
+                  >
                     Web browser <span className="label-mono text-muted-foreground">Enabled</span>
                   </Command.Item>
-                  <Command.Item className={itemCls} onSelect={() => run(() => onAction("workspace"))}>
-                    Code sandbox <span className="label-mono text-muted-foreground">Asks first</span>
+                  <Command.Item
+                    className={itemCls}
+                    onSelect={() => run(() => onAction("workspace"))}
+                  >
+                    Code sandbox{" "}
+                    <span className="label-mono text-muted-foreground">Asks first</span>
                   </Command.Item>
                   <Command.Item className={itemCls} onSelect={() => run(() => onAction("voice"))}>
                     Voice mode <span className="label-mono text-muted-foreground">Open</span>
                   </Command.Item>
-                  <Command.Item className={itemCls} onSelect={() => run(() => onAction("settings"))}>
+                  <Command.Item
+                    className={itemCls}
+                    onSelect={() => run(() => onAction("settings"))}
+                  >
                     Settings <span className="label-mono text-muted-foreground">Open</span>
                   </Command.Item>
                 </Command.Group>
                 <Command.Group heading="Memory" className={groupCls}>
                   {notes.length === 0 && (
-                    <Command.Item className={itemCls} onSelect={() => run(() => onAction("memory"))}>
+                    <Command.Item
+                      className={itemCls}
+                      onSelect={() => run(() => onAction("memory"))}
+                    >
                       Notes <span className="label-mono text-muted-foreground">Empty</span>
                     </Command.Item>
                   )}
                   {notes.slice(0, 5).map((n) => (
-                    <Command.Item key={n.id} value={`memory ${n.path}`} className={itemCls} onSelect={() => run(() => onAction("memory"))}>
+                    <Command.Item
+                      key={n.id}
+                      value={`memory ${n.path}`}
+                      className={itemCls}
+                      onSelect={() => run(() => onAction("memory"))}
+                    >
                       <span className="truncate font-mono text-xs">{n.path}</span>
                       <span className="label-mono text-muted-foreground">Open</span>
                     </Command.Item>

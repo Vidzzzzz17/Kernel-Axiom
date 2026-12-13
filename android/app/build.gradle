@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application' version '8.9.2'
+}
+
+android {
+    namespace 'app.kernel.axiom'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.kernel.axiom.routines'
+        minSdk 28
+        targetSdk 35
+        versionCode 5
+        versionName '0.5.0-preview'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main {
+        assets.srcDir 'build/bundled/assets'
+        res.srcDir 'build/bundled/res'
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
+
+tasks.register('bundleAxiom', Sync) {
+    into 'build/bundled'
+    from('../../.output/public') {
+        into 'assets'
+        exclude '**/*.map', '**/*.br', '**/*.gz'
+    }
+    from('../../public/icon-512.png') {
+        into 'res/drawable-nodpi'
+        rename 'icon-512.png', 'kernel.png'
+    }
+    doFirst {
+        if (!file('../../.output/public/_shell.html').isFile())
+            throw new GradleException('Build the Axiom Android SPA first. See android/README.md.')
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'bundleAxiom' }

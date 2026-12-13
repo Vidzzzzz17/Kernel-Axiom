@@ -6,7 +6,7 @@ import { Backdrop } from "@/components/kernel/Backdrop";
 import kernelLogo from "@/assets/kernel-logo.png";
 import { KButton, spring } from "@/components/kernel/ui";
 
-import windowsBuild from "@/assets/downloads/KernelAxiom-Setup-x64.exe.asset.json";
+import windowsBuild from "@/assets/downloads/windows-build.json";
 
 const WINDOWS_URL = windowsBuild.url;
 const WINDOWS_SIZE_MB = Math.round(windowsBuild.size / 1_000_000);
@@ -15,9 +15,16 @@ export const Route = createFileRoute("/download")({
   head: () => ({
     meta: [
       { title: "Download Kernel Axiom for Windows, iPhone and Android" },
-      { name: "description", content: "Get Kernel Axiom on your computer and phone. Windows installer, plus install-to-home-screen for iPhone and Android." },
+      {
+        name: "description",
+        content:
+          "Get Kernel Axiom on your computer and phone. Windows installer, plus install-to-home-screen for iPhone and Android.",
+      },
       { property: "og:title", content: "Download Kernel Axiom" },
-      { property: "og:description", content: "Windows desktop app and home-screen app for iPhone and Android." },
+      {
+        property: "og:description",
+        content: "Windows desktop app and home-screen app for iPhone and Android.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -25,7 +32,10 @@ export const Route = createFileRoute("/download")({
   component: DownloadPage,
 });
 
-type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+type InstallEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: string }>;
+};
 
 function DownloadPage() {
   const [installEvt, setInstallEvt] = useState<InstallEvent | null>(null);
@@ -36,8 +46,12 @@ function DownloadPage() {
       setInstallEvt(e as InstallEvent);
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", () => setInstalled(true));
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
   }, []);
 
   const cards = [
@@ -45,13 +59,16 @@ function DownloadPage() {
       icon: Monitor,
       label: "Windows",
       title: "Desktop app",
-      body: "Free GPT-OSS chat, files, commands and approved Windows app control. Includes the latest notes, prompts and reply downloads.",
+      body: "Desktop chat, local files, commands and permission-controlled Windows actions. AI responses require a configured inference provider.",
       action: (
-        <a href={WINDOWS_URL} download="KernelAxiom-Setup-x64.exe" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85">
-          Download for Windows ({WINDOWS_SIZE_MB} MB)
+        <a
+          href={WINDOWS_URL}
+          className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85"
+        >
+          Get Windows build ({WINDOWS_SIZE_MB} MB ZIP)
         </a>
       ),
-      note: "Windows 10 and 11, 64-bit. Open the setup file to install. No administrator access needed. Free chat needs internet; the free service may be busy. This installer is unsigned and Windows may warn you. Installation and PC control have not been tested on a real Windows computer.",
+      note: "Windows 10 and 11, 64-bit. Sign in to GitHub, download the build ZIP, extract it and run KernelAxiom-Setup-x64.exe. No administrator access needed. This test installer is unsigned. Cloud AI requires server configuration.",
     },
     {
       icon: Smartphone,
@@ -69,7 +86,9 @@ function DownloadPage() {
           Install on this phone
         </KButton>
       ) : (
-        <p className="text-sm">{installed ? "Installed. Open it from your home screen." : "Install from your browser:"}</p>
+        <p className="text-sm">
+          {installed ? "Installed. Open it from your home screen." : "Install from your browser:"}
+        </p>
       ),
       note: "iPhone: open this site in Safari, tap Share, then Add to Home Screen. Android: open in Chrome, tap the menu, then Install app.",
     },
@@ -79,7 +98,10 @@ function DownloadPage() {
       title: "Web app",
       body: "Nothing to install. Your chats stay in this browser on this device.",
       action: (
-        <Link to="/" className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm hover:bg-foreground/5">
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm hover:bg-foreground/5"
+        >
           Open in browser
         </Link>
       ),
@@ -91,13 +113,18 @@ function DownloadPage() {
     <div className="min-h-dvh px-4 py-6">
       <Backdrop />
       <div className="mx-auto max-w-5xl">
-        <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm hover:bg-foreground/5">
+        <Link
+          to="/"
+          className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm hover:bg-foreground/5"
+        >
           <ArrowLeft className="size-4" aria-hidden /> Back to Kernel Axiom
         </Link>
         <header className="mt-10 flex flex-col items-center text-center">
           <img src={kernelLogo} alt="Kernel Axiom" className="size-28 rounded-3xl" />
           <h1 className="rise-in mt-8 text-5xl sm:text-6xl">Get Kernel Axiom</h1>
-          <p className="mt-4 max-w-md text-muted-foreground">One calm agent on your computer and your phone. It asks before it acts.</p>
+          <p className="mt-4 max-w-md text-muted-foreground">
+            One calm agent on your computer and your phone. It asks before it acts.
+          </p>
         </header>
         <ul className="mt-14 grid gap-4 md:grid-cols-3">
           {cards.map((c, i) => (
@@ -121,4 +148,3 @@ function DownloadPage() {
     </div>
   );
 }
-

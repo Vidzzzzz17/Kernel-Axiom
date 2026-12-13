@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DownloadRouteImport } from './routes/download'
+import { Route as ApiWorkerRouteImport } from './routes/api/worker'
+import { Route as ApiCloudSplatRouteImport } from './routes/api/cloud/$'
 import { Route as ApiKernelFetchRouteImport } from './routes/api/kernel/fetch'
 import { Route as ApiKernelSearchRouteImport } from './routes/api/kernel/search'
 import { Route as ApiOpensourceModelsRouteImport } from './routes/api/opensource/models'
@@ -25,6 +27,16 @@ const IndexRoute = IndexRouteImport.update({
 const DownloadRoute = DownloadRouteImport.update({
   id: '/download',
   path: '/download',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWorkerRoute = ApiWorkerRouteImport.update({
+  id: '/api/worker',
+  path: '/api/worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCloudSplatRoute = ApiCloudSplatRouteImport.update({
+  id: '/api/cloud/$',
+  path: '/api/cloud/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiKernelFetchRoute = ApiKernelFetchRouteImport.update({
@@ -58,6 +70,8 @@ const ApiOpensourceChatCompletionsRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/download': typeof DownloadRoute
+  '/api/worker': typeof ApiWorkerRoute
+  '/api/cloud/$': typeof ApiCloudSplatRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
   '/api/opensource/models': typeof ApiOpensourceModelsRoute
@@ -67,6 +81,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/download': typeof DownloadRoute
+  '/api/worker': typeof ApiWorkerRoute
+  '/api/cloud/$': typeof ApiCloudSplatRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
   '/api/opensource/models': typeof ApiOpensourceModelsRoute
@@ -77,6 +93,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/download': typeof DownloadRoute
+  '/api/worker': typeof ApiWorkerRoute
+  '/api/cloud/$': typeof ApiCloudSplatRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
   '/api/opensource/models': typeof ApiOpensourceModelsRoute
@@ -88,6 +106,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/download'
+    | '/api/worker'
+    | '/api/cloud/$'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
     | '/api/opensource/models'
@@ -97,6 +117,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/download'
+    | '/api/worker'
+    | '/api/cloud/$'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
     | '/api/opensource/models'
@@ -106,6 +128,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/download'
+    | '/api/worker'
+    | '/api/cloud/$'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
     | '/api/opensource/models'
@@ -116,6 +140,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DownloadRoute: typeof DownloadRoute
+  ApiWorkerRoute: typeof ApiWorkerRoute
+  ApiCloudSplatRoute: typeof ApiCloudSplatRoute
   ApiKernelFetchRoute: typeof ApiKernelFetchRoute
   ApiKernelSearchRoute: typeof ApiKernelSearchRoute
   ApiOpensourceModelsRoute: typeof ApiOpensourceModelsRoute
@@ -137,6 +163,20 @@ declare module '@tanstack/react-router' {
       path: '/download'
       fullPath: '/download'
       preLoaderRoute: typeof DownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/worker': {
+      id: '/api/worker'
+      path: '/api/worker'
+      fullPath: '/api/worker'
+      preLoaderRoute: typeof ApiWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cloud/$': {
+      id: '/api/cloud/$'
+      path: '/api/cloud/$'
+      fullPath: '/api/cloud/$'
+      preLoaderRoute: typeof ApiCloudSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/kernel/fetch': {
@@ -180,6 +220,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DownloadRoute: DownloadRoute,
+  ApiWorkerRoute: ApiWorkerRoute,
+  ApiCloudSplatRoute: ApiCloudSplatRoute,
   ApiKernelFetchRoute: ApiKernelFetchRoute,
   ApiKernelSearchRoute: ApiKernelSearchRoute,
   ApiOpensourceModelsRoute: ApiOpensourceModelsRoute,

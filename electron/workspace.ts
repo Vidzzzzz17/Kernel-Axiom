@@ -4,7 +4,8 @@ import path from "node:path";
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
 const inside = (root: string, full: string) => {
-  const r = norm(root), f = norm(full);
+  const r = norm(root),
+    f = norm(full);
   return f === r || f.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 };
 
@@ -18,18 +19,30 @@ export function resolveInWorkspace(root: string | null, rel: string) {
   // Walk up to the nearest existing ancestor and check its real location.
   let probe = full;
   while (!fs.existsSync(probe)) probe = path.dirname(probe);
-  if (!inside(realRoot, fs.realpathSync.native(probe))) throw new Error("Path is outside the workspace.");
+  if (!inside(realRoot, fs.realpathSync.native(probe)))
+    throw new Error("Path is outside the workspace.");
   return full;
 }
 
 export type RunResult = { stdout: string; stderr: string; code: number };
-export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<RunResult> {
+export function runProcess(
+  cmd: string,
+  args: string[] | null,
+  cwd: string,
+  timeout: number,
+  extraEnv: Record<string, string> = {},
+): Promise<RunResult> {
   return new Promise((resolve) => {
-    const p = args ? spawn(cmd, args, { cwd, timeout, windowsHide: true, env: { ...process.env, ...extraEnv } }) : spawn(cmd, { cwd, shell: true, timeout, windowsHide: true });
-    let stdout = "", stderr = "";
+    const p = args
+      ? spawn(cmd, args, { cwd, timeout, windowsHide: true, env: { ...process.env, ...extraEnv } })
+      : spawn(cmd, { cwd, shell: true, timeout, windowsHide: true });
+    let stdout = "",
+      stderr = "";
     p.stdout?.on("data", (d) => (stdout += d));
     p.stderr?.on("data", (d) => (stderr += d));
-    p.on("close", (c) => resolve({ stdout: stdout.slice(-20000), stderr: stderr.slice(-8000), code: c ?? -1 }));
+    p.on("close", (c) =>
+      resolve({ stdout: stdout.slice(-20000), stderr: stderr.slice(-8000), code: c ?? -1 }),
+    );
     p.on("error", (err) => resolve({ stdout, stderr: String(err), code: -1 }));
   });
 }
@@ -43,14 +56,22 @@ export const workspaceApi = (getRoot: () => string | null) => ({
     await fs.promises.writeFile(full, String(content ?? ""), "utf8");
   },
   list: async (rel: string) => {
-    const entries = await fs.promises.readdir(resolveInWorkspace(getRoot(), rel || "."), { withFileTypes: true });
+    const entries = await fs.promises.readdir(resolveInWorkspace(getRoot(), rel || "."), {
+      withFileTypes: true,
+    });
     return entries.slice(0, 500).map((d) => ({ name: d.name, dir: d.isDirectory() }));
   },
   run: (code: string, lang: string) => {
     const py = /py/i.test(lang);
     const cmd = py ? (process.platform === "win32" ? "python" : "python3") : process.execPath;
     // JS runs on the app's own runtime, so Node does not need to be installed separately.
-    return runProcess(cmd, [py ? "-c" : "-e", String(code)], resolveInWorkspace(getRoot(), "."), 60_000, py ? {} : { ELECTRON_RUN_AS_NODE: "1" });
+    return runProcess(
+      cmd,
+      [py ? "-c" : "-e", String(code)],
+      resolveInWorkspace(getRoot(), "."),
+      60_000,
+      py ? {} : { ELECTRON_RUN_AS_NODE: "1" },
+    );
   },
   cmd: (command: string) => runProcess(command, null, resolveInWorkspace(getRoot(), "."), 120_000),
 });

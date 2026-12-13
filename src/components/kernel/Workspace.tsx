@@ -77,7 +77,10 @@ export function Workspace({
                 ) : (
                   <motion.div
                     key={i}
-                    className={cn("h-2.5 rounded-full bg-foreground/[0.06]", (i === view.readingLine || i === view.readingLine + 1) && "read-line")}
+                    className={cn(
+                      "h-2.5 rounded-full bg-foreground/[0.06]",
+                      (i === view.readingLine || i === view.readingLine + 1) && "read-line",
+                    )}
                     style={{ width: `${w}%` }}
                     layout
                   />
@@ -93,7 +96,9 @@ export function Workspace({
         )}
         {tab === "Files" && (
           <ul className="space-y-1">
-            {notes.length === 0 && <li className="text-sm text-muted-foreground">No files saved yet.</li>}
+            {notes.length === 0 && (
+              <li className="text-sm text-muted-foreground">No files saved yet.</li>
+            )}
             {notes.map((n) => (
               <li key={n.id} className="rounded-xl p-3 hover:bg-foreground/5">
                 <p className="font-mono text-xs">{n.path}</p>

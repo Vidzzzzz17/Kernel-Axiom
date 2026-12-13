@@ -7,7 +7,10 @@ import { resolveInWorkspace, workspaceApi } from "./workspace";
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-ws-"));
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-out-"));
 const ws = workspaceApi(() => root);
-afterAll(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); });
+afterAll(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(outside, { recursive: true, force: true });
+});
 
 describe("desktop safe folder", () => {
   it("writes, lists and reads files inside the folder", async () => {
@@ -34,4 +37,3 @@ describe("desktop safe folder", () => {
     expect(c.stdout.trim()).toBe("hi");
   });
 });
-

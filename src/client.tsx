@@ -2,7 +2,11 @@ import { StartClient } from "@tanstack/react-start/client";
 import { StrictMode, startTransition } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 
-const application = <StrictMode><StartClient /></StrictMode>;
+const application = (
+  <StrictMode>
+    <StartClient />
+  </StrictMode>
+);
 
 startTransition(() => {
   if (window.location.protocol === "app:" && window.kernel) {

@@ -10,11 +10,12 @@ const variants: Record<Variant, string> = {
   ghost: "text-foreground hover:bg-foreground/5",
 };
 
-export const KButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }>(
-  ({ variant = "glass", className, ...p }, ref) => (
-    <button ref={ref} className={cn(base, variants[variant], className)} {...p} />
-  ),
-);
+export const KButton = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }
+>(({ variant = "glass", className, ...p }, ref) => (
+  <button ref={ref} className={cn(base, variants[variant], className)} {...p} />
+));
 KButton.displayName = "KButton";
 
 export const IconButton = forwardRef<

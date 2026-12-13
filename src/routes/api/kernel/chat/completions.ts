@@ -12,7 +12,11 @@ const MODEL = "openai/gpt-6-astra";
 
 type Wire =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }
+  | {
+      role: "assistant";
+      content: string | null;
+      tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+    }
   | { role: "tool"; tool_call_id: string; content: string };
 
 function toModelMessages(wire: Wire[]): { system: string; messages: ModelMessage[] } {
@@ -40,7 +44,12 @@ function toModelMessages(wire: Wire[]): { system: string; messages: ModelMessage
       out.push({
         role: "tool",
         content: [
-          { type: "tool-result", toolCallId: m.tool_call_id, toolName: names.get(m.tool_call_id) ?? "tool", output: { type: "text", value: m.content } },
+          {
+            type: "tool-result",
+            toolCallId: m.tool_call_id,
+            toolName: names.get(m.tool_call_id) ?? "tool",
+            output: { type: "text", value: m.content },
+          },
         ],
       });
     }
@@ -52,11 +61,19 @@ export const Route = createFileRoute("/api/kernel/chat/completions")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        if (process.env["VITE_KERNEL_FREE_ONLY"] === "true")
+          return Response.json(
+            { error: "This service is disabled in free mode." },
+            { status: 403 },
+          );
         const apiKey = process.env["LOVABLE_API_KEY"];
-        if (!apiKey) return Response.json({ error: "Kernel AI is not configured." }, { status: 500 });
+        if (!apiKey)
+          return Response.json({ error: "Kernel AI is not configured." }, { status: 500 });
         const body = (await request.json()) as {
           messages: Wire[];
-          tools?: { function: { name: string; description: string; parameters: Record<string, unknown> } }[];
+          tools?: {
+            function: { name: string; description: string; parameters: Record<string, unknown> };
+          }[];
         };
         if (!Array.isArray(body.messages) || body.messages.length > 400) {
           return Response.json({ error: "Invalid request." }, { status: 400 });
@@ -108,24 +125,42 @@ export const Route = createFileRoute("/api/kernel/chat/completions")({
                 else if (part.type === "tool-call") {
                   send(c, {
                     tool_calls: [
-                      { index: toolIndex++, id: part.toolCallId, type: "function", function: { name: part.toolName, arguments: JSON.stringify(part.input ?? {}) } },
+                      {
+                        index: toolIndex++,
+                        id: part.toolCallId,
+                        type: "function",
+                        function: {
+                          name: part.toolName,
+                          arguments: JSON.stringify(part.input ?? {}),
+                        },
+                      },
                     ],
                   });
                 } else if (part.type === "error") {
                   const e = part.error as { statusCode?: number; message?: string };
-                  c.enqueue(enc.encode(`data: ${JSON.stringify({ error: { status: e?.statusCode ?? 500, message: e?.message ?? "Model error" } })}\n\n`));
+                  c.enqueue(
+                    enc.encode(
+                      `data: ${JSON.stringify({ error: { status: e?.statusCode ?? 500, message: e?.message ?? "Model error" } })}\n\n`,
+                    ),
+                  );
                 }
               }
             } catch (err) {
               if ((err as Error).name !== "AbortError") {
-                c.enqueue(enc.encode(`data: ${JSON.stringify({ error: { message: (err as Error).message } })}\n\n`));
+                c.enqueue(
+                  enc.encode(
+                    `data: ${JSON.stringify({ error: { message: (err as Error).message } })}\n\n`,
+                  ),
+                );
               }
             }
             c.enqueue(enc.encode("data: [DONE]\n\n"));
             c.close();
           },
         });
-        return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+        return new Response(stream, {
+          headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+        });
       },
     },
   },

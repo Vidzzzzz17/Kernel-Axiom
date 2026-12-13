@@ -1,0 +1,92 @@
+name: Android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/autonomous-platform]
+    paths:
+      - "android/**"
+      - "src/**"
+      - "public/**"
+      - "vite.config.ts"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/android.yml"
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+      - run: bun install --frozen-lockfile
+      - run: bun run test src/lib/kernel/android.test.ts
+      - run: bun run build
+        env:
+          VITE_KERNEL_ANDROID: "true"
+          VITE_KERNEL_FREE_ONLY: "true"
+      - run: bunx tsc --noEmit
+      - name: Build and check APK
+        run: |
+          gradle -p android :app:assembleDebug
+          cp android/app/build/outputs/apk/debug/app-debug.apk Kernel-Axiom-Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Kernel-Axiom-Android.apk
+          unzip -p Kernel-Axiom-Android.apk assets/_shell.html > "$RUNNER_TEMP/shell.html"
+          test -s "$RUNNER_TEMP/shell.html"
+          sha256sum Kernel-Axiom-Android.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-Axiom-Android
+          path: |
+            Kernel-Axiom-Android.apk
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare emulator acceleration
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends acl libpulse0
+          sudo setfacl -m u:"$(whoami)":rw /dev/kvm
+          adb start-server
+          # Use the runner's upstream resolver instead of its loopback-only stub.
+          if test -r /run/systemd/resolve/resolv.conf; then
+            dns=$(awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ { print $2; exit }' /run/systemd/resolve/resolv.conf)
+            if test -n "$dns"; then echo "GUEST_DNS=-dns-server $dns" >> "$GITHUB_ENV"; fi
+          fi
+      - name: Launch on Android 15 and exercise a shared draft
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 240
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none ${{ env.GUEST_DNS }}
+          script: |
+            adb install Kernel-Axiom-Android.apk
+            python3 android/smoke.py || { adb logcat -d -s AndroidRuntime:E chromium:E AxiomChat:W | tail -80; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-screens
+          path: android-*.png

@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("kernel", {
+  peek: {
+    pin: () => ipcRenderer.send("peek:pin"),
+    update: (state: unknown) => ipcRenderer.send("peek:update", state),
+    onAction: (cb: (value: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, value: string) => cb(value);
+      ipcRenderer.on("peek:action", listener);
+      return () => ipcRenderer.removeListener("peek:action", listener);
+    },
+  },
   computer: {
     status: () => ipcRenderer.invoke("computer:status"),
     enable: () => ipcRenderer.invoke("computer:enable"),
@@ -36,4 +45,3 @@ contextBridge.exposeInMainWorld("kernel", {
     return () => ipcRenderer.removeListener("kernel:focus-command-bar", listener);
   },
 });
-

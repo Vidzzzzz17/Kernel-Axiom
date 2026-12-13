@@ -9,7 +9,10 @@ import { IconButton } from "./ui";
 type SR = {
   continuous: boolean;
   interimResults: boolean;
-  onresult: (e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+  onresult: (e: {
+    resultIndex: number;
+    results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+  }) => void;
   onend: () => void;
   start(): void;
   stop(): void;
@@ -38,7 +41,8 @@ export function VoiceMode({
   const [typed, setTyped] = useState("");
   const recRef = useRef<SR | null>(null);
   const supported =
-    typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+    typeof window !== "undefined" &&
+    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 
   // listen
   useEffect(() => {
@@ -100,7 +104,12 @@ export function VoiceMode({
       aria-label="Voice mode"
     >
       <header className="flex w-full max-w-3xl items-center justify-between p-5">
-        <IconButton label="Close voice mode" variant="glass" className="rounded-2xl" onClick={onClose}>
+        <IconButton
+          label="Close voice mode"
+          variant="glass"
+          className="rounded-2xl"
+          onClick={onClose}
+        >
           <X className="size-5" aria-hidden />
         </IconButton>
         <p className="label-mono text-muted-foreground" aria-live="polite">
@@ -118,11 +127,16 @@ export function VoiceMode({
 
       <div className="relative mt-[6vh] grid size-[min(70vw,360px)] place-items-center">
         {!muted &&
-          [0, 1.2, 2.4].map((d) => <span key={d} className="voice-ring" style={{ animationDelay: `${d}s` }} />)}
+          [0, 1.2, 2.4].map((d) => (
+            <span key={d} className="voice-ring" style={{ animationDelay: `${d}s` }} />
+          ))}
         <Orb size={220} state={state} />
       </div>
 
-      <div className="mt-10 max-w-xl px-6 text-center text-2xl leading-snug tracking-tight sm:text-3xl" aria-live="polite">
+      <div
+        className="mt-10 max-w-xl px-6 text-center text-2xl leading-snug tracking-tight sm:text-3xl"
+        aria-live="polite"
+      >
         {captions &&
           (reply ? (
             <>
@@ -132,7 +146,9 @@ export function VoiceMode({
           ) : (
             <>
               {finalText}
-              <span className="text-muted-foreground">{interim || (!finalText && "Say what you need")}</span>
+              <span className="text-muted-foreground">
+                {interim || (!finalText && "Say what you need")}
+              </span>
             </>
           ))}
       </div>
@@ -163,13 +179,27 @@ export function VoiceMode({
       )}
 
       <div className="mt-auto flex items-center gap-6 pb-10">
-        <IconButton label={muted ? "Unmute" : "Mute"} variant="glass" className="size-16" onClick={() => setMuted((m) => !m)}>
-          {muted ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
+        <IconButton
+          label={muted ? "Unmute" : "Mute"}
+          variant="glass"
+          className="size-16"
+          onClick={() => setMuted((m) => !m)}
+        >
+          {muted ? (
+            <MicOff className="size-5" aria-hidden />
+          ) : (
+            <Mic className="size-5" aria-hidden />
+          )}
         </IconButton>
         <IconButton label="End voice mode" variant="primary" className="size-20" onClick={onClose}>
           <X className="size-6" aria-hidden />
         </IconButton>
-        <IconButton label="Search the web" variant="glass" className="size-16" onClick={() => onSend("Search the web for: " + (finalText || "latest news"))}>
+        <IconButton
+          label="Search the web"
+          variant="glass"
+          className="size-16"
+          onClick={() => onSend("Search the web for: " + (finalText || "latest news"))}
+        >
           <Search className="size-5" aria-hidden />
         </IconButton>
       </div>
