@@ -71,6 +71,7 @@ export interface Task {
 }
 
 export interface ChatMessage {
+  savedAt?: number;
   id: string;
   taskId: string;
   role: "user" | "assistant";

@@ -6,6 +6,13 @@ The free online model receives conversation context and relevant saved memory.
 Speech services may process audio or text online depending on device settings.
 The app never needs a provider key or a Vercel session.
 
+## My Day
+
+Open the calendar for editable checklists, saved replies and message search.
+Use /todo followed by one task per line, /find followed by a phrase, or /saved.
+Review before adding. Due dates organize tasks locally and do not schedule alerts.
+This Daily preview installs alongside Peek. Back up the old app before switching.
+
 ## Axiom Peek
 
 The widget preview uses a separate Android application ID so it can sit beside
@@ -14,7 +21,7 @@ and import into an empty new app under Settings → Data. Import replaces local 
 
 Tap the black Axiom pill to expand it. Choose **+ Square** or **+ Wide**, then
 confirm placement with the launcher. You can also long-press the home screen and
-choose Widgets → Kernel Axiom Peek. Tap a widget to resume the latest chat.
+choose Widgets → Kernel Axiom Daily. Tap a widget to resume the latest chat.
 Lock screen status is off by default. Switching it on permits generic progress
 notifications that Android may show on the lock screen, depending on system settings.
 No prompts, replies, titles or step names are included. Widgets reflect local runs

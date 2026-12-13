@@ -1,4 +1,5 @@
 import { android } from "./android";
+import { validateTodos, type Todo } from "./planner";
 import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
 import type { ChatMessage, MemoryNote, Settings, Task } from "./types";
@@ -6,6 +7,7 @@ import { normalizeProviderSettings } from "./providerSettings";
 import { selectBranch } from "./conversation-branch";
 
 class KernelDB extends Dexie {
+  todos!: Table<Todo, string>;
   tasks!: Table<Task, string>;
   messages!: Table<ChatMessage, string>;
   memory!: Table<MemoryNote, string>;
@@ -17,6 +19,10 @@ class KernelDB extends Dexie {
       messages: "id, taskId, createdAt",
       memory: "id, path, updatedAt",
       settings: "id",
+    });
+    this.version(2).stores({
+      todos: "id,due,source.taskId",
+      messages: "id, taskId, createdAt, savedAt",
     });
   }
 }
@@ -47,14 +53,23 @@ export const uid = () =>
     : Math.random().toString(36).slice(2);
 
 export async function deleteTask(id: string) {
-  await db.transaction("rw", [db.tasks, db.messages], async () => {
+  await db.transaction("rw", [db.tasks, db.messages, db.todos], async () => {
+    await db.todos
+      .where("source.taskId")
+      .equals(id)
+      .modify((t) => {
+        delete t.source;
+      });
     await db.messages.where("taskId").equals(id).delete();
     await db.tasks.delete(id);
   });
 }
 
 export async function deleteAllChats() {
-  await db.transaction("rw", [db.tasks, db.messages], async () => {
+  await db.transaction("rw", [db.tasks, db.messages, db.todos], async () => {
+    await db.todos.toCollection().modify((t) => {
+      delete t.source;
+    });
     await db.messages.clear();
     await db.tasks.clear();
   });
@@ -75,7 +90,13 @@ export async function branchConversation(taskId: string, messageId: string) {
       createdAt: now,
       updatedAt: now,
     });
-    await db.messages.bulkAdd(branch.history.map((m) => ({ ...m, id: uid(), taskId: id })));
+    await db.messages.bulkAdd(
+      branch.history.map((m) => {
+        const copy = { ...m, id: uid(), taskId: id };
+        delete copy.savedAt;
+        return copy;
+      }),
+    );
     return { id, prompt: branch.prompt };
   });
 }
@@ -87,15 +108,17 @@ export async function writeMemory(path: string, content: string) {
 
 /** Export everything except API keys (those never live in IndexedDB). */
 export async function exportAll() {
-  const [tasks, messages, memory, settings] = await Promise.all([
+  const [tasks, messages, memory, settings, todos] = await Promise.all([
     db.tasks.toArray(),
     db.messages.toArray(),
     db.memory.toArray(),
     db.settings.toArray(),
+    db.todos.toArray(),
   ]);
   return {
     app: "kernel-axiom",
-    version: 1,
+    version: 2,
+    todos,
     exportedAt: new Date().toISOString(),
     tasks,
     messages,
@@ -107,16 +130,33 @@ export async function exportAll() {
 export async function importAll(data: unknown) {
   const d = data as Awaited<ReturnType<typeof exportAll>>;
   if (!d || d.app !== "kernel-axiom") throw new Error("This file is not a Kernel Axiom export.");
-  await db.transaction("rw", [db.tasks, db.messages, db.memory, db.settings], async () => {
-    await Promise.all([
-      db.tasks.clear(),
-      db.messages.clear(),
-      db.memory.clear(),
-      db.settings.clear(),
-    ]);
-    await db.tasks.bulkPut(d.tasks ?? []);
-    await db.messages.bulkPut(d.messages ?? []);
-    await db.memory.bulkPut(d.memory ?? []);
-    await db.settings.bulkPut(d.settings ?? []);
-  });
+  const todos = validateTodos(d.todos);
+  await db.transaction(
+    "rw",
+    [db.tasks, db.messages, db.memory, db.settings, db.todos],
+    async () => {
+      await Promise.all([
+        db.todos.clear(),
+        db.tasks.clear(),
+        db.messages.clear(),
+        db.memory.clear(),
+        db.settings.clear(),
+      ]);
+      await db.todos.bulkAdd(todos);
+      await db.tasks.bulkPut(d.tasks ?? []);
+      await db.messages.bulkPut(d.messages ?? []);
+      await db.memory.bulkPut(d.memory ?? []);
+      await db.settings.bulkPut(d.settings ?? []);
+    },
+  );
+}
+
+export async function bookmark(id: string) {
+  await db.messages
+    .where("id")
+    .equals(id)
+    .modify((m) => {
+      if (m.savedAt) delete m.savedAt;
+      else m.savedAt = Date.now();
+    });
 }

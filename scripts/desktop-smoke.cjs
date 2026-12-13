@@ -35,6 +35,11 @@ const { spawn } = require("node:child_process");
       await page.getByRole("button", { name: "Done", exact: true }).click();
     }
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
+    await page.getByRole("button", { name: "Open My Day", exact: true }).click();
+    const day = page.getByRole("dialog", { name: "My Day" });
+    await day.getByRole("button", { name: "Add task", exact: true }).waitFor();
+    await day.getByRole("button", { name: "Close", exact: true }).click();
+    await day.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "PC setup", exact: true }).click();
     const modal = page.getByRole("dialog", { name: "Set up your assistant" });
     await modal.waitFor();

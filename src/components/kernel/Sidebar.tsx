@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  CalendarDays,
   Brain,
   Download,
   FileText,
@@ -31,7 +32,15 @@ import { Orb } from "./Orb";
 import { IconButton, KButton } from "./ui";
 
 import { android } from "@/lib/kernel/android";
-export type SidebarAction = "notes" | "prompts" | "memory" | "voice" | "computer" | "data";
+export type SidebarAction =
+  | "day"
+  | "find"
+  | "notes"
+  | "prompts"
+  | "memory"
+  | "voice"
+  | "computer"
+  | "data";
 export function Sidebar({
   tasks,
   activeId,
@@ -53,7 +62,7 @@ export function Sidebar({
   onDelete: (id: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onRename: (id: string, title: string) => void;
-  onAction: (action: SidebarAction) => void;
+  onAction: (action: SidebarAction, query?: string) => void;
   library: "notes" | "prompts" | null;
   noteCount: number;
 }) {
@@ -143,8 +152,19 @@ export function Sidebar({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <nav aria-label="Tools" className="mt-3 space-y-0.5">
+          {query.trim() && (
+            <KButton
+              variant="ghost"
+              className="w-full justify-start px-3"
+              onClick={() => onAction("find", query)}
+            >
+              <Search className="size-4" />
+              Search messages
+            </KButton>
+          )}
           {(
             [
+              { id: "day", label: "My Day", icon: CalendarDays },
               { id: "prompts", label: "Task prompts", icon: Sparkles },
               { id: "notes", label: "Notes", icon: FileText },
               { id: "memory", label: "Memory", icon: Brain },

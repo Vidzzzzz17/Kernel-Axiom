@@ -4,7 +4,7 @@
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
-    <application android:label="Kernel Axiom Peek" android:icon="@drawable/kernel"
+    <application android:label="Kernel Axiom Daily" android:icon="@drawable/kernel"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false">
         <receiver android:name=".AxiomWidget" android:label="Axiom Orb" android:exported="false">

@@ -39,11 +39,16 @@ def find(label, seconds=45, tap=False):
     return False
 
 
-component = "app.kernel.axiom.peek/app.kernel.axiom.MainActivity"
+component = "app.kernel.axiom.daily/app.kernel.axiom.MainActivity"
 adb("shell", "am", "start", "-W", "-n", component)
 assert find("Start chatting", seconds=75, tap=True), "Onboarding did not load"
 assert find("Explain"), "Home did not render"
 screen("home")
+assert find("Open My Day", tap=True), "Calendar shortcut missing"
+assert find("Add task"), "My Day did not open"
+assert find("Saved", tap=True), "Missing saved replies"
+screen("saved")
+assert find("Close", tap=True), "Cannot dismiss My Day"
 providers = adb("shell", "dumpsys", "appwidget").decode()
 assert "AxiomWidget" in providers and "WideWidget" in providers, "Widget providers missing"
 assert find("Open Axiom Peek", tap=True), "Missing Peek control"

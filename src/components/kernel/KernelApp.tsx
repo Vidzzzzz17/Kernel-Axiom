@@ -4,8 +4,12 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { android, listenForShares, nativeAction } from "@/lib/kernel/android";
 import { Peek, FloatingPeek } from "./Peek";
 import { summarize, empty, type PeekAction } from "@/lib/kernel/peek";
+import { Planner } from "./Planner";
+import { taskDraft, type PlannerStart } from "@/lib/kernel/planner";
 import { ReplyTools } from "./ReplyTools";
 import {
+  Bookmark,
+  CalendarDays,
   Copy,
   Download,
   Menu,
@@ -25,6 +29,7 @@ import {
   getSettings,
   saveSettings,
   uid,
+  bookmark,
   branchConversation,
 } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
@@ -118,6 +123,9 @@ function MainApp() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<false | "Model" | "Memory" | "Data">(false);
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
+  const [planner, setPlanner] = useState<PlannerStart | null>(null);
+  const [target, setTarget] = useState<{ taskId: string; id: string } | null>(null);
+  const jumping = useRef(false);
   const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [shared, setShared] = useState("");
   const [voiceError, setVoiceError] = useState("");
@@ -219,9 +227,31 @@ function MainApp() {
   }, []);
 
   useEffect(() => {
+    if (jumping.current) return;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
+  useEffect(() => {
+    if (!target) return;
+    if (target.taskId !== activeId) {
+      jumping.current = false;
+      setTarget(null);
+      return;
+    }
+    if (!messages.some((m) => m.taskId === target.taskId && m.id === target.id)) return;
+    const el = document.getElementById("message-" + target.id);
+    if (!el) return;
+    const frame = requestAnimationFrame(() => {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      jumping.current = false;
+    });
+    const timer = setTimeout(() => setTarget(null), 2600);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [target, activeId, messages]);
   const send = useCallback(
     async (text: string, targetTaskId?: string) => {
       if (sendingRef.current) {
@@ -363,7 +393,20 @@ function MainApp() {
     setLibrary(null);
     setNavOpen(false);
   };
-  const sidebarAction = (action: SidebarAction) => {
+  const submitMessage = (text: string) => {
+    const local = text.match(/^\/(todo|find|saved)(?:\s+([\s\S]*))?$/i);
+    const command = local?.[1]?.toLowerCase();
+    if (command === "todo") setPlanner({ page: "Tasks", draft: local?.[2] ?? "" });
+    else if (command === "find") setPlanner({ page: "Find", query: local?.[2] ?? "" });
+    else if (command === "saved" && !local?.[2]) setPlanner({ page: "Saved" });
+    else {
+      setDraft(null);
+      void send(text);
+    }
+  };
+  const sidebarAction = (action: SidebarAction, query = "") => {
+    if (action === "day") setPlanner({ page: "Tasks" });
+    if (action === "find") setPlanner({ page: "Find", query });
     setNavOpen(false);
     if (action === "notes" || action === "prompts") {
       setLibrary(action);
@@ -499,6 +542,14 @@ function MainApp() {
               {activeTask?.title ?? ""}
             </h1>
             <div className="ml-auto flex items-center gap-1">
+              <KButton
+                aria-label="Open My Day"
+                className="shrink-0 gap-2 px-3 text-xs"
+                onClick={() => setPlanner({ page: "Tasks" })}
+              >
+                <CalendarDays className="size-4" aria-hidden />
+                <span className="hidden sm:inline">My Day</span>
+              </KButton>
               {!android && (
                 <KButton
                   variant="glass"
@@ -576,7 +627,7 @@ function MainApp() {
                 ref={composerRef}
                 draft={draft}
                 className="mt-8 w-full max-w-2xl"
-                onSend={send}
+                onSend={submitMessage}
                 onVoice={startVoice}
                 addition={addition}
                 onAdded={added}
@@ -637,6 +688,13 @@ function MainApp() {
                     {messages.map((m) => (
                       <motion.div
                         key={m.id}
+                        id={"message-" + m.id}
+                        tabIndex={-1}
+                        className={cn(
+                          "rounded-2xl outline-none transition-shadow",
+                          target?.id === m.id &&
+                            "ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
+                        )}
                         layout
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -647,6 +705,10 @@ function MainApp() {
                         ) : (
                           <AssistantBlock
                             orb="idle"
+                            message={m}
+                            onPlan={() =>
+                              setPlanner({ page: "Tasks", draft: taskDraft(m.content), source: m })
+                            }
                             steps={m.steps ?? []}
                             text={m.content}
                             approvals={m.approvals ?? []}
@@ -663,7 +725,7 @@ function MainApp() {
                                 const branch = await branchConversation(m.taskId, m.id);
                                 setActiveId(branch.id);
                                 if (m.role === "user")
-                                  setDraft({ text: branch.prompt, nonce: Date.now() });
+                                  setAddition({ text: branch.prompt, prefix: false });
                                 else await send(branch.prompt, branch.id);
                               } catch (error) {
                                 window.alert((error as Error).message);
@@ -692,9 +754,10 @@ function MainApp() {
               </div>
               <div className={cn("mx-auto w-full pt-2", wsOpen ? "max-w-full" : "max-w-3xl")}>
                 <Composer
+                  key={activeId}
                   ref={composerRef}
                   running={running}
-                  onSend={send}
+                  onSend={submitMessage}
                   onStop={stop}
                   onVoice={startVoice}
                   addition={addition}
@@ -743,6 +806,20 @@ function MainApp() {
         )}
       </AnimatePresence>
 
+      {planner && (
+        <Planner
+          initial={planner}
+          tasks={tasks}
+          onClose={() => setPlanner(null)}
+          onJump={(taskId, id) => {
+            jumping.current = true;
+            setTarget({ taskId, id });
+            setPlanner(null);
+            setWsOpen(false);
+            selectTask(taskId);
+          }}
+        />
+      )}
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -809,6 +886,8 @@ function UserBubble({ text }: { text: string }) {
 }
 
 function AssistantBlock({
+  message,
+  onPlan,
   orb,
   label,
   steps,
@@ -818,6 +897,8 @@ function AssistantBlock({
   live,
   pending,
 }: {
+  message?: ChatMessage;
+  onPlan?: () => void;
   orb: OrbState;
   label?: string;
   steps: Step[];
@@ -871,6 +952,27 @@ function AssistantBlock({
               <Copy className="size-4" aria-hidden />
             </IconButton>
             <ReplyTools text={text} />
+            {message && (
+              <>
+                <IconButton
+                  label={message.savedAt ? "Unsave reply" : "Save reply"}
+                  aria-pressed={!!message.savedAt}
+                  onClick={() =>
+                    void bookmark(message.id).catch(() =>
+                      window.alert("Could not update saved replies."),
+                    )
+                  }
+                >
+                  <Bookmark
+                    aria-hidden
+                    className={cn("size-4", message.savedAt && "fill-current")}
+                  />
+                </IconButton>
+                <IconButton label="Turn into tasks" onClick={onPlan}>
+                  <ListChecks aria-hidden className="size-4" />
+                </IconButton>
+              </>
+            )}
             {!android && (
               <IconButton
                 label="Download reply"

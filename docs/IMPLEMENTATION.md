@@ -9,6 +9,18 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
+## Axiom Daily — 2026-12-13
+
+- Implemented local My Day checklists, priority and due dates, reply bookmarks,
+  full-message search, source jumps and editable conversation branches.
+  The calendar opens My Day. Chat shortcuts are /todo, /find and /saved.
+  No model call is needed for these actions. Deleting a chat removes its
+  bookmarks and detaches linked tasks. Backups include both. Version 1
+  exports import with an empty checklist.
+- Integration tests added for web, packaged Windows and Android emulator.
+  Validation pending CI. No production release, background reminders,
+  cross-device synchronization or physical-device validation claimed.
+
 ## Axiom Peek — 2026-12-13
 
 - Implemented — expandable activity panel and four shortcuts. Windows can pin
