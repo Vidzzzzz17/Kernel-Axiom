@@ -5,6 +5,10 @@ import {
   Bookmark,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Repeat2,
+  Undo2,
   Circle,
   ListChecks,
   Pencil,
@@ -18,6 +22,10 @@ import { db, bookmark, uid } from "@/lib/kernel/db";
 import type { Task } from "@/lib/kernel/types";
 import {
   calendarDay,
+  cadences,
+  finishTodo,
+  weekAgenda,
+  type Cadence,
   parseTasks,
   snippet,
   taskView,
@@ -43,6 +51,32 @@ const formatDay = (date: string) =>
     ...(date.slice(0, 4) !== calendarDay().slice(0, 4) ? { year: "numeric" } : {}),
   });
 
+type Move = { id: string; from: string; to: string; text: string };
+
+async function moveTask({ id, from, to }: Move) {
+  await db.transaction("rw", db.todos, async () => {
+    const live = await db.todos.get(id);
+    if (!live || live.finished || live.due !== from)
+      throw new Error("This task changed. Check its date before moving it again.");
+    await db.todos.update(id, { due: to });
+  });
+}
+
+async function toggleTask(row: Todo) {
+  await db.transaction("rw", db.todos, async () => {
+    const live = await db.todos.get(row.id);
+    if (!live || live.finished !== row.finished) return;
+    if (live.finished) {
+      delete live.completedOn;
+      await db.todos.put({ ...live, finished: false });
+      return;
+    }
+    const { completed, next } = finishTodo(live, calendarDay(), uid(), Date.now());
+    await db.todos.put(completed);
+    if (next) await db.todos.add(next);
+  });
+}
+
 export function Planner({
   initial,
   tasks,
@@ -55,7 +89,10 @@ export function Planner({
   onClose: () => void;
 }) {
   const [page, setPage] = useState(initial.page);
-  const [view, setView] = useState<TaskView>("Today");
+  const [view, setView] = useState<TaskView>(initial.view ?? "Today");
+  const [offset, setOffset] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [move, setMove] = useState<Move | null>(null);
   const [today, setToday] = useState(() => calendarDay());
   useEffect(() => {
     const tick = () => setToday(calendarDay());
@@ -97,7 +134,16 @@ export function Planner({
       .limit(60)
       .toArray();
   }, [page, needle]);
-  const list = taskView(todos, view, today);
+  const week = weekAgenda(todos, today, offset);
+  const selected = week[index]!.day;
+  const list = taskView(todos, view, today, selected);
+  const undo =
+    move && todos.some((t) => t.id === move.id && !t.finished && t.due === move.to) ? move : null;
+  function shiftWeek(by: number) {
+    setOffset(by);
+    setIndex(0);
+    setRemove("");
+  }
   const due = todos.filter((t) => (t.finished ? t.completedOn === today : t.due <= today));
   const done = due.filter((t) => t.finished).length;
   const overdue = due.filter((t) => !t.finished && t.due < today).length;
@@ -120,10 +166,16 @@ export function Planner({
     if (!edit.due || edit.due.length !== 10) throw new Error("Choose a date.");
     if (edit.id) {
       if (entries.length !== 1) throw new Error("Keep this task on one line.");
-      await db.todos.update(edit.id, {
-        text: entries[0]!,
-        due: edit.due,
-        important: edit.important,
+      await db.transaction("rw", db.todos, async () => {
+        const live = await db.todos.get(edit.id);
+        if (!live || live.finished !== edit.finished)
+          throw new Error("This task changed. Reopen it to edit.");
+        live.text = entries[0]!;
+        live.due = edit.due;
+        live.important = edit.important;
+        if (edit.repeat && !live.finished) live.repeat = edit.repeat;
+        else delete live.repeat;
+        await db.todos.put(live);
       });
     } else {
       const now = Date.now();
@@ -131,7 +183,9 @@ export function Planner({
         entries.map((text, i) => ({ ...edit, text, id: uid(), createdAt: now + i })),
       );
     }
-    setView(edit.finished ? "Done" : edit.due > today ? "Later" : "Today");
+    const dayIndex = week.findIndex((d) => d.day === edit.due);
+    if (view === "Week" && dayIndex >= 0) setIndex(dayIndex);
+    else setView(edit.finished ? "Done" : edit.due > today ? "Later" : "Today");
     setEdit(null);
   };
   return (
@@ -243,6 +297,32 @@ export function Planner({
                   required
                   onChange={(e) => setEdit({ ...edit, due: e.target.value })}
                 />
+                {!edit.finished && (
+                  <label className="block space-y-1 text-sm">
+                    <span>Repeat task</span>
+                    <select
+                      className={field}
+                      value={edit.repeat ?? ""}
+                      onChange={(e) => {
+                        const next = { ...edit };
+                        if (e.target.value) next.repeat = e.target.value as Cadence;
+                        else delete next.repeat;
+                        setEdit(next);
+                      }}
+                    >
+                      <option value="">Never</option>
+                      {cadences.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                    {edit.repeat && (
+                      <span className={"block " + small}>
+                        The first task is due on the date above. Completing it adds the next
+                        occurrence and skips missed dates.
+                      </span>
+                    )}
+                  </label>
+                )}
                 <div className="flex justify-end gap-2">
                   <KButton
                     type="button"
@@ -280,7 +360,7 @@ export function Planner({
                       setEdit({
                         id: "",
                         text: "",
-                        due: calendarDay(view === "Later" ? 1 : 0),
+                        due: view === "Week" ? selected : calendarDay(view === "Later" ? 1 : 0),
                         finished: false,
                         important: false,
                         createdAt: 0,
@@ -298,7 +378,7 @@ export function Planner({
                   />
                 </div>
                 <div className="flex">
-                  {(["Today", "Later", "All", "Done"] as const).map((v) => (
+                  {(["Today", "Week", "Later", "All", "Done"] as const).map((v) => (
                     <button
                       className={cn(
                         "min-h-11 flex-1 border-b text-sm",
@@ -315,17 +395,118 @@ export function Planner({
                     </button>
                   ))}
                 </div>
+                {view === "Week" && (
+                  <section aria-label="Weekly agenda" className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <IconButton label="Previous week" onClick={() => shiftWeek(offset - 7)}>
+                        <ChevronLeft className="size-4" />
+                      </IconButton>
+                      <div className="text-center">
+                        <p className="text-sm font-medium">
+                          {formatDay(week[0]!.day)} – {formatDay(week[6]!.day)}
+                        </p>
+                        <p className={small}>
+                          {week.reduce((sum, d) => sum + d.count, 0)} open this week
+                        </p>
+                      </div>
+                      <IconButton label="Next week" onClick={() => shiftWeek(offset + 7)}>
+                        <ChevronRight className="size-4" />
+                      </IconButton>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1">
+                      {week.map(({ day, count }, i) => {
+                        const date = new Date(day + "T12:00");
+                        return (
+                          <button
+                            key={day}
+                            aria-pressed={day === selected}
+                            aria-label={
+                              date.toLocaleDateString(undefined, { dateStyle: "full" }) +
+                              ", " +
+                              count +
+                              " open"
+                            }
+                            aria-current={day === today ? "date" : undefined}
+                            className={cn(
+                              "flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl py-2 text-xs transition-colors",
+                              day === selected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-foreground/[0.04] hover:bg-foreground/10",
+                              day === today && day !== selected && "ring-1 ring-primary/50",
+                            )}
+                            onClick={() => {
+                              setIndex(i);
+                              setRemove("");
+                            }}
+                          >
+                            <span className="truncate opacity-80">
+                              {date.toLocaleDateString(undefined, { weekday: "narrow" })}
+                            </span>
+                            <span className="text-base font-medium tabular-nums">
+                              {date.getDate()}
+                            </span>
+                            <span className="max-w-full truncate text-[11px] tabular-nums">
+                              {count || "–"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={small} aria-live="polite">
+                        {formatDay(selected)} · {list.length} open
+                      </p>
+                      {selected !== today && (
+                        <button
+                          className="min-h-10 px-2 text-xs underline"
+                          onClick={() => shiftWeek(0)}
+                        >
+                          Back to today
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                )}
+                {undo && (
+                  <div
+                    role="status"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-foreground/5 pl-3 text-xs"
+                  >
+                    <span className="min-w-0 truncate">
+                      Moved to {formatDay(undo.to)} · {undo.text}
+                    </span>
+                    <KButton
+                      variant="ghost"
+                      className="shrink-0 px-3 text-xs"
+                      onClick={() =>
+                        void run(async () => {
+                          await moveTask({ ...undo, from: undo.to, to: undo.from });
+                          setMove(null);
+                        })
+                      }
+                    >
+                      <Undo2 className="size-4" />
+                      Undo
+                    </KButton>
+                  </div>
+                )}
                 {!list.length && (
                   <div className="space-y-2 py-5 text-center">
                     <ListChecks className="mx-auto size-7 text-muted-foreground" />
                     <p className="text-sm">
                       {view === "Today"
                         ? "Nothing due today"
-                        : view === "Done"
-                          ? "Completed tasks appear here"
-                          : "No open tasks here"}
+                        : view === "Week"
+                          ? "Nothing due on " + formatDay(selected)
+                          : view === "Done"
+                            ? "Completed tasks appear here"
+                            : "No open tasks here"}
                     </p>
-                    <p className={small}>Type /todo in chat or turn a reply into tasks.</p>
+                    <p className={small}>
+                      {view === "Week"
+                        ? "Choose a day to add a task. Type /week in chat to return."
+                        : "Type /todo in chat or turn a reply into tasks."}
+                    </p>
                   </div>
                 )}
                 <ul className="divide-y">
@@ -334,18 +515,7 @@ export function Planner({
                       <div className="flex items-start">
                         <IconButton
                           label={(t.finished ? "Reopen " : "Complete ") + t.text}
-                          onClick={() =>
-                            void run(() =>
-                              db.todos
-                                .where("id")
-                                .equals(t.id)
-                                .modify((task) => {
-                                  task.finished = !task.finished;
-                                  if (task.finished) task.completedOn = calendarDay();
-                                  else delete task.completedOn;
-                                }),
-                            )
-                          }
+                          onClick={() => void run(() => toggleTask(t))}
                         >
                           {t.finished ? (
                             <CheckCircle2 className="size-5" />
@@ -373,6 +543,36 @@ export function Planner({
                               {t.due < today && !t.finished ? "Overdue · " : ""}
                               {formatDay(t.due)}
                             </span>
+                            {t.repeat && (
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <Repeat2 className="size-3" />
+                                {t.repeat}
+                              </span>
+                            )}
+                            {!t.finished && (
+                              <button
+                                className="inline-flex min-h-10 items-center gap-1 text-xs font-medium hover:underline"
+                                aria-label={
+                                  "Move " + t.text + (t.due > today ? " to today" : " to tomorrow")
+                                }
+                                onClick={() =>
+                                  void run(async () => {
+                                    const pending = {
+                                      id: t.id,
+                                      text: t.text,
+                                      from: t.due,
+                                      to: t.due > today ? today : calendarDay(1),
+                                    };
+                                    await moveTask(pending);
+                                    setMove(pending);
+                                    setRemove("");
+                                  })
+                                }
+                              >
+                                <ArrowUpRight className="size-3" />
+                                {t.due > today ? "Today" : "Tomorrow"}
+                              </button>
+                            )}
                             {t.source && (
                               <button
                                 className="inline-flex min-h-10 items-center text-xs underline"

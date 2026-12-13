@@ -9,6 +9,22 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
+## My Day weekly planning — 2026-12-13
+
+- Implemented a seven-day agenda in My Day and the local /week shortcut.
+  Select a date to add tasks. Open counts exclude past-due tasks from other
+  dates. Today still includes overdue work. The quick move action offers
+  tomorrow for due work or today for future work, with one level of undo.
+- Daily, weekday and weekly repeats create one future task on completion.
+  The first due date is explicit. Weekly repeats follow its weekday.
+  Editing or moving the open occurrence changes the anchor. Turn repeat off
+  in Edit task to stop it. Reopening history restores a one-off task.
+  No background process or provider is involved. JSON backups retain repeats.
+- Local planner assertions passed in Asia/Kolkata, America/New_York and UTC.
+  Integration tests added for mobile layout, moving and undoing, reload,
+  recurrence, and reopening history. CI verification pending.
+- Production verification pending. No production deployment performed.
+
 ## Axiom Routines — 2026-12-13
 
 - Implemented local scheduling and an inbox. /routine opens the editor.

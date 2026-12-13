@@ -437,13 +437,14 @@ function MainApp() {
   const submitMessage = (text: string) => {
     setDraft(null);
     const local = text.match(
-      /^\/(todo|find|saved|brief|follow|routine|routines|inbox)(?:\s+([\s\S]*))?$/i,
+      /^\/(todo|week|find|saved|brief|follow|routine|routines|inbox)(?:\s+([\s\S]*))?$/i,
     );
     const command = local?.[1]?.toLowerCase();
     if (command === "routine" || command === "routines" || command === "inbox")
       setRoutinePrompt(local?.[2] ?? "");
     else if (command === "brief" && !local?.[2]) setBriefMode("today");
     else if (command === "follow" && !local?.[2]) setBriefMode("create");
+    else if (command === "week" && !local?.[2]) setPlanner({ page: "Tasks", view: "Week" });
     else if (command === "todo") setPlanner({ page: "Tasks", draft: local?.[2] ?? "" });
     else if (command === "find") setPlanner({ page: "Find", query: local?.[2] ?? "" });
     else if (command === "saved" && !local?.[2]) setPlanner({ page: "Saved" });

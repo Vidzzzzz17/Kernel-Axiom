@@ -208,6 +208,38 @@ server.stderr.on("data", (d) => {
     await button("Prepare draft").waitFor({ state: "hidden" });
     assert.equal((await snapshot()).tasks.length, 3);
     await page.reload();
+    await composer.fill("/week");
+    await button("Send").click();
+    const agenda = day.getByRole("region", { name: "Weekly agenda" });
+    await agenda.waitFor();
+    await button("Move Verify provider to tomorrow").click();
+    await button("Undo").click();
+    await button("Complete Verify provider").waitFor();
+    await button("Next week").click();
+    await button("Back to today").click();
+    await button("Add task").click();
+    await day.getByLabel("Add to My Day").fill("Study sprint");
+    await day.getByLabel("Repeat task").selectOption("Daily");
+    await button("Add tasks").click();
+    await button("Complete Study sprint").click();
+    await button("Complete Study sprint").waitFor({ state: "hidden" });
+    await agenda.locator("button[aria-pressed]").nth(1).click();
+    await button("Complete Study sprint").waitFor();
+    await button("Complete Plan tomorrow").waitFor();
+    assert.equal(await day.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    await page.screenshot({ path: "test-results/week.png", fullPage: true });
+    await page.reload();
+    await button("Open My Day").click();
+    await button("Done").click();
+    await button("Reopen Study sprint").click();
+    await button("Today").click();
+    await button("Complete Study sprint").click();
+    await button("Complete Study sprint").waitFor({ state: "hidden" });
+    await button("Later").click();
+    await button("Complete Study sprint").waitFor();
+    assert.equal(await button("Complete Study sprint").count(), 1);
+    assert.equal((await snapshot()).messages.length, 4);
+    await page.reload();
     // Transport fixture only. Android verifies the real free model separately.
     const requests = [];
     await context.route("**/api/opensource/chat/completions", async (route) => {
