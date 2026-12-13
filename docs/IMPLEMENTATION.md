@@ -16,7 +16,17 @@ No credentials, production data migrations or model defaults have been fabricate
   launcher widgets and opt-in status notifications. System surfaces receive
   generic phase and step counts only. The app remains responsible for execution
   and approvals. The Android package installs alongside the previous preview.
-- Integration-tested — pending the widget build. See [Android setup](../android/README.md).
+- Integration-tested — [Android 15](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49037146477)
+  on `fe4f0d56` returned the correct live answer and verified both pinned widgets
+  by their separate status and detail labels on Pixel Launcher. The launcher screenshot
+  shows both cards together. [Android setup](../android/README.md).
+  APK SHA-256 `6e6168e5c7b6e9bb016bdff2b631aedaaee6540b2ee9fe1faabd0895e9a687b4`.
+  [Windows build](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49036492113)
+  on `76168490` verified floating panel isolation, installation and uninstall.
+  Unsigned x64 setup SHA-256 `a3f9b6c87d5508402c06d87d044252ae1a028dae93c48c4921b6563bc1e7411f`.
+  The subsequent commit changed the Android test only.
+  [Web and database checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49037150372)
+  and [desktop checks](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49037150371) passed.
 - Production-verified — pending. Launcher resizing, lock-screen policies and
   physical phones vary. No new background execution or paid services.
 
