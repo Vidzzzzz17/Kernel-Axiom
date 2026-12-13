@@ -17,9 +17,20 @@ No credentials, production data migrations or model defaults have been fabricate
   No model call is needed for these actions. Deleting a chat removes its
   bookmarks and detaches linked tasks. Backups include both. Version 1
   exports import with an empty checklist.
-- Integration tests added for web, packaged Windows and Android emulator.
-  Validation pending CI. No production release, background reminders,
-  cross-device synchronization or physical-device validation claimed.
+- Integration-tested on `f1547540`. [Web and database](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49102507102)
+  passed 38 platform and 30 unit tests. Two browser runs checked reviewed task
+  creation, edits, persistence, completion and reopening, bookmarks, search,
+  source navigation and the exact prompt when editing in a new branch.
+  [Android 15 emulator](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49102502634)
+  opened My Day and Saved, received the correct free online reply, and verified
+  both pinned widgets. Debug APK SHA-256
+  `523be4b8c1f5841bccd95dae223a0e17411d100652fb2152990d2bfbe0738c44`.
+  [Windows x64](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49102507048)
+  tested the packaged app, My Day, installation, shortcuts, stop control and
+  uninstall with user-file preservation. Unsigned installer ZIP SHA-256
+  `c1eb253865ad36846fb5f390c1410c4d4eb988d7dc2de90a99b20e4cae1fc305`.
+- Production verification pending. These are previews. Tasks and bookmarks
+  stay local. No background alerts, cross-device sync or physical phone tests.
 
 ## Axiom Peek — 2026-12-13
 
