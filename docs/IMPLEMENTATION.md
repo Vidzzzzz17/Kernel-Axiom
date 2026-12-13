@@ -19,8 +19,20 @@ No credentials, production data migrations or model defaults have been fabricate
   Deleting a check-in keeps its chat. Branches do not inherit check-ins.
   Android supports an optional approximate daily reminder via AlarmManager.
   No prompts or task titles are passed to Android notifications.
-- Integration tests added for mobile web, Windows Peek and Android 15.
-  Awaiting build evidence.
+- Integration-tested on `bc414ba4`. [Web and database](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49108627689)
+  passed 38 platform tests, 34 unit tests and two browser runs. Tests covered
+  tracking a branch, reloading, preparing a day plan, pausing, resuming,
+  completing a check-in, excluding unrelated tasks, opening an unsent draft
+  and removing the check-in without losing its chat.
+  [Android 15 emulator](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49108624277)
+  verified OS alarm registration, the off control, live free chat and both
+  pinned launcher widgets. Alarm delivery at the chosen time, reboot and
+  battery restrictions need physical testing. Debug APK SHA-256
+  `272b60218885b654de25dfc23cda55761716b9be5d6ecba6abaf3042f3e573c8`.
+  [Windows x64](https://github.com/vidit5791/Kernel-Axiom/actions/runs/49108627830)
+  passed packaged and installed checks, including launching Companion from
+  idle Peek, shortcuts, stop control and uninstall with user-file preservation.
+  Unsigned installer ZIP SHA-256 `742981361fbe177a6f5f2f64bccd30874dcde3be59745fabc85f25a4cb145af7`.
 - Production verification pending. This feature does not run inference
   in the background, monitor an inbox, sync devices or bypass approvals.
 
