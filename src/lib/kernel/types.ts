@@ -62,6 +62,7 @@ export interface ApprovalRecord extends ApprovalRequest {
 }
 
 export interface Task {
+  follow?: import("./companion").FollowUp;
   id: string;
   title: string;
   createdAt: number;

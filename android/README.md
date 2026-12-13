@@ -6,6 +6,20 @@ The free online model receives conversation context and relevant saved memory.
 Speech services may process audio or text online depending on device settings.
 The app never needs a provider key or a Vercel session.
 
+## Companion
+
+Tap the orb or daily brief, or type /brief. Use /follow in an existing chat
+to attach one repeating goal. Choose a planner, coach or reviewer. Check-ins
+stay due until completed or snoozed. A weekly check-in returns seven local
+calendar days after completion. Weekday check-ins skip Saturday and Sunday.
+Draft preparation runs on-device. Sending it uses the configured chat provider.
+
+The optional Android reminder posts one generic daily notification at an
+approximate local time. Reboot and time changes reschedule it. It does not
+run an agent, read chats, or perform network requests. Android can delay
+alarms or block delivery. This preference stays on the device. The separate
+Companion preview can import Daily or Peek backups into an empty installation.
+
 ## My Day
 
 Open the calendar for editable checklists, saved replies and message search.
@@ -21,7 +35,7 @@ and import into an empty new app under Settings → Data. Import replaces local 
 
 Tap the black Axiom pill to expand it. Choose **+ Square** or **+ Wide**, then
 confirm placement with the launcher. You can also long-press the home screen and
-choose Widgets → Kernel Axiom Daily. Tap a widget to resume the latest chat.
+choose Widgets → Axiom Companion. Tap a widget to resume the latest chat.
 Lock screen status is off by default. Switching it on permits generic progress
 notifications that Android may show on the lock screen, depending on system settings.
 No prompts, replies, titles or step names are included. Widgets reflect local runs

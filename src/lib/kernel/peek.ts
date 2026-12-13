@@ -13,7 +13,7 @@ export const phases = {
 } as const;
 export type Phase = keyof typeof phases;
 export type Snapshot = { phase: Phase; done: number; total: number };
-export type PeekAction = "resume" | "voice" | "notes" | "prompts";
+export type PeekAction = "brief" | "resume" | "voice" | "notes" | "prompts";
 export const empty: Snapshot = { phase: "ready", done: 0, total: 0 };
 
 export function phaseOf(orb: OrbState, awaiting: boolean): Phase {

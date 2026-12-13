@@ -123,7 +123,7 @@ export function Peek({ status, onAction, step, floating = false }: Props) {
   const sub = total
     ? done + " of " + total + " steps complete"
     : phase === "ready"
-      ? "Ready when you are"
+      ? "Open your daily brief"
       : phase === "done"
         ? "Open your reply"
         : phase === "error"
@@ -194,16 +194,16 @@ export function Peek({ status, onAction, step, floating = false }: Props) {
               <button
                 className="peek-activity"
                 type="button"
-                aria-label="Open current conversation"
+                aria-label={phase === "ready" ? "Open daily brief" : "Open current conversation"}
                 onClick={() => {
                   change(false);
-                  onAction("resume");
+                  onAction(phase === "ready" ? "brief" : "resume");
                 }}
               >
                 <Face phase={phase} big />
                 <span className="peek-lines">
                   <small>AXIOM</small>
-                  <strong>{step || label}</strong>
+                  <strong>{phase === "ready" ? "Companion" : step || label}</strong>
                   <span>{sub}</span>
                   {total > 0 && <progress value={done} max={total} aria-label="Steps completed" />}
                 </span>

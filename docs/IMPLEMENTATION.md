@@ -9,6 +9,21 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
+## Axiom Companion — 2026-12-13
+
+- Implemented local daily briefs, scheduled conversation check-ins, three
+  drafting approaches, spoken summaries and editable contextual drafts.
+  Open Companion from the orb, sidebar, /brief or idle Peek. Use /follow
+  to create a recurring check-in. Review dates use the local calendar.
+  Follow-ups stay on their conversation and travel in local JSON exports.
+  Deleting a check-in keeps its chat. Branches do not inherit check-ins.
+  Android supports an optional approximate daily reminder via AlarmManager.
+  No prompts or task titles are passed to Android notifications.
+- Integration tests added for mobile web, Windows Peek and Android 15.
+  Awaiting build evidence.
+- Production verification pending. This feature does not run inference
+  in the background, monitor an inbox, sync devices or bypass approvals.
+
 ## Axiom Daily — 2026-12-13
 
 - Implemented local My Day checklists, priority and due dates, reply bookmarks,

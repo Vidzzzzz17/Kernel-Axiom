@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Companion } from "./Companion";
+import { dailyBrief } from "@/lib/kernel/companion";
+import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { android, listenForShares, nativeAction } from "@/lib/kernel/android";
@@ -103,7 +105,22 @@ const emptyMessages: ChatMessage[] = [];
 function MainApp() {
   // undefined only while loading; a missing row means first launch.
   const settings = useLiveQuery(getSettings, []);
-  const tasks = useLiveQuery(() => db.tasks.orderBy("updatedAt").reverse().toArray(), []) ?? [];
+  const tasks = useLiveQuery(() => db.tasks.orderBy("updatedAt").reverse().toArray(), [], []);
+  const todos = useLiveQuery(() => db.todos.toArray(), [], []);
+  const [briefMode, setBriefMode] = useState<"today" | "create" | null>(null);
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setClock(new Date());
+    const timer = setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+  const brief = useMemo(() => dailyBrief(tasks, todos, clock), [tasks, todos, clock]);
   const notes = useLiveQuery(() => db.memory.orderBy("updatedAt").reverse().toArray(), []) ?? [];
   const [activeId, setActiveId] = useState<string | null>(null);
   const messages =
@@ -190,6 +207,12 @@ function MainApp() {
           .then((task) => {
             if (task) setActiveId(task.id);
           });
+      },
+      () => {
+        setNavOpen(false);
+        setSettingsOpen(false);
+        setPlanner(null);
+        setBriefMode("today");
       },
     );
   }, [settings?.onboarded]);
@@ -407,9 +430,11 @@ function MainApp() {
   };
   const submitMessage = (text: string) => {
     setDraft(null);
-    const local = text.match(/^\/(todo|find|saved)(?:\s+([\s\S]*))?$/i);
+    const local = text.match(/^\/(todo|find|saved|brief|follow)(?:\s+([\s\S]*))?$/i);
     const command = local?.[1]?.toLowerCase();
-    if (command === "todo") setPlanner({ page: "Tasks", draft: local?.[2] ?? "" });
+    if (command === "brief" && !local?.[2]) setBriefMode("today");
+    else if (command === "follow" && !local?.[2]) setBriefMode("create");
+    else if (command === "todo") setPlanner({ page: "Tasks", draft: local?.[2] ?? "" });
     else if (command === "find") setPlanner({ page: "Find", query: local?.[2] ?? "" });
     else if (command === "saved" && !local?.[2]) setPlanner({ page: "Saved" });
     else {
@@ -417,6 +442,11 @@ function MainApp() {
     }
   };
   const sidebarAction = (action: SidebarAction, query = "") => {
+    if (action === "brief") {
+      setPlanner(null);
+      setSettingsOpen(false);
+      setBriefMode("today");
+    }
     if (action === "day") setPlanner({ page: "Tasks" });
     if (action === "find") setPlanner({ page: "Find", query });
     setNavOpen(false);
@@ -630,15 +660,58 @@ function MainApp() {
             />
           ) : isHome ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-safe-center overflow-y-auto px-1 pb-4 sm:px-4 sm:pb-10">
-              <Orb size={96} state="looking" follow className="sm:hidden" />
-              <Orb size={128} state="looking" follow className="hidden sm:block" />
+              <button
+                aria-label="Open Axiom Companion"
+                className="shrink-0 rounded-full transition-transform hover:scale-105"
+                onClick={() => setBriefMode("today")}
+              >
+                <Orb
+                  size={78}
+                  state={brief.due.length ? "celebrating" : "looking"}
+                  follow
+                  className="sm:hidden"
+                />
+                <Orb
+                  size={108}
+                  state={brief.due.length ? "celebrating" : "looking"}
+                  follow
+                  className="hidden sm:block"
+                />
+              </button>
               <h2 className="rise-in mt-5 text-center text-3xl sm:mt-8 sm:text-5xl">
                 What should we work on?
               </h2>
+              <button
+                className="glass mt-4 flex min-h-12 w-full max-w-md shrink-0 items-center gap-3 rounded-2xl px-4 py-2 text-left transition-colors hover:bg-foreground/5"
+                aria-label="Open daily brief"
+                onClick={() => setBriefMode("today")}
+              >
+                <span
+                  className={cn(
+                    "size-2 shrink-0 rounded-full bg-sky-500",
+                    brief.due.length && "ring-4 ring-sky-400/15",
+                  )}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs text-muted-foreground">
+                    {brief.greeting} · Daily brief
+                  </span>
+                  <span className="block truncate text-sm">
+                    {brief.due.length || brief.open.length || brief.done
+                      ? brief.summary
+                      : brief.tracked.length
+                        ? "All caught up"
+                        : "Set a goal for Axiom to follow"}
+                  </span>
+                </span>
+                <span aria-hidden className="text-lg">
+                  ↗
+                </span>
+              </button>
               <Composer
                 ref={composerRef}
                 draft={draft?.taskId ? null : draft}
-                className="mt-8 w-full max-w-2xl"
+                className="mt-4 w-full max-w-2xl"
                 onSend={submitMessage}
                 onVoice={startVoice}
                 addition={addition}
@@ -784,6 +857,12 @@ function MainApp() {
                   }
                 />
                 <p className="mt-2 text-center text-xs text-muted-foreground">
+                  <button
+                    className="mr-2 font-medium text-foreground underline underline-offset-2"
+                    onClick={() => setBriefMode(activeTask?.follow ? "today" : "create")}
+                  >
+                    {activeTask?.follow ? "View check-in" : "Follow this chat"}
+                  </button>
                   Actions that change files or send data ask first.
                 </p>
               </div>
@@ -823,6 +902,39 @@ function MainApp() {
         )}
       </AnimatePresence>
 
+      {briefMode && (
+        <Companion
+          create={briefMode === "create"}
+          brief={brief}
+          tasks={tasks}
+          todos={todos}
+          activeId={activeId}
+          running={running}
+          onClose={() => setBriefMode(null)}
+          onDay={() => {
+            setBriefMode(null);
+            setPlanner({ page: "Tasks" });
+          }}
+          onChat={(id) => {
+            setBriefMode(null);
+            selectTask(id);
+            setWsOpen(false);
+          }}
+          onDraft={(text, id) => {
+            if (
+              composerRef.current?.value.trim() &&
+              !window.confirm("Replace the unsent text in the composer with this draft?")
+            )
+              return;
+            setBriefMode(null);
+            setLibrary(null);
+            setWsOpen(false);
+            setActiveId(id);
+            setDraft({ text, nonce: Date.now(), ...(id ? { taskId: id } : {}) });
+            requestAnimationFrame(() => composerRef.current?.focus());
+          }}
+        />
+      )}
       {planner && (
         <Planner
           initial={planner}

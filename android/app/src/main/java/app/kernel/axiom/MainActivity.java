@@ -27,7 +27,9 @@ public final class MainActivity extends Activity {
     private boolean speechReady;
     private String readingId, shared, backup;
     private FreeChat.Output reader, inbox, recognizer, saver, alertReply;
-    private boolean resumeTask;
+    private boolean resumeTask, showBrief;
+    private FreeChat.Output reminderReply;
+    private String reminderTime;
     private ValueCallback<Uri[]> selection;
 
     @Override protected void onCreate(Bundle state) {
@@ -158,6 +160,16 @@ public final class MainActivity extends Activity {
                         reply.send("ok", "", 0);
                     }
                     case "pinWidget" -> reply.send("ok", AxiomWidget.pin(this, "wide".equals(text)), 0);
+                    case "brief" -> {
+                        if (BriefReminder.valid(text) && Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            if (reminderReply != null || alertReply != null) throw new IllegalStateException();
+                            reminderReply = reply;
+                            reminderTime = text;
+                            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 88);
+                        } else BriefReminder.configure(this, text, reply);
+                    }
                     case "alerts" -> {
                         if ("get".equals(text)) {
                             reply.send("ok", AxiomWidget.enabled(this) ? "on" : "off", 0);
@@ -252,6 +264,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 88 && reminderReply != null) {
+            BriefReminder.configure(this, reminderTime, reminderReply);
+            reminderReply = null;
+            reminderTime = null;
+        }
         if (code == 87 && alertReply != null) {
             alertReply.send("ok", AxiomWidget.alerts(this, true), 0);
             alertReply = null;
@@ -259,6 +276,11 @@ public final class MainActivity extends Activity {
     }
 
     private void receive(Intent intent) {
+        if (BriefReminder.OPEN.equals(intent.getAction())) {
+            showBrief = true;
+            deliver();
+            return;
+        }
         if ("app.kernel.axiom.RESUME".equals(intent.getAction())) {
             resumeTask = true;
             deliver();
@@ -276,6 +298,7 @@ public final class MainActivity extends Activity {
     }
 
     private void deliver() {
+        if (showBrief && inbox != null) { inbox.send("brief", "", 0); showBrief = false; }
         if (resumeTask && inbox != null) { inbox.send("resume", "", 0); resumeTask = false; }
         if (shared != null && inbox != null) { inbox.send("draft", shared, 0); shared = null; }
     }

@@ -222,6 +222,7 @@ ipcMain.on("peek:cmd", (event, command) => {
     case "collapse":
       sizePeek(command === "expand");
       break;
+    case "brief":
     case "resume":
     case "voice":
     case "notes":

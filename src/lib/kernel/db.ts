@@ -1,3 +1,4 @@
+import { isTracked } from "./companion";
 import { android } from "./android";
 import { validateTodos, type Todo } from "./planner";
 import Dexie, { type Table } from "dexie";
@@ -130,6 +131,11 @@ export async function exportAll() {
 export async function importAll(data: unknown) {
   const d = data as Awaited<ReturnType<typeof exportAll>>;
   if (!d || d.app !== "kernel-axiom") throw new Error("This file is not a Kernel Axiom export.");
+  if (
+    !Array.isArray(d.tasks) ||
+    d.tasks.some((t) => !t || (t.follow !== undefined && !isTracked(t)))
+  )
+    throw new Error("Invalid conversations or check-ins in this backup.");
   const todos = validateTodos(d.todos);
   await db.transaction(
     "rw",

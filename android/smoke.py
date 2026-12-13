@@ -39,11 +39,24 @@ def find(label, seconds=45, tap=False):
     return False
 
 
-component = "app.kernel.axiom.daily/app.kernel.axiom.MainActivity"
+component = "app.kernel.axiom.companion/app.kernel.axiom.MainActivity"
 adb("shell", "am", "start", "-W", "-n", component)
 assert find("Start chatting", seconds=75, tap=True), "Onboarding did not load"
 assert find("Explain"), "Home did not render"
 screen("home")
+# Disposable runner only. Exercise scheduling without waiting for the next morning.
+adb("shell", "pm", "grant", "app.kernel.axiom.companion", "android.permission.POST_NOTIFICATIONS")
+assert find("Open daily brief", tap=True), "Missing companion"
+assert find("New check-in"), "Missing check-ins"
+screen("companion")
+assert find("Enable reminder", tap=True), "Missing daily reminder"
+assert find("Turn off"), "Reminder was not saved"
+assert "app.kernel.axiom.BRIEF_ALARM" in adb("shell", "dumpsys", "alarm").decode(), "Alarm not registered"
+print("Verified alarm registration for the daily brief")
+assert find("Turn off", tap=True)
+assert find("Enable reminder"), "Reminder was not disabled"
+assert find("Close", tap=True)
+
 assert find("Open My Day", tap=True), "Calendar shortcut missing"
 assert find("Add task"), "My Day did not open"
 assert find("Saved", tap=True), "Missing saved replies"

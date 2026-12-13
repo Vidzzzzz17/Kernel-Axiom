@@ -71,6 +71,12 @@ const { spawn } = require("node:child_process");
     if (await panel.evaluate(() => !!window.kernel || !window.axiomPeek))
       throw new Error("Widget preload isolation failed");
     await panel.screenshot({ path: "release/smoke/peek-windows.png" });
+    await panel.getByRole("button", { name: "Open daily brief", exact: true }).click();
+    const companion = page.getByRole("dialog", { name: "Axiom Companion" });
+    await companion.getByRole("button", { name: "New check-in", exact: true }).waitFor();
+    await companion.getByRole("button", { name: "Close", exact: true }).click();
+    await companion.waitFor({ state: "hidden" });
+    await panel.getByRole("button", { name: "Open Axiom Peek", exact: true }).click();
     await panel.getByRole("button", { name: "Hide desktop widget" }).click();
     await page.bringToFront();
     // Native permission is stubbed only in this isolated test process. Production
