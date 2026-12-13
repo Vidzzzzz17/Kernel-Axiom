@@ -207,6 +207,47 @@ server.stderr.on("data", (d) => {
     await button("Prepare draft").waitFor({ state: "hidden" });
     assert.equal((await snapshot()).tasks.length, 3);
     await page.reload();
+    // Transport fixture only. Android verifies the real free model separately.
+    const requests = [];
+    await page.route("**/api/opensource/chat/completions", async (route) => {
+      requests.push(route.request().postDataJSON());
+      const frame = JSON.stringify({
+        choices: [{ delta: { content: "- Review the test plan\n- Confirm the release" } }],
+      });
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: "data: " + frame + "\n\ndata: [DONE]\n\n",
+      });
+    });
+    await composer.fill("/routine Prepare a checklist");
+    await button("Send").click();
+    const routines = page.getByRole("dialog", { name: "Routines", exact: true });
+    await routines.getByLabel("Routine name").fill("Sunday review");
+    await routines.getByLabel("Run immediately").check();
+    assert.equal(requests.length, 0);
+    await button("Approve and run").click();
+    await button("Open result for Sunday review").waitFor();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].messages.length, 1);
+    assert.match(requests[0].messages[0].content, /^Local date: [0-9-]+\\n\\nPrepare a checklist$/);
+    assert.equal(requests[0].tools, undefined);
+    await page.reload();
+    await button("1 new routine result · Open inbox").click();
+    await button("Open result for Sunday review").click();
+    await routines.getByText(/Review the test plan/).waitFor();
+    assert.equal(await routines.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
+    await page.screenshot({ path: "test-results/routines.png", fullPage: true });
+    await button("Back to routines").click();
+    await button("Schedules").click();
+    await button("Pause routine").click();
+    await button("Schedule").waitFor();
+    await button("Remove routine").click();
+    await button("Delete with results").click();
+    await button("Remove routine").waitFor({ state: "hidden" });
+    assert.equal(requests.length, 1);
+    assert.equal((await snapshot()).messages.length, 4);
+    await page.reload();
     await page.getByRole("heading", { name: "What should we work on?" }).waitFor();
     await page.getByRole("button", { name: "Open tasks", exact: true }).click();
     await page.getByRole("button", { name: "Settings", exact: true }).click();

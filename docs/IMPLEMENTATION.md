@@ -9,6 +9,21 @@ ID 1452148666; previously Vidzzzzz17/Kernel-Axiom. Continue on
 Keep implementation, integration tests and production evidence separate.
 No credentials, production data migrations or model defaults have been fabricated.
 
+## Axiom Routines — 2026-12-13
+
+- Implemented local scheduling and an inbox. /routine opens the editor.
+  An explicit grant covers only the displayed prompt and local date using
+  Pollinations Classic. One text-only turn runs through runAgent with no
+  memory, prior messages, tools or PC access. Up to ten schedules can keep
+  seven results each. Cross-tab claims serialize work. One missed occurrence
+  per routine catches up on return. Failed and abandoned runs are recorded.
+  Three consecutive failures pause a schedule. Restored schedules are paused.
+- Integration tests added for cadence, authorization, inbox and native flows.
+  Validation pending.
+- Production verification pending. This is local app scheduling. Android
+  requires a visible app, and browser or desktop suspension can delay a run.
+  No claim of cloud execution while the application is closed.
+
 ## Axiom Companion — 2026-12-13
 
 - Implemented local daily briefs, scheduled conversation check-ins, three

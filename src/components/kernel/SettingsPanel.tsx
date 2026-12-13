@@ -129,7 +129,8 @@ export function SettingsPanel({
               <p className="text-sm text-muted-foreground">
                 Local chats and notes live on this device.{" "}
                 {!android && "Cloud records are managed in the Cloud tab."} Export a JSON backup of
-                tasks, chats, memory and settings, or restore one.
+                tasks, chats, memory, settings and routine results. Import replaces local data and
+                pauses all imported routines.
               </p>
               <div className="flex flex-wrap gap-2">
                 <KButton variant="primary" onClick={doExport}>
@@ -140,7 +141,9 @@ export function SettingsPanel({
                   variant="ghost"
                   onClick={async () => {
                     if (
-                      !confirm("Delete all chats? Notes and memory are kept. This can't be undone.")
+                      !confirm(
+                        "Delete all chats? Notes, memory and routines are kept. This can't be undone.",
+                      )
                     )
                       return;
                     await deleteAllChats();

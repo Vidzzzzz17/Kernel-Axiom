@@ -6,6 +6,20 @@ The free online model receives conversation context and relevant saved memory.
 Speech services may process audio or text online depending on device settings.
 The app never needs a provider key or a Vercel session.
 
+## Routines
+
+Open Companion → Routines or type /routine followed by a prompt. Review the
+schedule and approve the exact recurring prompt plus the local calendar date.
+Only that message goes to the free model. A routine cannot invoke tools.
+Each routine keeps its seven most recent replies and failures locally.
+Axiom checks due work while visible. If Android suspends or stops Axiom,
+one missed run per routine can catch up on return. Three consecutive failures
+pause that routine. The existing daily reminder remains a separate alarm.
+
+This preview installs alongside Companion. To transfer local data, export
+from the previous app and restore in an empty Axiom Routines installation.
+Imports replace local records and require fresh approval for schedules.
+
 ## Companion
 
 Tap the orb or daily brief, or type /brief. Use /follow in an existing chat
@@ -35,7 +49,7 @@ and import into an empty new app under Settings → Data. Import replaces local 
 
 Tap the black Axiom pill to expand it. Choose **+ Square** or **+ Wide**, then
 confirm placement with the launcher. You can also long-press the home screen and
-choose Widgets → Axiom Companion. Tap a widget to resume the latest chat.
+choose Widgets → Axiom Routines. Tap a widget to resume the latest chat.
 Lock screen status is off by default. Switching it on permits generic progress
 notifications that Android may show on the lock screen, depending on system settings.
 No prompts, replies, titles or step names are included. Widgets reflect local runs

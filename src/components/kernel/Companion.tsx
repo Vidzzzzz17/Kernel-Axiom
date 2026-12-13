@@ -113,6 +113,8 @@ export function Companion({
   running,
   onClose,
   onDay,
+  onRoutines,
+  unread,
   onChat,
   onDraft,
   create = false,
@@ -124,6 +126,8 @@ export function Companion({
   running: boolean;
   onClose: () => void;
   onDay: () => void;
+  onRoutines: () => void;
+  unread: number;
   onChat: (id: string) => void;
   onDraft: (text: string, id: string | null) => void;
   create?: boolean;
@@ -376,6 +380,15 @@ export function Companion({
                   )}
                   <KButton variant="ghost" className="px-3 text-xs" onClick={onDay}>
                     My Day <ArrowUpRight className="size-3" />
+                  </KButton>
+                  <KButton
+                    variant="ghost"
+                    className="px-3 text-xs"
+                    aria-label="Open routines"
+                    onClick={onRoutines}
+                  >
+                    <Repeat2 className="size-3.5" />
+                    Routines{unread > 0 ? " · " + unread : ""}
                   </KButton>
                 </div>
               </section>

@@ -1,3 +1,4 @@
+import { restoreRoutines, type Routine } from "./routines";
 import { isTracked } from "./companion";
 import { android } from "./android";
 import { validateTodos, type Todo } from "./planner";
@@ -8,6 +9,7 @@ import { normalizeProviderSettings } from "./providerSettings";
 import { selectBranch } from "./conversation-branch";
 
 class KernelDB extends Dexie {
+  routines!: Table<Routine, string>;
   todos!: Table<Todo, string>;
   tasks!: Table<Task, string>;
   messages!: Table<ChatMessage, string>;
@@ -25,6 +27,7 @@ class KernelDB extends Dexie {
       todos: "id,due,source.taskId",
       messages: "id, taskId, createdAt, savedAt",
     });
+    this.version(3).stores({ routines: "id,next" });
   }
 }
 
@@ -109,16 +112,18 @@ export async function writeMemory(path: string, content: string) {
 
 /** Export everything except API keys (those never live in IndexedDB). */
 export async function exportAll() {
-  const [tasks, messages, memory, settings, todos] = await Promise.all([
+  const [tasks, messages, memory, settings, todos, routines] = await Promise.all([
     db.tasks.toArray(),
     db.messages.toArray(),
     db.memory.toArray(),
     db.settings.toArray(),
     db.todos.toArray(),
+    db.routines.toArray(),
   ]);
   return {
     app: "kernel-axiom",
-    version: 2,
+    version: 3,
+    routines: restoreRoutines(routines),
     todos,
     exportedAt: new Date().toISOString(),
     tasks,
@@ -137,17 +142,20 @@ export async function importAll(data: unknown) {
   )
     throw new Error("Invalid conversations or check-ins in this backup.");
   const todos = validateTodos(d.todos);
+  const routines = restoreRoutines(d.routines);
   await db.transaction(
     "rw",
-    [db.tasks, db.messages, db.memory, db.settings, db.todos],
+    [db.tasks, db.messages, db.memory, db.settings, db.todos, db.routines],
     async () => {
       await Promise.all([
+        db.routines.clear(),
         db.todos.clear(),
         db.tasks.clear(),
         db.messages.clear(),
         db.memory.clear(),
         db.settings.clear(),
       ]);
+      await db.routines.bulkAdd(routines);
       await db.todos.bulkAdd(todos);
       await db.tasks.bulkPut(d.tasks ?? []);
       await db.messages.bulkPut(d.messages ?? []);

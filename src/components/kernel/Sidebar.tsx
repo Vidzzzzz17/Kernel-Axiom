@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import {
   CalendarDays,
   Sunrise,
+  Repeat2,
   Brain,
   Download,
   FileText,
@@ -34,7 +35,7 @@ import { IconButton, KButton } from "./ui";
 
 import { android } from "@/lib/kernel/android";
 type ToolAction = "notes" | "prompts" | "memory" | "voice" | "computer" | "data";
-export type SidebarAction = ToolAction | "day" | "find" | "brief";
+export type SidebarAction = ToolAction | "day" | "find" | "brief" | "routines";
 export function Sidebar({
   tasks,
   activeId,
@@ -159,6 +160,7 @@ export function Sidebar({
           {(
             [
               { id: "brief", label: "Companion", icon: Sunrise },
+              { id: "routines", label: "Routines", icon: Repeat2 },
               { id: "day", label: "My Day", icon: CalendarDays },
               { id: "prompts", label: "Task prompts", icon: Sparkles },
               { id: "notes", label: "Notes", icon: FileText },

@@ -1,4 +1,4 @@
-"""Disposable emulator only. Send one synthetic question, never device or user data."""
+"""Disposable emulator only. Send synthetic inputs, never device or user data."""
 import re
 import subprocess
 import time
@@ -39,16 +39,32 @@ def find(label, seconds=45, tap=False):
     return False
 
 
-component = "app.kernel.axiom.companion/app.kernel.axiom.MainActivity"
+component = "app.kernel.axiom.routines/app.kernel.axiom.MainActivity"
 adb("shell", "am", "start", "-W", "-n", component)
 assert find("Start chatting", seconds=75, tap=True), "Onboarding did not load"
 assert find("Explain"), "Home did not render"
 screen("home")
 # Disposable runner only. Exercise scheduling without waiting for the next morning.
-adb("shell", "pm", "grant", "app.kernel.axiom.companion", "android.permission.POST_NOTIFICATIONS")
+adb("shell", "pm", "grant", "app.kernel.axiom.routines", "android.permission.POST_NOTIFICATIONS")
 assert find("Open daily brief", tap=True), "Missing companion"
 assert find("New check-in"), "Missing check-ins"
 screen("companion")
+assert find("Open routines", tap=True), "Missing routine shortcut"
+assert find("Coding warm-up", tap=True), "Missing template"
+assert find("Approve schedule"), "Missing approval"
+screen("approval")
+assert find("Run immediately", tap=True), "No instant option"
+assert find("Approve and run", tap=True), "Cannot approve a run"
+assert find("Open result for Coding warm-up", seconds=110, tap=True), "No live routine reply"
+assert find("Turn into tasks"), "Routine did not produce a usable result"
+screen("routine")
+print("Live routine returned a text result in the inbox")
+assert find("Back to routines", tap=True)
+assert find("Schedules", tap=True)
+assert find("Pause routine", tap=True)
+assert find("Schedule")
+assert find("Close", tap=True)
+assert find("Open daily brief", tap=True)
 assert find("Enable reminder", tap=True), "Missing daily reminder"
 assert find("Turn off"), "Reminder was not saved"
 assert "app.kernel.axiom.BRIEF_ALARM" in adb("shell", "dumpsys", "alarm").decode(), "Alarm not registered"

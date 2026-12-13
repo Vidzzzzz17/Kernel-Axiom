@@ -5,6 +5,7 @@ import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 
 export interface RunAgentInput {
+  routine?: boolean;
   prompt: string;
   history: ChatMessage[];
   settings: Settings;
@@ -19,6 +20,31 @@ export interface RunAgentInput {
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
+  if (input.routine) {
+    // Scheduled text generation never enters the agent tool loop or loads memory.
+    if (
+      input.settings.provider !== "opensource" ||
+      input.history.length ||
+      !(await input.requestApproval({
+        id: uid(),
+        kind: "send-data",
+        title: "Approved routine · Pollinations Classic",
+        preview: input.prompt,
+      }))
+    )
+      throw new Error("Routine permission expired.");
+    input.signal.throwIfAborted();
+    const result = await streamChat({
+      settings: input.settings,
+      messages: [{ role: "user", content: input.prompt }],
+      signal: input.signal,
+      onToken: () => {},
+    });
+    if (result.toolCalls.length || !result.text.trim() || result.text.length > 30000)
+      throw new Error("No usable text returned.");
+    input.emit({ type: "text", delta: result.text });
+    return;
+  }
   const stopComputer = () => {
     void window.kernel?.computer?.stop().catch(() => undefined);
   };
