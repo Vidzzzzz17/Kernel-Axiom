@@ -61,3 +61,26 @@ describe("computer tool approval boundaries", () => {
     expect(mocks.execute).not.toHaveBeenCalled();
   });
 });
+
+describe("PC Command tool scope", () => {
+  it("offers only plan and Windows control and refuses an out-of-scope call", async () => {
+    const unauthorized = { id: "wrong", type: "function", function: { name: "run_command", arguments: '{"command":"echo wrong"}' } };
+    mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [unauthorized] }).mockResolvedValue({ text: "", toolCalls: [] });
+    const request = input();
+    await runAgent({ ...request, pcOnly: true });
+    expect(mocks.streamChat.mock.calls[0]![0].tools.map((t: { function: { name: string } }) => t.function.name)).toEqual([
+      "plan", "computer_inspect", "computer_click", "computer_type", "computer_key", "computer_scroll",
+    ]);
+    expect(mocks.streamChat.mock.calls[1]![0].messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ role: "tool", content: "Tool unavailable in PC Command mode." }),
+    ]));
+    expect(request.requestApproval).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses to contact a model when PC control is off", async () => {
+    mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
+    await expect(runAgent({ ...input(), pcOnly: true })).rejects.toThrow("Enable Windows PC control");
+    expect(mocks.streamChat).not.toHaveBeenCalled();
+  });
+});
