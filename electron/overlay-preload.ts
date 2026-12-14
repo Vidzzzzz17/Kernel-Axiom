@@ -4,7 +4,11 @@ contextBridge.exposeInMainWorld("axiomOverlay", {
   guide: {
     open: () => ipcRenderer.invoke("guide:open"),
     select: (id: string) => ipcRenderer.invoke("guide:select", id),
-    ask: (question: string, jpeg: string) => ipcRenderer.invoke("guide:ask", question, jpeg),
+    ask: (question: string, jpeg: string, mode: "ask" | "watch" | "point") => ipcRenderer.invoke("guide:ask", question, jpeg, mode),
+    watchStart: (question: string) => ipcRenderer.invoke("guide:watch-start", question),
+    watchStop: () => ipcRenderer.send("guide:watch-stop"),
+    voice: (mode: "listen" | "speak", text: string) => ipcRenderer.invoke("guide:voice", mode, text),
+    voiceStop: () => ipcRenderer.send("guide:voice-stop"),
     stop: (collapse: boolean) => ipcRenderer.send("guide:stop", collapse),
     onDelta: (callback: (delta: string) => void) =>
       ipcRenderer.on("guide:delta", (_event, delta: string) => callback(delta)),

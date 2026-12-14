@@ -20,7 +20,7 @@ button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}.send
 .guide-preview{display:block;width:100%;height:122px;background:#121211;object-fit:contain;border-radius:9px;margin:8px 0}
 .guide-label{font-size:11px;color:#d3cfc7;display:block;margin-top:8px}
 select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;padding:7px;border:1px solid #52504d;border-radius:8px}
-.guide-result{white-space:pre-wrap;overflow:auto;max-height:89px;padding:7px;margin-top:8px;background:#292927;border-radius:8px;color:#e7e4de}
+.guide-frame{display:block;max-width:100%;max-height:128px;border-radius:8px;margin:8px auto}.guide-result{white-space:pre-wrap;overflow:auto;max-height:89px;padding:7px;margin-top:8px;background:#292927;border-radius:8px;color:#e7e4de}
 </style>
 <header><div class="brand"><span class="mark" aria-hidden="true"></span><h1>PC Command</h1></div><button class="close" id="close" aria-label="Stop and close PC Command">×</button></header>
 <main id="pc-controls">
@@ -41,6 +41,7 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
   <p class="status" role="status" id="guide-status">Choose a window. Nothing is sent until you ask.</p>
   <label class="guide-label" id="guide-picker">Window to share<select id="guide-sources"><option value="">Choose a window</option></select></label>
   <video id="guide-preview" class="guide-preview" muted playsinline aria-label="Shared window preview" hidden></video>
+  <canvas id="guide-frame" class="guide-frame" aria-label="Approximate pointer on captured frame" hidden></canvas>
   <textarea rows="2" maxlength="1200" id="guide-question" aria-label="Question about the window" placeholder="What should I click here?" hidden></textarea>
   <p id="guide-result" class="guide-result" aria-label="Screen Guide response" hidden></p>
   <div class="actions">
@@ -49,7 +50,14 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
     <button class="send" id="guide-start" disabled>Share window</button>
     <button class="send" id="guide-ask" hidden disabled>Ask about this frame</button>
   </div>
-  <p class="hint">Video only. Only the frame you ask about goes to local Ollama. Ctrl+Alt+Esc stops Axiom.</p>
+  <div class="actions" id="guide-tools" hidden>
+    <button id="guide-watch" title="Send successive frames to local Ollama for up to two minutes">Watch · 2 min</button>
+    <button id="guide-point">Point</button>
+    <button id="guide-dictate">Dictate locally</button>
+    <button id="guide-read" disabled>Read aloud</button>
+  </div>
+  <div class="actions"><button id="guide-control">Switch to PC control</button></div>
+  <p class="hint">Watch sends periodic frames to local Ollama. No cloud model. Ctrl+Alt+Esc stops Axiom.</p>
 </main>
 <script src="overlay.js"></script>
 </html>

@@ -1,0 +1,30 @@
+import { spawn } from "node:child_process";
+import path from "node:path";
+
+export async function windowsVoice(script: string, mode: "listen" | "speak", text: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const exe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(exe, ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", mode],
+      { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    let output = "";
+    const stop = () => { child.kill(); };
+    const timeout = setTimeout(stop, mode === "listen" ? 9500 : 30_000);
+    signal.addEventListener("abort", stop, { once: true });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      output += chunk;
+      if (output.length > 1200) stop();
+    });
+    child.stderr.resume();
+    child.stdin.on("error", () => undefined);
+    child.on("error", reject);
+    child.on("close", code => {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", stop);
+      if (signal.aborted) reject(new Error("Voice stopped."));
+      else if (code !== 0) reject(new Error(mode === "listen" ? "Microphone or local speech pack unavailable." : "Local Windows voice unavailable."));
+      else resolve(output.trim());
+    });
+    child.stdin.end(text);
+  });
+}

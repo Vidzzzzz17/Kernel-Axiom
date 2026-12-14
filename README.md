@@ -79,7 +79,21 @@ frames or guide replies to disk, does not send them to its chat provider, and
 does not give the vision model click or typing tools. **Stop sharing**, closing
 the overlay, or **Ctrl+Alt+Esc** ends the session.
 
-This is not full Skydive parity. Axiom previews live window video but the model
-sees only a frame per request. Spatial annotations, continuous model perception
-and full-duplex speech are not implemented. Windows accessibility control
-continues to be a separate, approval-gated mode.
+The same floating panel includes:
+
+- **Watch · 2 min**: after explicit opt-in, sample the chosen window using one
+  fixed instruction. At most eight frames, one request at a time and no more
+  often than every ten seconds. Stop Watch ends model requests but keeps the
+  local preview visible; Stop sharing ends both.
+- **Point**: draw an approximate marker on the specific captured frame, never
+  on the live app or as a mouse action. Click the annotated frame to go live.
+- **Dictate locally** and **Read aloud**: separate, manual Windows desktop
+  speech input/output. Dictation requires an installed Windows desktop speech
+  pack and a microphone, listens for one utterance, and fills a draft only.
+- **Switch to PC control**: clear the shared video and hand your draft to the
+  normal PC approval workflow. Frames and model replies do not transfer.
+
+This is not full Skydive parity. The model samples frames rather than taking a
+continuous video/audio stream. Pointers are limited to the captured frame,
+voice is not full duplex, and the model never turns a vision pointer into a
+click. Performance depends on the Windows machine and model.
