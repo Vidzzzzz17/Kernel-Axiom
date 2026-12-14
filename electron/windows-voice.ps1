@@ -1,0 +1,25 @@
+param([ValidateSet("listen","speak")][string]$Mode)
+$ErrorActionPreference = "Stop"
+[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Speech
+if ($Mode -eq "listen") {
+  $recognizers = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
+  if ($recognizers.Count -eq 0) { throw "No desktop speech recognition pack installed." }
+  $wanted = [System.Globalization.CultureInfo]::CurrentUICulture.Name
+  $recognizer = $recognizers | Where-Object { $_.Culture.Name -eq $wanted } | Select-Object -First 1
+  if (!$recognizer) { $recognizer = $recognizers[0] }
+  $engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new($recognizer)
+  try {
+    $engine.SetInputToDefaultAudioDevice()
+    $engine.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+    $engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(700)
+    $result = $engine.Recognize([TimeSpan]::FromSeconds(5))
+    if ($result) { [Console]::Write($result.Text) }
+  } finally { $engine.Dispose() }
+} else {
+  $message = [Console]::In.ReadToEnd()
+  if ($message.Length -gt 700) { throw "Spoken text exceeds limit." }
+  $voice = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+  try { $voice.Speak($message) } finally { $voice.Dispose() }
+}

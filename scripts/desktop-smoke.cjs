@@ -29,6 +29,7 @@ const http = require('node:http');
         app.waitForEvent('window'),
         page.getByRole('button', { name: 'PC Command', exact: true }).click(),
       ]);
+      panel.setDefaultTimeout(20000);
       await panel.getByRole('heading', { name: 'PC Command', exact: true }).waitFor();
       if (!await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w =>
         w.webContents.getURL().endsWith('/overlay.html') && w.isAlwaysOnTop()))) throw new Error('PC Command is not floating');
@@ -97,7 +98,8 @@ const http = require('node:http');
       if (req.url === '/api/show') { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"capabilities":["vision"]}'); return; }
       if (req.url === '/api/chat') {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-        res.end('{"message":{"content":"Fixture visual reply"}}\n{"done":true}\n');
+        const content = body.format ? '{"text":"Fixture pointer","point":[520,410]}' : 'Fixture visual reply';
+        res.end(JSON.stringify({ message: { content } }) + '\n{"done":true}\n');
         return;
       }
       res.writeHead(404).end();
@@ -120,11 +122,19 @@ const http = require('node:http');
     if (data.length !== 1 || !data[0].startsWith('/9j/')) throw new Error('No real JPEG frame reached the model');
     const dimensions = await app.evaluate(({ nativeImage }, frame) => nativeImage.createFromBuffer(Buffer.from(frame, 'base64')).getSize(), data[0]);
     if (dimensions.width < 100 || dimensions.height < 100) throw new Error('Frame could not be decoded');
+    await command.getByRole('button', { name: 'Watch · 2 min', exact: true }).click();
+    await command.getByText('Watch on · Latest sampled frame', { exact: true }).waitFor();
+    await command.getByRole('button', { name: 'Stop Watch', exact: true }).click();
+    await command.getByText('Watch stopped. The window is still shared locally.', { exact: true }).waitFor();
+    await command.getByRole('button', { name: 'Point', exact: true }).click();
+    await command.getByText('Fixture pointer', { exact: true }).waitFor();
+    if (!(await command.locator('#guide-frame').isVisible())) throw new Error('Pointer was not shown on the captured frame');
+    if (requests.filter(row => row.path === '/api/chat').length !== 3) throw new Error('Unexpected Ask/Watch/Point frame count');
     await poster.evaluate(video => { window.testCaptureTrack = video.srcObject.getVideoTracks()[0]; });
     await command.getByRole('button', { name: 'Stop sharing', exact: true }).click();
-    if (await poster.evaluate(video => video.srcObject || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
+    if (await poster.evaluate(video => Boolean(video.srcObject) || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
     await expectOverlayClose(command, () => command.getByRole('button', { name: 'Stop and close PC Command', exact: true }).click());
-    console.log('Screen Guide captured the selected Windows fixture, sent one JPEG only after Ask, and stopped its video track.');
+    console.log('Integrated session verified: selected-window video, Ask, watch sampling/stop, pointer preview, and sharing revocation.');
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('button', { name: 'Enable PC control' }).click();
     await page.getByRole("button", { name: "Disable PC control" }).waitFor();

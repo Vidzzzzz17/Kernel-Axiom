@@ -7,6 +7,8 @@ import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion } from "./screen-guide";
+import { ScreenWatch, parsePointer } from "./screen-watch";
+import { windowsVoice } from "./windows-voice";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const isDev = !app.isPackaged;
@@ -33,6 +35,10 @@ function assertOverlay(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEven
 let selectedWindow: { id: string; panel: BrowserWindow; expires: number } | undefined;
 let sharingWindow: string | undefined;
 let guideTask: AbortController | undefined;
+let voiceTask: AbortController | undefined;
+const watch = new ScreenWatch();
+function stopVoice() { voiceTask?.abort(); voiceTask = undefined; }
+function stopWatch() { watch.stop(); guideTask?.abort(); }
 const windowSources = async () => (await desktopCapturer.getSources({
   types: ["window"], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false,
 })).filter(source => source.id.startsWith("window:") && source.name.trim() &&
@@ -40,14 +46,15 @@ const windowSources = async () => (await desktopCapturer.getSources({
 function stopScreenGuide() {
   selectedWindow = undefined;
   sharingWindow = undefined;
-  guideTask?.abort();
+  stopWatch();
+  stopVoice();
   guideTask = undefined;
 }
 function resizeScreenGuide(open: boolean) {
   if (!overlay || overlay.isDestroyed()) return;
   const bounds = overlay.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
-  const height = Math.min(open ? 478 : 241, area.height);
+  const height = Math.min(open ? 570 : 241, area.height);
   const width = Math.min(open ? 420 : 398, area.width);
   const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - width));
   const y = Math.max(area.y, Math.min(bounds.y, area.y + area.height - height));
@@ -284,26 +291,52 @@ ipcMain.handle("guide:select", (event, id: unknown) => {
   }
   selectedWindow = { id, panel: overlay, expires: Date.now() + 8000 };
 });
-ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown) => {
+ipcMain.handle("guide:watch-start", (event, question: unknown) => {
   assertOverlay(event);
-  if (!overlay?.isFocused() || !sharingWindow || guideTask || computer.status().enabled) {
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || computer.status().enabled || typeof question !== "string") {
+    throw new Error("Choose a window and an instruction before starting Watch.");
+  }
+  return watch.start(sharingWindow, question);
+});
+ipcMain.on("guide:watch-stop", event => { assertOverlay(event); stopWatch(); });
+ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown) => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled || voiceTask ||
+    (mode !== "listen" && mode !== "speak") || typeof text !== "string" || text.length > 700) {
+    throw new Error("Local voice is unavailable right now.");
+  }
+  const task = new AbortController();
+  voiceTask = task;
+  try {
+    const script = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "windows-voice.ps1");
+    return await windowsVoice(script, mode, mode === "listen" ? "" : text, task.signal);
+  } finally { if (voiceTask === task) voiceTask = undefined; }
+});
+ipcMain.on("guide:voice-stop", event => { assertOverlay(event); stopVoice(); });
+ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode: unknown) => {
+  assertOverlay(event);
+  if (!overlay || !sharingWindow || guideTask || computer.status().enabled ||
+      (mode !== "ask" && mode !== "watch" && mode !== "point") ||
+      (mode !== "watch" && (!overlay.isFocused() || watch.active))) {
     throw new Error("Start sharing a window before asking.");
   }
   const data = screenQuestion(question, jpeg);
   const panel = overlay;
   const sourceId = sharingWindow;
+  if (mode === "watch") watch.take(sourceId, data.question);
   const task = new AbortController();
   guideTask = task;
-  const timeout = setTimeout(() => task.abort(), 120000);
+  const timeout = setTimeout(() => task.abort(), mode === "watch" ? watch.remaining : 120000);
   try {
     if (!(await windowSources()).some(source => source.id === sourceId)) throw new Error("The shared window is no longer available.");
     task.signal.throwIfAborted();
     if (overlay !== panel || sharingWindow !== sourceId) throw new Error("Window sharing stopped.");
-    return await guideFromFrame(data.question, data.jpeg, task.signal, delta => {
-      if (overlay === panel && !panel.isDestroyed() && guideTask === task && !task.signal.aborted) {
+    const answer = await guideFromFrame(data.question, data.jpeg, task.signal, delta => {
+      if (mode !== "point" && overlay === panel && !panel.isDestroyed() && guideTask === task && !task.signal.aborted) {
         panel.webContents.send("guide:delta", delta);
       }
-    });
+    }, undefined, mode);
+    return mode === "point" ? parsePointer(answer) : { text: answer, point: null };
   } catch (error) {
     if (task.signal.aborted) throw new Error("Screen Guide request stopped or timed out.");
     throw error;

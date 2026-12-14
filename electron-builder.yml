@@ -16,6 +16,7 @@ extraMetadata:
   main: dist-electron/main.cjs
 asarUnpack:
   - dist-electron/computer.ps1
+  - dist-electron/windows-voice.ps1
 win:
   target:
     - target: nsis
