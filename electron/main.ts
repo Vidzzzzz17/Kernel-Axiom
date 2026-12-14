@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog, screen, session } from "electron";
+import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog, screen, session, desktopCapturer } from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
+import { guideFromFrame, screenQuestion } from "./screen-guide";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const isDev = !app.isPackaged;
@@ -28,6 +29,29 @@ const publishOverlay = () => {
 function assertOverlay(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
   if (!overlay || event.sender !== overlay.webContents || event.senderFrame !== overlay.webContents.mainFrame ||
       event.senderFrame.url !== overlayUrl) throw new Error("Untrusted PC overlay request.");
+}
+let selectedWindow: { id: string; panel: BrowserWindow; expires: number } | undefined;
+let sharingWindow: string | undefined;
+let guideTask: AbortController | undefined;
+const windowSources = async () => (await desktopCapturer.getSources({
+  types: ["window"], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false,
+})).filter(source => source.id.startsWith("window:") && source.name.trim() &&
+  !/^(Kernel Axiom|Axiom PC Command)$/i.test(source.name.trim()));
+function stopScreenGuide() {
+  selectedWindow = undefined;
+  sharingWindow = undefined;
+  guideTask?.abort();
+  guideTask = undefined;
+}
+function resizeScreenGuide(open: boolean) {
+  if (!overlay || overlay.isDestroyed()) return;
+  const bounds = overlay.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const height = Math.min(open ? 478 : 241, area.height);
+  const width = Math.min(open ? 420 : 398, area.width);
+  const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - width));
+  const y = Math.max(area.y, Math.min(bounds.y, area.y + area.height - height));
+  overlay.setBounds({ x, y, width, height });
 }
 function stopComputer() {
   controlEpoch++;
@@ -128,11 +152,34 @@ function openPcCommand() {
   if (overlay) { overlay.close(); return; }
   const { x, y, width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const isolated = session.fromPartition("axiom-pc-overlay");
+  isolated.setDisplayMediaRequestHandler((request, callback) => {
+    const selection = selectedWindow;
+    selectedWindow = undefined;
+    if (!selection || selection.panel !== overlay || Date.now() > selection.expires ||
+        request.frame !== selection.panel.webContents.mainFrame || request.frame?.url !== overlayUrl ||
+        !request.userGesture || !request.videoRequested || request.audioRequested || computer.status().enabled) {
+      callback(null);
+      return;
+    }
+    // This is a one-shot, panel-bound grant for the window the user picked.
+    sharingWindow = selection.id;
+    void windowSources().then(sources => {
+      const source = sources.find(item => item.id === selection.id);
+      if (!source || selection.panel !== overlay || sharingWindow !== selection.id || computer.status().enabled) {
+        if (overlay === selection.panel && sharingWindow === selection.id) stopScreenGuide();
+        callback(null);
+        return;
+      }
+      callback({ video: source });
+    }, () => { if (overlay === selection.panel) stopScreenGuide(); callback(null); });
+  });
   isolated.setPermissionRequestHandler((wc, permission, callback, details) =>
-    callback(wc === overlay?.webContents && permission === "media" && details.isMainFrame &&
-      details.requestingUrl === overlayUrl && "mediaTypes" in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio"));
+    callback(wc === overlay?.webContents && details.isMainFrame && details.requestingUrl === overlayUrl &&
+      ((permission === "display-capture" && !!(selectedWindow || sharingWindow)) ||
+       (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio"))));
   isolated.setPermissionCheckHandler((wc, permission, _origin, details) =>
-    wc === overlay?.webContents && permission === "media" && details.isMainFrame && details.mediaType === "audio");
+    wc === overlay?.webContents && details.isMainFrame && ((permission === "display-capture" && !!(selectedWindow || sharingWindow)) ||
+      (permission === "media" && details.mediaType === "audio")));
   const panel = new BrowserWindow({
     x: x + Math.max(0, width - 418), y: y + Math.max(0, height - 261),
     width: 398, height: 241, frame: false, transparent: true, resizable: false,
@@ -146,7 +193,7 @@ function openPcCommand() {
   panel.webContents.on("render-process-gone", () => panel.destroy());
   panel.once("ready-to-show", () => { if (!panel.isDestroyed()) panel.show(); });
   panel.on("closed", () => {
-    if (overlay === panel) { overlay = null; stopComputer(); }
+    if (overlay === panel) { stopScreenGuide(); overlay = null; stopComputer(); }
   });
   void panel.loadURL(overlayUrl).catch(() => { if (!panel.isDestroyed()) panel.destroy(); });
 }
@@ -201,7 +248,7 @@ app.whenReady().then(() => {
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
-app.on("before-quit", () => { quitting = true; stopComputer(); });
+app.on("before-quit", () => { quitting = true; dismissPcCommand(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   /* stay in tray */
@@ -218,6 +265,57 @@ handle("computer:overlay-state", (_event, value: typeof overlayState) => {
     reply: typeof value?.reply === "string" ? value.reply.slice(-240) : "",
   };
   publishOverlay();
+});
+ipcMain.handle("guide:open", async event => {
+  assertOverlay(event);
+  if (computer.status().enabled || computer.status().busy) throw new Error("Stop PC control before opening Screen Guide.");
+  if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Emergency stop shortcut is unavailable.");
+  const panel = overlay;
+  const sources = await windowSources();
+  if (overlay !== panel) return [];
+  resizeScreenGuide(true);
+  return sources.slice(0, 100).map(source => ({ id: source.id, title: source.name.slice(0, 160) }));
+});
+ipcMain.handle("guide:select", (event, id: unknown) => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || sharingWindow || computer.status().enabled ||
+      typeof id !== "string" || !/^window:[0-9]{1,20}:[0-9]{1,12}$/.test(id)) {
+    throw new Error("Screen selection is unavailable.");
+  }
+  selectedWindow = { id, panel: overlay, expires: Date.now() + 8000 };
+});
+ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown) => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || computer.status().enabled) {
+    throw new Error("Start sharing a window before asking.");
+  }
+  const data = screenQuestion(question, jpeg);
+  const panel = overlay;
+  const sourceId = sharingWindow;
+  const task = new AbortController();
+  guideTask = task;
+  const timeout = setTimeout(() => task.abort(), 120000);
+  try {
+    if (!(await windowSources()).some(source => source.id === sourceId)) throw new Error("The shared window is no longer available.");
+    task.signal.throwIfAborted();
+    if (overlay !== panel || sharingWindow !== sourceId) throw new Error("Window sharing stopped.");
+    return await guideFromFrame(data.question, data.jpeg, task.signal, delta => {
+      if (overlay === panel && !panel.isDestroyed() && guideTask === task && !task.signal.aborted) {
+        panel.webContents.send("guide:delta", delta);
+      }
+    });
+  } catch (error) {
+    if (task.signal.aborted) throw new Error("Screen Guide request stopped or timed out.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (guideTask === task) guideTask = undefined;
+  }
+});
+ipcMain.on("guide:stop", (event, collapse: unknown) => {
+  assertOverlay(event);
+  stopScreenGuide();
+  if (collapse === true) resizeScreenGuide(false);
 });
 ipcMain.handle("overlay:state", event => { assertOverlay(event); return overlaySnapshot(); });
 ipcMain.handle("overlay:send", (event, value: unknown) => {
@@ -238,6 +336,7 @@ ipcMain.on("overlay:review", event => {
 ipcMain.on("overlay:stop", event => { assertOverlay(event); dismissPcCommand(); });
 handle("computer:status", () => computer.status());
 handle("computer:enable", async () => {
+  if (sharingWindow || selectedWindow) throw new Error("Stop Screen Guide before enabling PC control.");
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
   const epoch = controlEpoch;
   const answer = await dialog.showMessageBox(win!, {
@@ -246,7 +345,7 @@ handle("computer:enable", async () => {
     message: "Allow Kernel Axiom to inspect and control Windows apps?",
     detail: "Visible app text can be sent to your selected AI provider after approval. Clicks, typing and shortcuts ask first. Press Ctrl+Alt+Escape to stop. Access resets when you close or reload Axiom.",
   });
-  if (answer.response !== 1 || epoch !== controlEpoch) return computer.status();
+  if (answer.response !== 1 || epoch !== controlEpoch || sharingWindow || selectedWindow) return computer.status();
   const status = computer.enable();
   publishOverlay();
   return status;

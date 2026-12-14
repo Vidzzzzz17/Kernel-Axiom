@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("axiomOverlay", {
+  guide: {
+    open: () => ipcRenderer.invoke("guide:open"),
+    select: (id: string) => ipcRenderer.invoke("guide:select", id),
+    ask: (question: string, jpeg: string) => ipcRenderer.invoke("guide:ask", question, jpeg),
+    stop: (collapse: boolean) => ipcRenderer.send("guide:stop", collapse),
+    onDelta: (callback: (delta: string) => void) =>
+      ipcRenderer.on("guide:delta", (_event, delta: string) => callback(delta)),
+  },
   state: () => ipcRenderer.invoke("overlay:state"),
   send: (text: string) => ipcRenderer.invoke("overlay:send", text),
   setup: () => ipcRenderer.send("overlay:setup"),
