@@ -2,7 +2,7 @@
 const { _electron: electron } = require('../.smoke-tools/node_modules/playwright');
 const path = require('node:path');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const http = require('node:http');
 
 (async () => {
@@ -13,6 +13,8 @@ const http = require('node:http');
   let page;
   let fixture;
   let localModel;
+  let command;
+  const watchdog = setTimeout(() => { console.error('Packaged smoke exceeded the 95 second deadline'); app.process().kill(); process.exit(1); }, 95000);
   try {
     page = await app.firstWindow();
     page.setDefaultTimeout(20000);
@@ -43,7 +45,7 @@ const http = require('node:http');
         if (!/Target page, context or browser has been closed/.test(error.message)) throw error;
       })]);
     };
-    let command = await openOverlay();
+    command = await openOverlay();
     await command.getByRole('textbox', { name: 'PC command draft' }).fill('Type hello in the fixture');
     if (!await command.getByRole('button', { name: 'Send', exact: true }).isDisabled()) throw new Error('PC Command bypassed native access');
     if (await command.evaluate(() => !!window.kernel || typeof window.require !== 'undefined')) throw new Error('PC Command has an unrestricted bridge');
@@ -129,6 +131,11 @@ const http = require('node:http');
     await command.getByRole('button', { name: 'Point', exact: true }).click();
     await command.getByText('Fixture pointer', { exact: true }).waitFor();
     if (!(await command.locator('#guide-frame').isVisible())) throw new Error('Pointer was not shown on the captured frame');
+    const actualSize = await poster.evaluate(video => ({ width: video.videoWidth, height: video.videoHeight }));
+    const geometryScript = path.resolve('release/win-unpacked/resources/app.asar.unpacked/dist-electron/window-geometry.ps1');
+    const geometry = JSON.parse(execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive',
+      '-ExecutionPolicy', 'Bypass', '-File', geometryScript, '-Handle', fixtureWindowId], { encoding: 'utf8', timeout: 7000 }));
+    console.log('Desktop pointer fixture: ' + JSON.stringify({ actualSize, geometry }));
     const desktopPointer = command.getByRole('button', { name: 'Show on desktop', exact: true });
     await desktopPointer.waitFor({ timeout: 7000 });
     await desktopPointer.click();
@@ -188,10 +195,16 @@ const http = require('node:http');
     console.log('Packaged desktop smoke test passed: onboarding, branding, setup, persistence, native inspection, clicking, typing, Unicode, shortcuts and stop.');
   } catch (error) {
     fs.mkdirSync('release/smoke', { recursive: true });
+    if (command && !command.isClosed()) console.error('Overlay: ' + (await command.locator('body').innerText({ timeout: 2000 }).catch(() => '')).slice(0, 1500));
     if (page) {
       console.error((await page.locator('body').innerText().catch(() => '')).slice(0, 3000));
       await page.screenshot({ path: 'release/smoke/failure.png' }).catch(() => undefined);
     }
     throw error;
-  } finally { localModel?.close(); localModel?.closeAllConnections(); fixture?.kill(); await app.close(); }
+  } finally {
+    localModel?.close(); localModel?.closeAllConnections(); fixture?.kill();
+    let timeout;
+    try { await Promise.race([app.close(), new Promise(resolve => { timeout = setTimeout(() => { app.process().kill(); resolve(); }, 6000); })]); }
+    finally { clearTimeout(timeout); clearTimeout(watchdog); }
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });
