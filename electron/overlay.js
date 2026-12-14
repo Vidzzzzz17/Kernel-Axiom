@@ -107,6 +107,7 @@ const guideDictate = byId("guide-dictate");
 const guideRead = byId("guide-read");
 const guideVoiceAsk = byId("guide-voice-ask");
 const guideInterrupt = byId("guide-interrupt");
+const guideNewTopic = byId("guide-new-topic");
 let voiceTurn;
 let frameRequest;
 let watching;
@@ -130,6 +131,8 @@ function guideButtons() {
   question.readOnly = !!watching || !!voiceTurn || voiceMode === "listen";
   guideAsk.disabled = !frameReady || !question.value.trim() || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guidePoint.disabled = guideAsk.disabled;
+  guideNewTopic.hidden = !sharing;
+  guideNewTopic.disabled = guideBusy || !!watching || !!voiceTurn || !!voiceMode;
   guideWatch.disabled = !watching && guideAsk.disabled;
   guideWatch.textContent = watching ? "Stop Watch" : "Watch · 2 min";
   guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
@@ -320,6 +323,26 @@ async function requestFrame(mode, watchState, turn) {
     }
   }
 }
+guideNewTopic.addEventListener("click", async () => {
+  if (guideNewTopic.hidden || guideNewTopic.disabled) return;
+  const revision = guideRevision;
+  guideBusy = true;
+  guideButtons();
+  try {
+    await api.guide.newTopic();
+    if (revision !== guideRevision) return;
+    clearPointer();
+    question.value = "";
+    guideResult.hidden = true;
+    guideResult.textContent = "";
+    guideStatus.textContent = "New topic · The window is still shared locally.";
+    question.focus();
+  } catch {
+    if (revision === guideRevision) guideStatus.textContent = "Couldn’t reset Screen Guide. Try again.";
+  } finally {
+    if (revision === guideRevision) { guideBusy = false; guideButtons(); }
+  }
+});
 guideAsk.addEventListener("click", () => void requestFrame("ask"));
 guidePoint.addEventListener("click", () => void requestFrame("point"));
 guideWatch.addEventListener("click", async () => {

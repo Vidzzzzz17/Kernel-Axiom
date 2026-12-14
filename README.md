@@ -90,6 +90,11 @@ The same floating panel includes:
   that the original window, its size and location still match and that the target
   spot is not covered. If it cannot confirm the match, the preview remains the
   fallback. The ring never clicks or focuses a window.
+- **Follow-ups**: typed and voice questions share the last two completed
+  question-and-answer pairs, as text only. Each answer uses a fresh frame; past
+  frames are never replayed. **New topic** clears that context without stopping
+  the shared window. Stop sharing or close the panel to clear it automatically.
+  Watch samples stay independent and do not enter the conversation.
 - **Ask by voice**: one click records a single question, sends one current frame
   to local Ollama, and reads the answer back using Windows speech. Press **Esc**
   or **Interrupt** to stop the turn without ending screen sharing; moving focus

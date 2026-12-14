@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
-import { guideFromFrame, screenQuestion } from "./screen-guide";
+import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 import { ScreenWatch, parsePointer } from "./screen-watch";
 import { windowsVoice } from "./windows-voice";
 import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
@@ -72,6 +72,7 @@ async function showDesktopPointer(point: PhysicalPoint, epoch: number) {
 }
 let selectedWindow: { id: string; panel: BrowserWindow; expires: number } | undefined;
 let sharingWindow: string | undefined;
+let screenConversation: ScreenConversation | undefined;
 let guideTask: AbortController | undefined;
 let voiceTask: AbortController | undefined;
 const watch = new ScreenWatch();
@@ -85,6 +86,7 @@ function stopScreenGuide() {
   clearDesktopPointer();
   selectedWindow = undefined;
   sharingWindow = undefined;
+  screenConversation = undefined;
   stopWatch();
   stopVoice();
   guideTask = undefined;
@@ -209,6 +211,7 @@ function openPcCommand() {
     }
     // This is a one-shot, panel-bound grant for the window the user picked.
     sharingWindow = selection.id;
+    screenConversation = new ScreenConversation();
     void windowSources().then(sources => {
       const source = sources.find(item => item.id === selection.id);
       if (!source || selection.panel !== overlay || sharingWindow !== selection.id || computer.status().enabled) {
@@ -357,6 +360,13 @@ ipcMain.on("guide:cancel-request", event => {
   stopVoice();
 });
 ipcMain.on("guide:voice-stop", event => { assertOverlay(event); stopVoice(); });
+ipcMain.handle("guide:new-topic", event => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceTask || watch.active ||
+      computer.status().enabled) throw new Error("Finish the current Screen Guide turn first.");
+  clearDesktopPointer();
+  screenConversation = new ScreenConversation();
+});
 ipcMain.handle("guide:desktop-pointer", async event => {
   assertOverlay(event);
   const pin = pendingPin;
@@ -381,6 +391,7 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
   const data = screenQuestion(question, jpeg);
   const panel = overlay;
   const sourceId = sharingWindow;
+  const conversation = screenConversation;
   clearDesktopPointer();
   const pointerCapture = pointerEpoch;
   const started = Date.now();
@@ -400,7 +411,12 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
       if (mode !== "point" && overlay === panel && !panel.isDestroyed() && guideTask === task && !task.signal.aborted) {
         panel.webContents.send("guide:delta", delta);
       }
-    }, undefined, mode);
+    }, undefined, mode, conversation?.snapshot());
+    task.signal.throwIfAborted();
+    if (overlay !== panel || screenConversation !== conversation || sharingWindow !== sourceId) {
+      throw new Error("Window sharing stopped.");
+    }
+    if (mode === "ask") conversation?.remember(data.question, answer);
     if (mode !== "point") return { text: answer, point: null };
     const result = parsePointer(answer);
     const anchor = geometry && dimensions && result.point && matchingFrame(geometry, dimensions)

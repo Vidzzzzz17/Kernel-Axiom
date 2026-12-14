@@ -124,6 +124,27 @@ const http = require('node:http');
     if (data.length !== 1 || !data[0].startsWith('/9j/')) throw new Error('No real JPEG frame reached the model');
     const dimensions = await app.evaluate(({ nativeImage }, frame) => nativeImage.createFromBuffer(Buffer.from(frame, 'base64')).getSize(), data[0]);
     if (dimensions.width < 100 || dimensions.height < 100) throw new Error('Frame could not be decoded');
+    const askFinished = () => command.getByText('Sharing on · Answer reflects the frame you asked about', { exact: true }).waitFor();
+    const askText = command.getByRole('textbox', { name: 'Question about the window' });
+    const askButton = command.getByRole('button', { name: 'Ask about this frame', exact: true });
+    await askFinished();
+    await askText.fill('Where is it?');
+    await askButton.click();
+    await askFinished();
+    const followup = requests.filter(row => row.path === '/api/chat').at(-1).body.messages;
+    if (followup[1]?.content !== 'What is open?' || followup[2]?.content !== 'Fixture visual reply' ||
+        followup.at(-1).content !== 'Where is it?' || followup.flatMap(row => row.images || []).length !== 1) {
+      throw new Error('Follow-up did not send bounded text and exactly one fresh frame');
+    }
+    await command.getByRole('button', { name: 'New topic', exact: true }).click();
+    await command.getByText('New topic · The window is still shared locally.', { exact: true }).waitFor();
+    await askText.fill('Start fresh');
+    await askButton.click();
+    await askFinished();
+    if (requests.filter(row => row.path === '/api/chat').at(-1).body.messages.length !== 2) {
+      throw new Error('New topic retained previous context');
+    }
+    console.log('Windows follow-ups and New topic verified with a stub local model.');
     await command.getByRole('button', { name: 'Watch · 2 min', exact: true }).click();
     await command.getByText('Watch on · Latest sampled frame', { exact: true }).waitFor();
     await command.getByRole('button', { name: 'Stop Watch', exact: true }).click();
@@ -143,7 +164,7 @@ const http = require('node:http');
     const marker = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w =>
       w.getTitle() === 'Axiom Desktop Pointer' && w.isVisible() && !w.isFocusable()));
     if (!marker) throw new Error('A separate non-focusable native desktop pointer was not shown');
-    if (requests.filter(row => row.path === '/api/chat').length !== 3) throw new Error('Unexpected Ask/Watch/Point frame count');
+    if (requests.filter(row => row.path === '/api/chat').length !== 5) throw new Error('Unexpected Ask/Watch/Point frame count');
     await poster.evaluate(video => { window.testCaptureTrack = video.srcObject.getVideoTracks()[0]; });
     await command.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     if (await poster.evaluate(video => Boolean(video.srcObject) || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
