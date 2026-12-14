@@ -3,6 +3,7 @@ const { _electron: electron } = require('../.smoke-tools/node_modules/playwright
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const http = require('node:http');
 
 (async () => {
   const app = await electron.launch({
@@ -11,6 +12,7 @@ const { spawn } = require('node:child_process');
   });
   let page;
   let fixture;
+  let localModel;
   try {
     page = await app.firstWindow();
     page.setDefaultTimeout(20000);
@@ -83,6 +85,46 @@ const { spawn } = require('node:child_process');
       fixture.once('error', error => { clearTimeout(timeout); reject(error); });
       fixture.once('exit', code => { clearTimeout(timeout); reject(new Error('Fixture exited before readiness: ' + code)); });
     });
+    // Exercise the real app-window capture. Stub only the loopback model
+    // to keep CI offline and deterministic, never the video frames.
+    const requests = [];
+    localModel = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      requests.push({ path: req.url, body });
+      if (req.method !== 'POST' || body.model !== 'qwen3.5:2b') { res.writeHead(400).end(); return; }
+      if (req.url === '/api/show') { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"capabilities":["vision"]}'); return; }
+      if (req.url === '/api/chat') {
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        res.end('{"message":{"content":"Fixture visual reply"}}\n{"done":true}\n');
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve, reject) => localModel.once('error', reject).listen(11434, '127.0.0.1', resolve));
+    command = await openOverlay();
+    await command.getByRole('button', { name: 'Screen Guide', exact: true }).click();
+    await command.getByLabel('Window to share').selectOption({ label: 'Axiom Automation Fixture' });
+    await command.getByRole('button', { name: 'Share window', exact: true }).click();
+    await command.getByText('Sharing: Axiom Automation Fixture', { exact: true }).waitFor();
+    const poster = command.locator('video');
+    await command.waitForFunction(() => document.querySelector('video')?.videoWidth > 0);
+    if (requests.length) throw new Error('Screen Guide sent data before a question was asked');
+    if (!await poster.evaluate(video => video.srcObject.getVideoTracks().length === 1 && video.srcObject.getAudioTracks().length === 0)) throw new Error('Sharing was not video-only');
+    await command.getByRole('textbox', { name: 'Question about the window' }).fill('What is open?');
+    await command.getByRole('button', { name: 'Ask about this frame', exact: true }).click();
+    await command.getByText('Fixture visual reply', { exact: true }).waitFor();
+    if (requests.map(row => row.path).join(',') !== '/api/show,/api/chat') throw new Error('Unexpected local requests');
+    const data = requests[1].body.messages.at(-1).images;
+    if (data.length !== 1 || !data[0].startsWith('/9j/')) throw new Error('No real JPEG frame reached the model');
+    const dimensions = await app.evaluate(({ nativeImage }, frame) => nativeImage.createFromBuffer(Buffer.from(frame, 'base64')).getSize(), data[0]);
+    if (dimensions.width < 100 || dimensions.height < 100) throw new Error('Frame could not be decoded');
+    await poster.evaluate(video => { window.testCaptureTrack = video.srcObject.getVideoTracks()[0]; });
+    await command.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+    if (await poster.evaluate(video => video.srcObject || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
+    await expectOverlayClose(command, () => command.getByRole('button', { name: 'Stop and close PC Command', exact: true }).click());
+    console.log('Screen Guide captured the selected Windows fixture, sent one JPEG only after Ask, and stopped its video track.');
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('button', { name: 'Enable PC control' }).click();
     await page.getByRole("button", { name: "Disable PC control" }).waitFor();
@@ -134,5 +176,5 @@ const { spawn } = require('node:child_process');
       await page.screenshot({ path: 'release/smoke/failure.png' }).catch(() => undefined);
     }
     throw error;
-  } finally { fixture?.kill(); await app.close(); }
+  } finally { localModel?.close(); localModel?.closeAllConnections(); fixture?.kill(); await app.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
