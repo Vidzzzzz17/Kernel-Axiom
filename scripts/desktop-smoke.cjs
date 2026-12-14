@@ -32,12 +32,20 @@ const { spawn } = require('node:child_process');
         w.webContents.getURL().endsWith('/overlay.html') && w.isAlwaysOnTop()))) throw new Error('PC Command is not floating');
       return panel;
     };
+    const expectOverlayClose = async (panel, trigger) => {
+      const closed = panel.waitForEvent('close', { timeout: 5000 });
+      await Promise.all([closed, trigger().catch(error => {
+        // A real native window can close before Playwright receives the
+        // input acknowledgement. The separate close event must still arrive.
+        if (!/Target page, context or browser has been closed/.test(error.message)) throw error;
+      })]);
+    };
     let command = await openOverlay();
     await command.getByRole('textbox', { name: 'PC command draft' }).fill('Type hello in the fixture');
     if (!await command.getByRole('button', { name: 'Send', exact: true }).isDisabled()) throw new Error('PC Command bypassed native access');
     if (await command.evaluate(() => !!window.kernel || typeof window.require !== 'undefined')) throw new Error('PC Command has an unrestricted bridge');
     await command.keyboard.press('Escape');
-    await Promise.all([command.waitForEvent('close'), command.keyboard.press('Escape')]);
+    await expectOverlayClose(command, () => command.keyboard.press('Escape'));
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     const modal = page.getByRole('dialog', { name: 'Set up your assistant' });
     await modal.waitFor();
@@ -84,7 +92,7 @@ const { spawn } = require('node:child_process');
     await command.getByRole('textbox', { name: 'PC command draft' }).fill('Inspect the fixture');
     if (!await command.getByRole('button', { name: 'Send', exact: true }).isEnabled()) throw new Error('PC Command did not recognize the enabled session');
     await command.screenshot({ path: 'release/smoke/pc-command-overlay.png' });
-    await Promise.all([command.waitForEvent('close'), command.getByRole('button', { name: 'Stop PC', exact: true }).click()]);
+    await expectOverlayClose(command, () => command.getByRole('button', { name: 'Stop PC', exact: true }).click());
     if ((await page.evaluate(() => window.kernel.computer.status())).enabled) throw new Error('PC Command stop did not revoke input');
     const enabled = await page.evaluate(() => window.kernel.computer.enable());
     if (!enabled.enabled) throw new Error('Native PC session did not enable');
