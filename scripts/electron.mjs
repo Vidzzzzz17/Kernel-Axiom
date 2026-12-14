@@ -13,7 +13,7 @@ const run = (cmd, args, env = {}) => {
 };
 
 await build({
-  entryPoints: ["electron/main.ts", "electron/preload.ts"],
+  entryPoints: ["electron/main.ts", "electron/preload.ts", "electron/overlay-preload.ts"],
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -27,6 +27,7 @@ mkdirSync("build", { recursive: true });
 copyFileSync("src/assets/kernel-logo.png", "build/icon.png");
 copyFileSync("src/assets/kernel-logo.png", "build/tray.png");
 copyFileSync("electron/computer.ps1", "dist-electron/computer.ps1");
+for (const name of ["overlay.html", "overlay.js"]) copyFileSync("electron/" + name, "dist-electron/" + name);
 
 if (mode === "dev") run("npx", ["electron", "."]);
 if (mode === "build") {

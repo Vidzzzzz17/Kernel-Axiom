@@ -2,6 +2,18 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("kernel", {
   computer: {
+    openOverlay: () => ipcRenderer.invoke("computer:overlay"),
+    setOverlayState: (state: unknown) => ipcRenderer.invoke("computer:overlay-state", state),
+    onOverlayCommand: (callback: (text: string) => void) => {
+      const listener = (_event: unknown, text: string) => callback(text);
+      ipcRenderer.on("computer:overlay-command", listener);
+      return () => ipcRenderer.removeListener("computer:overlay-command", listener);
+    },
+    onOverlaySetup: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on("computer:overlay-setup", listener);
+      return () => ipcRenderer.removeListener("computer:overlay-setup", listener);
+    },
     status: () => ipcRenderer.invoke("computer:status"),
     enable: () => ipcRenderer.invoke("computer:enable"),
     stop: () => ipcRenderer.invoke("computer:stop"),

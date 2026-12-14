@@ -4,6 +4,10 @@
  */
 export interface KernelBridge {
   computer?: {
+    openOverlay(): Promise<void>;
+    setOverlayState(state: { running: boolean; blocked: boolean; pending: boolean; label: string; reply: string }): Promise<void>;
+    onOverlayCommand(callback: (text: string) => void): () => void;
+    onOverlaySetup(callback: () => void): () => void;
     status(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
     enable(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
     stop(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;

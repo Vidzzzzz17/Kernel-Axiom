@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog } from "electron";
+import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog, screen, session } from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,9 +18,22 @@ let quitting = false;
 let workspaceRoot: string | null = null;
 const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid);
 let controlEpoch = 0;
+let overlay: BrowserWindow | null = null;
+let overlayState = { running: false, blocked: false, pending: false, label: "", reply: "" };
+const overlayUrl = pathToFileURL(path.join(__dirname, "overlay.html")).href;
+const overlaySnapshot = () => ({ ...overlayState, enabled: computer.status().enabled });
+const publishOverlay = () => {
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.send("overlay:state", overlaySnapshot());
+};
+function assertOverlay(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
+  if (!overlay || event.sender !== overlay.webContents || event.senderFrame !== overlay.webContents.mainFrame ||
+      event.senderFrame.url !== overlayUrl) throw new Error("Untrusted PC overlay request.");
+}
 function stopComputer() {
   controlEpoch++;
   const status = computer.stop();
+  overlayState = { running: false, blocked: false, pending: false, label: "", reply: "" };
+  publishOverlay();
   win?.webContents.send("computer:stopped");
   return status;
 }
@@ -111,12 +124,36 @@ function createWindow() {
 }
 
 function openPcCommand() {
-  if (computer.status().busy) {
-    stopComputer();
-    showWindow();
-    return;
-  }
-  showWindow(true);
+  if (process.platform !== "win32") return;
+  if (overlay) { overlay.close(); return; }
+  const { x, y, width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const isolated = session.fromPartition("axiom-pc-overlay");
+  isolated.setPermissionRequestHandler((wc, permission, callback, details) =>
+    callback(wc === overlay?.webContents && permission === "media" && details.isMainFrame &&
+      details.requestingUrl === overlayUrl && "mediaTypes" in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio"));
+  isolated.setPermissionCheckHandler((wc, permission, _origin, details) =>
+    wc === overlay?.webContents && permission === "media" && details.isMainFrame && details.mediaType === "audio");
+  const panel = new BrowserWindow({
+    x: x + Math.max(0, width - 418), y: y + Math.max(0, height - 261),
+    width: 398, height: 241, frame: false, transparent: true, resizable: false,
+    alwaysOnTop: true, skipTaskbar: true, show: false,
+    webPreferences: { preload: path.join(__dirname, "overlay-preload.cjs"), session: isolated,
+      sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false },
+  });
+  overlay = panel;
+  panel.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  panel.webContents.on("will-navigate", event => event.preventDefault());
+  panel.webContents.on("render-process-gone", () => panel.destroy());
+  panel.once("ready-to-show", () => { if (!panel.isDestroyed()) panel.show(); });
+  panel.on("closed", () => {
+    if (overlay === panel) { overlay = null; stopComputer(); }
+  });
+  void panel.loadURL(overlayUrl).catch(() => { if (!panel.isDestroyed()) panel.destroy(); });
+}
+
+function dismissPcCommand() {
+  if (overlay) overlay.close();
+  else stopComputer();
 }
 
 function showWindow(focusBar = false) {
@@ -147,7 +184,7 @@ app.whenReady().then(() => {
     Menu.buildFromTemplate([
       { label: "Open Kernel Axiom", click: () => showWindow() },
       ...(process.platform === "win32" ? [{ label: "PC Command", click: () => openPcCommand() }] : []),
-      { label: "Stop PC control", click: () => { stopComputer(); showWindow(); } },
+      { label: "Stop PC control", click: dismissPcCommand },
       { type: "separator" },
       { label: "Quit", click: () => { quitting = true; app.quit(); } },
     ]),
@@ -160,7 +197,7 @@ app.whenReady().then(() => {
     else showWindow(true);
   });
 
-  globalShortcut.register("Control+Alt+Escape", () => { stopComputer(); showWindow(); });
+  globalShortcut.register("Control+Alt+Escape", dismissPcCommand);
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
@@ -173,6 +210,32 @@ app.on("window-all-closed", () => {
 /* ---------- IPC ---------- */
 const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
   ipcMain.handle(channel, (event, ...args) => { assertSender(event); return listener(event, ...args); });
+handle("computer:overlay", () => { openPcCommand(); });
+handle("computer:overlay-state", (_event, value: typeof overlayState) => {
+  overlayState = {
+    running: value?.running === true, blocked: value?.blocked === true, pending: value?.pending === true,
+    label: typeof value?.label === "string" ? value.label.slice(0, 180) : "",
+    reply: typeof value?.reply === "string" ? value.reply.slice(-240) : "",
+  };
+  publishOverlay();
+});
+ipcMain.handle("overlay:state", event => { assertOverlay(event); return overlaySnapshot(); });
+ipcMain.handle("overlay:send", (event, value: unknown) => {
+  assertOverlay(event);
+  if (!win || !computer.status().enabled || overlayState.blocked || typeof value !== "string" ||
+      !value.trim() || value.length > 2000) throw new Error("PC command is unavailable.");
+  win.webContents.send("computer:overlay-command", value.trim());
+});
+ipcMain.on("overlay:setup", event => {
+  assertOverlay(event);
+  showWindow();
+  win?.webContents.send("computer:overlay-setup");
+});
+ipcMain.on("overlay:review", event => {
+  assertOverlay(event);
+  showWindow();
+});
+ipcMain.on("overlay:stop", event => { assertOverlay(event); dismissPcCommand(); });
 handle("computer:status", () => computer.status());
 handle("computer:enable", async () => {
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
@@ -184,16 +247,23 @@ handle("computer:enable", async () => {
     detail: "Visible app text can be sent to your selected AI provider after approval. Clicks, typing and shortcuts ask first. Press Ctrl+Alt+Escape to stop. Access resets when you close or reload Axiom.",
   });
   if (answer.response !== 1 || epoch !== controlEpoch) return computer.status();
-  return computer.enable();
+  const status = computer.enable();
+  publishOverlay();
+  return status;
 });
 handle("computer:stop", () => stopComputer());
 handle("computer:execute", async (_event, action: unknown) => {
   if (!computer.status().enabled) throw new Error("Enable PC control first.");
   if (computer.status().busy) throw new Error("A computer action is already running.");
   const visible = !!win?.isVisible();
+  const panel = overlay;
   win?.hide();
+  panel?.hide();
   try { return await computer.execute(action); }
-  finally { if (visible && !quitting) showWindow(); }
+  finally {
+    if (!quitting && panel && overlay === panel && !panel.isDestroyed()) panel.showInactive();
+    else if (visible && !quitting && !panel) showWindow();
+  }
 });
 ipcMain.on("win:minimize", (e) => { assertSender(e); win?.minimize(); });
 ipcMain.on("win:toggle-maximize", (e) => { assertSender(e); win?.isMaximized() ? win.unmaximize() : win?.maximize(); });
