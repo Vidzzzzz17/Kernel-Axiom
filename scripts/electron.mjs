@@ -26,7 +26,7 @@ await build({
 mkdirSync("build", { recursive: true });
 copyFileSync("src/assets/kernel-logo.png", "build/icon.png");
 copyFileSync("src/assets/kernel-logo.png", "build/tray.png");
-for (const name of ["computer.ps1", "windows-voice.ps1"]) copyFileSync("electron/" + name, "dist-electron/" + name);
+for (const name of ["computer.ps1", "windows-voice.ps1", "window-geometry.ps1"]) copyFileSync("electron/" + name, "dist-electron/" + name);
 for (const name of ["overlay.html", "overlay.js"]) copyFileSync("electron/" + name, "dist-electron/" + name);
 
 if (mode === "dev") run("npx", ["electron", "."]);

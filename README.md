@@ -85,8 +85,11 @@ The same floating panel includes:
   fixed instruction. At most eight frames, one request at a time and no more
   often than every ten seconds. Stop Watch ends model requests but keeps the
   local preview visible; Stop sharing ends both.
-- **Point**: draw an approximate marker on the specific captured frame, never
-  on the live app or as a mouse action. Click the annotated frame to go live.
+- **Point**: draw an approximate marker on the captured frame. Choose **Show on
+  desktop** for a brief click-through ring over the actual app. Axiom checks
+  that the original window, its size and location still match and that the target
+  spot is not covered. If it cannot confirm the match, the preview remains the
+  fallback. The ring never clicks or focuses a window.
 - **Dictate locally** and **Read aloud**: separate, manual Windows desktop
   speech input/output. Dictation requires an installed Windows desktop speech
   pack and a microphone, listens for one utterance, and fills a draft only.
@@ -94,6 +97,5 @@ The same floating panel includes:
   normal PC approval workflow. Frames and model replies do not transfer.
 
 This is not full Skydive parity. The model samples frames rather than taking a
-continuous video/audio stream. Pointers are limited to the captured frame,
-voice is not full duplex, and the model never turns a vision pointer into a
-click. Performance depends on the Windows machine and model.
+continuous video/audio stream. Desktop pointers require a separate action,
+voice is not full duplex, and the model never turns a vision pointer into a click. Performance depends on the Windows machine and model.

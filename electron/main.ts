@@ -9,6 +9,7 @@ import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion } from "./screen-guide";
 import { ScreenWatch, parsePointer } from "./screen-watch";
 import { windowsVoice } from "./windows-voice";
+import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const isDev = !app.isPackaged;
@@ -32,6 +33,43 @@ function assertOverlay(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEven
   if (!overlay || event.sender !== overlay.webContents || event.senderFrame !== overlay.webContents.mainFrame ||
       event.senderFrame.url !== overlayUrl) throw new Error("Untrusted PC overlay request.");
 }
+let hoverRing: BrowserWindow | undefined;
+let pendingPin: { source: string; panel: BrowserWindow; anchor: PointerAnchor; expires: number } | undefined;
+let pointerEpoch = 0;
+const nativeGeometry = () => path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "window-geometry.ps1");
+function clearDesktopPointer() {
+  pointerEpoch++;
+  const ring = hoverRing;
+  hoverRing = undefined;
+  pendingPin = undefined;
+  if (ring && !ring.isDestroyed()) ring.destroy();
+}
+async function showDesktopPointer(point: PhysicalPoint, epoch: number) {
+  const center = screen.screenToDipPoint(point);
+  const size = 68;
+  const marker = new BrowserWindow({
+    x: center.x - size / 2, y: center.y - size / 2, width: size, height: size,
+    title: "Axiom Desktop Pointer", frame: false, transparent: true, show: false, focusable: false,
+    alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false },
+  });
+  hoverRing = marker;
+  marker.setIgnoreMouseEvents(true);
+  marker.setContentProtection(true);
+  marker.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  marker.webContents.on("will-navigate", event => event.preventDefault());
+  marker.once("closed", () => { if (hoverRing === marker) hoverRing = undefined; });
+  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Axiom Desktop Pointer</title><style>html,body{background:transparent;margin:0}div{position:absolute;inset:7px;border:4px solid #ffe45b;border-radius:100%;box-shadow:0 0 0 2px #202020,0 2px 10px #0008}span{position:absolute;top:31px;left:31px;width:6px;height:6px;border-radius:100%;background:#ffe45b;box-shadow:0 0 0 1px #202020}</style><div></div><span></span>`;
+  try {
+    await marker.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+    if (epoch !== pointerEpoch || marker.isDestroyed()) return;
+    marker.showInactive();
+    setTimeout(() => { if (!marker.isDestroyed()) marker.destroy(); }, 1600);
+  } catch {
+    if (!marker.isDestroyed()) marker.destroy();
+    throw new Error("Couldn’t draw the desktop pointer.");
+  }
+}
 let selectedWindow: { id: string; panel: BrowserWindow; expires: number } | undefined;
 let sharingWindow: string | undefined;
 let guideTask: AbortController | undefined;
@@ -44,6 +82,7 @@ const windowSources = async () => (await desktopCapturer.getSources({
 })).filter(source => source.id.startsWith("window:") && source.name.trim() &&
   !/^(Kernel Axiom|Axiom PC Command)$/i.test(source.name.trim()));
 function stopScreenGuide() {
+  clearDesktopPointer();
   selectedWindow = undefined;
   sharingWindow = undefined;
   stopWatch();
@@ -313,7 +352,21 @@ ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown) => {
   } finally { if (voiceTask === task) voiceTask = undefined; }
 });
 ipcMain.on("guide:voice-stop", event => { assertOverlay(event); stopVoice(); });
-ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode: unknown) => {
+ipcMain.handle("guide:desktop-pointer", async event => {
+  assertOverlay(event);
+  const pin = pendingPin;
+  if (!pin || !overlay?.isFocused() || pin.panel !== overlay || pin.source !== sharingWindow || guideTask ||
+    computer.status().enabled || Date.now() > pin.expires) throw new Error("The desktop pointer expired. Run Point again.");
+  pendingPin = undefined;
+  const epoch = ++pointerEpoch;
+  const actual = await getWindowGeometry(nativeGeometry(), pin.source, pin.anchor.point).catch(() => null);
+  if (epoch !== pointerEpoch || !actual || overlay !== pin.panel || !overlay.isFocused() || sharingWindow !== pin.source ||
+      Date.now() > pin.expires || !canShowPin(pin.anchor, actual)) {
+    throw new Error("That spot is covered or the window moved. Keep it visible and run Point again.");
+  }
+  await showDesktopPointer(pin.anchor.point, epoch);
+});
+ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode: unknown, size: unknown) => {
   assertOverlay(event);
   if (!overlay || !sharingWindow || guideTask || computer.status().enabled ||
       (mode !== "ask" && mode !== "watch" && mode !== "point") ||
@@ -323,6 +376,10 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
   const data = screenQuestion(question, jpeg);
   const panel = overlay;
   const sourceId = sharingWindow;
+  clearDesktopPointer();
+  const pointerCapture = pointerEpoch;
+  const started = Date.now();
+  const dimensions = size as { width: number; height: number } | null;
   if (mode === "watch") watch.take(sourceId, data.question);
   const task = new AbortController();
   guideTask = task;
@@ -331,12 +388,23 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
     if (!(await windowSources()).some(source => source.id === sourceId)) throw new Error("The shared window is no longer available.");
     task.signal.throwIfAborted();
     if (overlay !== panel || sharingWindow !== sourceId) throw new Error("Window sharing stopped.");
+    const geometry = mode === "point" && dimensions && typeof dimensions === "object"
+      ? await getWindowGeometry(nativeGeometry(), sourceId).catch(() => null) : null;
+    task.signal.throwIfAborted();
     const answer = await guideFromFrame(data.question, data.jpeg, task.signal, delta => {
       if (mode !== "point" && overlay === panel && !panel.isDestroyed() && guideTask === task && !task.signal.aborted) {
         panel.webContents.send("guide:delta", delta);
       }
     }, undefined, mode);
-    return mode === "point" ? parsePointer(answer) : { text: answer, point: null };
+    if (mode !== "point") return { text: answer, point: null };
+    const result = parsePointer(answer);
+    const anchor = geometry && dimensions && result.point && matchingFrame(geometry, dimensions)
+      ? pinPoint(geometry, dimensions, result.point) : null;
+    if (anchor && !task.signal.aborted && pointerCapture === pointerEpoch && sharingWindow === sourceId && overlay === panel &&
+        Date.now() < started + 120000) {
+      pendingPin = { source: sourceId, panel, anchor, expires: Math.min(Date.now() + 15000, started + 120000) };
+    }
+    return { ...result, desktop: Boolean(pendingPin) };
   } catch (error) {
     if (task.signal.aborted) throw new Error("Screen Guide request stopped or timed out.");
     throw error;

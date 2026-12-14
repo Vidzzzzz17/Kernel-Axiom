@@ -107,6 +107,7 @@ const guideRead = byId("guide-read");
 let watching;
 let voiceMode;
 let pointer = false;
+const desktopPoint = byId("guide-desktop-point");
 let guideStream;
 let guideBusy = false;
 let guideRevision = 0;
@@ -218,6 +219,7 @@ api.guide?.onDelta(delta => {
 });
 function clearPointer() {
   pointer = false;
+  desktopPoint.hidden = true;
   guideFrame.width = guideFrame.height = 0;
 }
 guideFrame.addEventListener("click", () => { clearPointer(); guideButtons(); });
@@ -254,7 +256,8 @@ async function requestFrame(mode, watchState) {
   try {
     ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
     const bytes = canvas.toDataURL("image/jpeg", 0.75).split(",")[1];
-    const answer = await api.guide.ask((watchState?.question || question.value).trim(), bytes, mode);
+    const answer = await api.guide.ask((watchState?.question || question.value).trim(), bytes, mode,
+      mode === "point" ? { width: preview.videoWidth, height: preview.videoHeight } : undefined);
     if (revision !== guideRevision) return;
     guideResult.hidden = false;
     guideResult.textContent = answer.text;
@@ -269,6 +272,7 @@ async function requestFrame(mode, watchState) {
       drawing.strokeStyle = "#fde047";
       drawing.stroke();
       pointer = true;
+      desktopPoint.hidden = !answer.desktop;
     }
     guideStatus.textContent = pointer ? "Sharing on · Approximate pointer on a saved-in-memory frame" :
       watching ? "Watch on · Latest sampled frame" : "Sharing on · Answer reflects the frame you asked about";
@@ -344,4 +348,15 @@ byId("guide-control").addEventListener("click", () => {
   clearGuide(true);
   if (handoff) { draft.value = handoff; render(); }
   api.setup();
+});
+
+desktopPoint.addEventListener("click", async () => {
+  desktopPoint.hidden = true;
+  const revision = guideRevision;
+  try {
+    await api.guide.desktopPointer();
+    if (revision === guideRevision) guideStatus.textContent = "Approximate pointer shown on the shared app";
+  } catch (error) {
+    if (revision === guideRevision) guideStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  }
 });
