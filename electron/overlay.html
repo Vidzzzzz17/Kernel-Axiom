@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axiom PC Command</title>
+<style>
+:root{color-scheme:dark;font:13px "Segoe UI",sans-serif;color:#f7f6f4;background:transparent}
+*{box-sizing:border-box}body{margin:0;background:#20201f;border:1px solid #484744;border-radius:17px;overflow:hidden;height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 7px;-webkit-app-region:drag}
+h1{font-size:13px;letter-spacing:.02em;margin:0}.brand{display:flex;align-items:center;gap:8px}.mark{width:8px;height:8px;border-radius:50%;background:#a4a19d}
+[data-ready=true] .mark{background:#a8d8bb}.close{padding:2px 9px;font-size:17px}
+main{padding:0 14px 10px}p{margin:0}.status{color:#d4d0c9;font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+textarea{font:inherit;margin-top:8px;width:100%;background:#292927;border:1px solid #52504d;border-radius:9px;resize:none;color:inherit;padding:8px 9px}
+.actions{display:flex;gap:6px;margin-top:8px;align-items:center}
+.reply{white-space:pre-line;overflow:auto;max-height:49px;margin-top:5px;border-left:2px solid #9faaa0;padding-left:6px;color:#d8d8d3;font-size:11px}.hint{color:#c1bdb6;font-size:10px;margin-top:8px;line-height:14px}
+button{font:inherit;color:inherit;border:1px solid #55524e;border-radius:8px;padding:5px 8px;background:#30302f;cursor:pointer;-webkit-app-region:no-drag}
+button:hover{background:#45443f}button:focus-visible,textarea:focus-visible{outline:2px solid #a8d8bb;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}button[hidden]{display:none}.send{margin-left:auto;color:#232323;background:#eeebe5}.send:hover{background:#fff}
+</style>
+<header><div class="brand"><span class="mark" aria-hidden="true"></span><h1>PC Command</h1></div><button class="close" id="close" aria-label="Stop and close PC Command">×</button></header>
+<main>
+  <p role="status" class="status" id="status">Connecting to Axiom…</p>
+  <textarea rows="2" maxlength="2000" id="draft" aria-label="PC command draft" placeholder="Tell Axiom what to do…"></textarea>
+  <p class="reply" id="reply" hidden></p>
+  <div class="actions">
+    <button id="setup" hidden>PC setup</button>
+    <button id="review" hidden>Review</button>
+    <button id="mic" hidden>Dictate</button>
+    <button id="stop">Stop PC</button>
+    <button class="send" id="send" disabled>Send</button>
+  </div>
+  <p class="hint" id="hint">Ctrl+Alt+Esc stops PC control immediately.</p>
+</main>
+<script src="overlay.js"></script>
+</html>

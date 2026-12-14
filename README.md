@@ -54,11 +54,20 @@ Before release, smoke-test the packaged app: onboarding, model connection, enabl
 
 ## PC Command on Windows
 
-Press **Ctrl+Space** or choose **PC Command** in the tray or in Axiom. The panel
-opens over the Axiom window, not over other apps. Type a request, or use **Dictate**
-when speech recognition is available. Dictation starts only when clicked and
-fills a draft without submitting it. Speech recognition can use an online OS or
-browser service. Enable PC control separately and review each inspection or action.
-While a task is running, **Steer** sends guidance through the existing agent loop.
-**Stop PC** or **Ctrl+Alt+Esc** revokes control; Escape closes the panel. The panel
-does not record the screen and does not add screenshot vision or a paid service.
+Press **Ctrl+Space** or choose **PC Command** in the tray or in Axiom. A draggable
+always-on-top panel opens over the current display without bringing the full Axiom
+window to the front. Enable access in **PC setup**, then type a request. **Dictate**
+fills a draft only when clicked, where system speech recognition is available;
+the speech service may be online. It stops when the panel loses focus.
+
+During a PC task, **Steer** queues your instruction for the next agent step; it
+does not interrupt an action already in progress. The panel shows task status and
+a short response. **Review** opens Axiom for per-action approval. Axiom temporarily
+hides the panel during native input so it cannot intercept the target click.
+**Stop PC**, the close button, pressing **Esc** twice, or **Ctrl+Alt+Esc** revoke
+PC control. You can toggle the panel with **Ctrl+Space**.
+
+This is not full Skydive parity. Axiom uses the Windows accessibility tree, not
+live screen video. It cannot mark up the desktop, provide full-duplex voice, or
+match Skydive’s latency without a separately verified model path. The overlay
+adds no paid service and does not capture or upload screen images.
