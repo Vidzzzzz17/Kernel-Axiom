@@ -351,6 +351,11 @@ ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown) => {
     return await windowsVoice(script, mode, mode === "listen" ? "" : text, task.signal);
   } finally { if (voiceTask === task) voiceTask = undefined; }
 });
+ipcMain.on("guide:cancel-request", event => {
+  assertOverlay(event);
+  if (!watch.active) guideTask?.abort();
+  stopVoice();
+});
 ipcMain.on("guide:voice-stop", event => { assertOverlay(event); stopVoice(); });
 ipcMain.handle("guide:desktop-pointer", async event => {
   assertOverlay(event);

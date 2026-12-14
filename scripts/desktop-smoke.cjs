@@ -207,4 +207,4 @@ const http = require('node:http');
     try { await Promise.race([app.close(), new Promise(resolve => { timeout = setTimeout(() => { app.process().kill(); resolve(); }, 6000); })]); }
     finally { clearTimeout(timeout); clearTimeout(watchdog); }
   }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().then(() => process.exit(0), error => { console.error(error); process.exit(1); });

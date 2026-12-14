@@ -90,6 +90,10 @@ The same floating panel includes:
   that the original window, its size and location still match and that the target
   spot is not covered. If it cannot confirm the match, the preview remains the
   fallback. The ring never clicks or focuses a window.
+- **Ask by voice**: one click records a single question, sends one current frame
+  to local Ollama, and reads the answer back using Windows speech. Press **Esc**
+  or **Interrupt** to stop the turn without ending screen sharing; moving focus
+  away also interrupts the voice turn. No always-on microphone.
 - **Dictate locally** and **Read aloud**: separate, manual Windows desktop
   speech input/output. Dictation requires an installed Windows desktop speech
   pack and a microphone, listens for one utterance, and fills a draft only.

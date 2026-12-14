@@ -65,6 +65,7 @@ window.addEventListener("keydown", (event) => {
   if (performance.now() < escapeUntil) { stop(); return; }
   escapeUntil = performance.now() + 1000;
   stopSpeech();
+  interruptGuide();
   hint.textContent = "Press Esc again to stop and close.";
 });
 mic.addEventListener("click", () => {
@@ -104,8 +105,13 @@ const guideWatch = byId("guide-watch");
 const guidePoint = byId("guide-point");
 const guideDictate = byId("guide-dictate");
 const guideRead = byId("guide-read");
+const guideVoiceAsk = byId("guide-voice-ask");
+const guideInterrupt = byId("guide-interrupt");
+let voiceTurn;
+let frameRequest;
 let watching;
 let voiceMode;
+let manualVoiceInterrupted = false;
 let pointer = false;
 const desktopPoint = byId("guide-desktop-point");
 let guideStream;
@@ -120,21 +126,25 @@ function guideButtons() {
   guideStop.hidden = question.hidden = guideAsk.hidden = byId("guide-tools").hidden = !sharing;
   preview.hidden = !sharing || pointer;
   guideFrame.hidden = !sharing || !pointer;
-  question.readOnly = !!watching || voiceMode === "listen";
-  guideAsk.disabled = !sharing || !!track?.muted || !question.value.trim() ||
-    !preview.videoWidth || guideBusy || !!watching || voiceMode === "listen";
+  const frameReady = sharing && !track.muted && !!preview.videoWidth;
+  question.readOnly = !!watching || !!voiceTurn || voiceMode === "listen";
+  guideAsk.disabled = !frameReady || !question.value.trim() || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guidePoint.disabled = guideAsk.disabled;
   guideWatch.disabled = !watching && guideAsk.disabled;
   guideWatch.textContent = watching ? "Stop Watch" : "Watch · 2 min";
-  guideDictate.disabled = !!watching || guideBusy || voiceMode === "speak";
+  guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
+  guideInterrupt.hidden = !sharing || !(frameRequest || voiceTurn || voiceMode || watching);
+  guideInterrupt.disabled = !!(frameRequest?.cancelled || voiceTurn?.cancelled);
+  guideDictate.disabled = !!watching || guideBusy || !!voiceTurn || voiceMode === "speak";
   guideDictate.textContent = voiceMode === "listen" ? "Stop listening" : "Dictate locally";
-  guideRead.disabled = !guideResult.textContent || guideBusy || voiceMode === "listen";
+  guideRead.disabled = !guideResult.textContent || guideBusy || !!voiceTurn || voiceMode === "listen";
   guideRead.textContent = voiceMode === "speak" ? "Stop reading" : "Read aloud";
 }
 function clearGuide(collapse, message, notify = true) {
   guideRevision++;
   if (watching) { clearTimeout(watching.timer); clearTimeout(watching.deadline); watching = undefined; }
   voiceMode = undefined;
+  voiceTurn = frameRequest = undefined;
   clearPointer();
   guideBusy = false;
   for (const track of guideStream?.getTracks() || []) track.stop();
@@ -213,7 +223,7 @@ guideStart.addEventListener("click", async () => {
   }
 });
 api.guide?.onDelta(delta => {
-  if (!guideStream || !guideBusy) return;
+  if (!guideStream || !frameRequest || frameRequest.cancelled) return;
   guideResult.hidden = false;
   guideResult.textContent += delta;
 });
@@ -228,14 +238,26 @@ function endWatch(message) {
   clearTimeout(watching.timer);
   clearTimeout(watching.deadline);
   watching = undefined;
+  frameRequest = undefined;
   guideRevision++;
   guideBusy = false;
   api.guide.watchStop();
   guideStatus.textContent = message || "Watch stopped. The window is still shared locally.";
   guideButtons();
 }
-async function requestFrame(mode, watchState) {
-  if (mode === "watch" ? watchState !== watching || guideBusy : guideAsk.disabled) return;
+function interruptGuide() {
+  if (watching) { endWatch(); return; }
+  if (!frameRequest && !voiceTurn && !voiceMode) return;
+  if (frameRequest) frameRequest.cancelled = true;
+  if (voiceTurn) voiceTurn.cancelled = true;
+  if (voiceMode) manualVoiceInterrupted = true;
+  api.guide.cancelRequest();
+  guideStatus.textContent = "Interrupted · The window is still shared locally.";
+  guideButtons();
+}
+async function requestFrame(mode, watchState, turn) {
+  if (mode === "watch" ? watchState !== watching || guideBusy :
+      turn ? turn !== voiceTurn || turn.cancelled || guideBusy : guideAsk.disabled) return;
   if (!preview.videoWidth || preview.srcObject?.getVideoTracks()[0]?.muted) {
     if (watchState === watching && watchState) endWatch("Watch stopped because the window is unavailable.");
     return;
@@ -248,6 +270,8 @@ async function requestFrame(mode, watchState) {
   canvas.height = Math.max(1, Math.floor(preview.videoHeight * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) { if (watchState) endWatch("Watch could not read a frame."); return; }
+  const request = { cancelled: false };
+  frameRequest = request;
   guideBusy = true;
   guideButtons();
   guideResult.textContent = "";
@@ -256,9 +280,9 @@ async function requestFrame(mode, watchState) {
   try {
     ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
     const bytes = canvas.toDataURL("image/jpeg", 0.75).split(",")[1];
-    const answer = await api.guide.ask((watchState?.question || question.value).trim(), bytes, mode,
+    const answer = await api.guide.ask((watchState?.question || turn?.question || question.value).trim(), bytes, mode,
       mode === "point" ? { width: preview.videoWidth, height: preview.videoHeight } : undefined);
-    if (revision !== guideRevision) return;
+    if (revision !== guideRevision || request.cancelled) return;
     guideResult.hidden = false;
     guideResult.textContent = answer.text;
     if (mode === "point" && answer.point) {
@@ -276,13 +300,15 @@ async function requestFrame(mode, watchState) {
     }
     guideStatus.textContent = pointer ? "Sharing on · Approximate pointer on a saved-in-memory frame" :
       watching ? "Watch on · Latest sampled frame" : "Sharing on · Answer reflects the frame you asked about";
+    return answer.text;
   } catch (error) {
-    if (revision !== guideRevision) return;
+    if (revision !== guideRevision || request.cancelled) return;
     const message = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
     if (watchState && watching === watchState) endWatch(message);
     else guideStatus.textContent = message;
   } finally {
     canvas.width = canvas.height = 0;
+    if (frameRequest === request) frameRequest = undefined;
     if (revision === guideRevision) {
       guideBusy = false;
       if (watchState && watching === watchState) {
@@ -319,15 +345,16 @@ guideWatch.addEventListener("click", async () => {
   }
 });
 async function handleVoice(mode) {
-  if (voiceMode === mode) { api.guide.voiceStop(); return; }
+  if (voiceMode === mode) { interruptGuide(); return; }
   if (voiceMode || !guideStream) return;
   const revision = guideRevision;
+  manualVoiceInterrupted = false;
   voiceMode = mode;
   if (mode === "listen") guideStatus.textContent = "Listening locally · One utterance";
   guideButtons();
   try {
     const result = await api.guide.voice(mode, mode === "speak" ? guideResult.textContent.slice(0, 700) : "");
-    if (revision !== guideRevision || mode !== "listen") return;
+    if (revision !== guideRevision || manualVoiceInterrupted || mode !== "listen") return;
     if (result) {
       question.value = [question.value.trim(), result].filter(Boolean).join(" ").slice(0, 1200);
       guideStatus.textContent = "Draft ready · Nothing sent";
@@ -335,14 +362,46 @@ async function handleVoice(mode) {
       guideStatus.textContent = "No speech recognized. You can still type.";
     }
   } catch (error) {
-    if (revision === guideRevision) guideStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+    if (revision === guideRevision && !manualVoiceInterrupted) guideStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
   } finally {
     if (revision === guideRevision) { voiceMode = undefined; guideButtons(); }
   }
 }
+async function askByVoice() {
+  if (guideVoiceAsk.disabled) return;
+  const turn = { cancelled: false, question: "" };
+  voiceTurn = turn;
+  const active = () => voiceTurn === turn && !turn.cancelled;
+  guideStatus.textContent = "Listening locally · Speak one question";
+  guideButtons();
+  try {
+    const heard = await api.guide.voice("listen", "");
+    if (!active()) return;
+    turn.question = String(heard || "").trim().slice(0, 1200);
+    if (!turn.question) {
+      guideStatus.textContent = "No question recognized. Try again or type it.";
+      return;
+    }
+    question.value = turn.question;
+    const answer = await requestFrame("ask", undefined, turn);
+    if (!active() || !answer?.trim()) return;
+    if (!document.hasFocus()) return;
+    guideStatus.textContent = "Speaking locally · Esc to interrupt";
+    await api.guide.voice("speak", answer.slice(0, 700));
+    if (active()) guideStatus.textContent = "Sharing on · Voice reply finished";
+  } catch (error) {
+    if (active()) guideStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  } finally {
+    if (voiceTurn === turn) { voiceTurn = undefined; guideButtons(); }
+  }
+}
+guideVoiceAsk.addEventListener("click", () => void askByVoice());
+guideInterrupt.addEventListener("click", interruptGuide);
 guideDictate.addEventListener("click", () => void handleVoice("listen"));
 guideRead.addEventListener("click", () => void handleVoice("speak"));
-window.addEventListener("blur", () => { if (voiceMode === "listen") api.guide.voiceStop(); });
+window.addEventListener("blur", () => {
+  if (voiceTurn || voiceMode) interruptGuide();
+});
 byId("guide-control").addEventListener("click", () => {
   const handoff = question.value.trim();
   clearGuide(true);

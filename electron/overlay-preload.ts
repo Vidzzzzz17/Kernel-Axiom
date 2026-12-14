@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("axiomOverlay", {
     open: () => ipcRenderer.invoke("guide:open"),
     select: (id: string) => ipcRenderer.invoke("guide:select", id),
     ask: (question: string, jpeg: string, mode: "ask" | "watch" | "point", size?: { width: number; height: number }) => ipcRenderer.invoke("guide:ask", question, jpeg, mode, size),
+    cancelRequest: () => ipcRenderer.send("guide:cancel-request"),
     desktopPointer: () => ipcRenderer.invoke("guide:desktop-pointer"),
     watchStart: (question: string) => ipcRenderer.invoke("guide:watch-start", question),
     watchStop: () => ipcRenderer.send("guide:watch-stop"),
