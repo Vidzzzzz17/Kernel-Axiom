@@ -5,6 +5,7 @@ import { isDesktop } from "./bridge";
 
 export interface RunAgentInput {
   prompt: string;
+  pcOnly?: boolean;
   history: ChatMessage[];
   settings: Settings;
   signal: AbortSignal;
@@ -21,6 +22,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
   try {
+    if (input.pcOnly && input.settings.provider === "demo") throw new Error("PC Command requires a real model.");
     if (input.settings.provider === "demo") return await runDemo(input);
     return await runModel(input);
   } finally { input.signal.removeEventListener("abort", stopComputer); }
@@ -59,7 +61,7 @@ async function streamText(text: string, emit: RunAgentInput["emit"], signal: Abo
   }
 }
 
-async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
+async function runDemo({ prompt, signal, emit, requestApproval, takeSteer, pcOnly }: RunAgentInput) {
   const st = stepper(emit);
   const topic = prompt.replace(/\s+/g, " ").trim().slice(0, 60);
 
@@ -176,14 +178,16 @@ async function ensureWorkspace() {
   return (await ws.root()) ?? (await ws.choose());
 }
 
-async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
+async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, pcOnly }: RunAgentInput) {
   const st = stepper(emit);
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
-  const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
+  if (pcOnly && !computerReady) throw new Error("Enable Windows PC control before sending a PC Command.");
+  const pcTools = [...TOOLS.filter((tool) => tool.function.name === "plan"), ...COMPUTER_TOOLS];
+  const memories = pcOnly ? "" : (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
   const messages: WireMessage[] = [
-    { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes, run_command is unavailable"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
-    ...history.map((m) => ({ role: m.role, content: m.content }) as WireMessage),
+    { role: "system", content: (pcOnly ? "You are Kernel Axiom in PC Command mode. Only plan and the approved Windows accessibility tools are available. Use only the requested app or stop and ask." : SYSTEM) + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes, run_command is unavailable"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
+    ...(pcOnly ? [] : history).map((m) => ({ role: m.role, content: m.content }) as WireMessage),
     { role: "user", content: prompt },
   ];
 
@@ -199,6 +203,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    if (pcOnly && !pcTools.some((tool) => tool.function.name === name)) return "Tool unavailable in PC Command mode.";
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -378,7 +383,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     const res = await streamChat({
       settings,
       messages,
-      tools: computerReady ? [...TOOLS, ...COMPUTER_TOOLS] : TOOLS,
+      tools: pcOnly ? pcTools : computerReady ? [...TOOLS, ...COMPUTER_TOOLS] : TOOLS,
       signal,
       onToken: (d) => {
         if (!wrote) emit({ type: "status", orb: "speaking", label: "Writing" });

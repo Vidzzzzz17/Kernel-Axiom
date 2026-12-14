@@ -110,6 +110,15 @@ function createWindow() {
   win.loadURL(isDev ? DEV_URL : "app://kernel/");
 }
 
+function openPcCommand() {
+  if (computer.status().busy) {
+    stopComputer();
+    showWindow();
+    return;
+  }
+  showWindow(true);
+}
+
 function showWindow(focusBar = false) {
   if (!win) return createWindow();
   win.show();
@@ -137,6 +146,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Kernel Axiom", click: () => showWindow() },
+      ...(process.platform === "win32" ? [{ label: "PC Command", click: () => openPcCommand() }] : []),
       { label: "Stop PC control", click: () => { stopComputer(); showWindow(); } },
       { type: "separator" },
       { label: "Quit", click: () => { quitting = true; app.quit(); } },
@@ -145,6 +155,7 @@ app.whenReady().then(() => {
   tray.on("click", () => showWindow());
 
   globalShortcut.register("Control+Space", () => {
+    if (process.platform === "win32") return openPcCommand();
     if (win?.isVisible() && win.isFocused()) win.hide();
     else showWindow(true);
   });

@@ -18,6 +18,7 @@ import { StepsCard } from "./StepsCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { Workspace } from "./Workspace";
 import { CommandPalette } from "./CommandPalette";
+import { PcCommand } from "./PcCommand";
 import { VoiceMode } from "./VoiceMode";
 import { SettingsPanel } from "./SettingsPanel";
 import { ProviderForm } from "./ProviderForm";
@@ -65,21 +66,25 @@ export function KernelApp() {
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
   const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [pcCommandOpen, setPcCommandOpen] = useState(false);
+  const [pcSupported, setPcSupported] = useState(false);
   const [computerOpen, setComputerOpen] = useState(false);
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [restOrb, setRestOrb] = useState<OrbState>("looking");
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
+  const pcRunRef = useRef(false);
   const steerRef = useRef<string[]>([]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const running = !!run && !["done", "celebrating", "error", "paused"].includes(run.orb);
   useEffect(() => {
-    void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
+    void window.kernel?.computer?.status().then(s => { setComputerEnabled(s.enabled); setPcSupported(s.supported); }).catch(() => undefined);
     return window.kernel?.computer?.onStopped(() => {
       setComputerEnabled(false);
+      setPcCommandOpen(false);
       abortRef.current?.abort();
     });
   }, []);
@@ -100,20 +105,27 @@ export function KernelApp() {
       }
     };
     window.addEventListener("keydown", onKey);
-    const unsubscribe = window.kernel?.onFocusCommandBar?.(() => composerRef.current?.focus());
+    const unsubscribe = window.kernel?.onFocusCommandBar?.(() => {
+      if (pcSupported) {
+        setVoiceOpen(false);
+        setPcCommandOpen((open) => !open);
+      } else composerRef.current?.focus();
+    });
     return () => { window.removeEventListener("keydown", onKey); unsubscribe?.(); };
-  }, []);
+  }, [pcSupported]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, pcOnly = false) => {
       if (running) {
+        if (pcOnly && !pcRunRef.current) return;
         steerRef.current.push(text);
         return;
       }
+      pcRunRef.current = pcOnly;
       const s = settings ?? DEFAULT_SETTINGS;
       let taskId = activeId;
       const ts = Date.now();
@@ -136,6 +148,7 @@ export function KernelApp() {
       try {
         await runAgent({
           prompt: text,
+          pcOnly,
           history,
           settings: s,
           signal: ctrl.signal,
@@ -275,6 +288,7 @@ export function KernelApp() {
               <KButton variant="glass" className="gap-2 text-xs" onClick={() => setComputerOpen(true)}>
                 <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}
               </KButton>
+              {pcSupported && <KButton variant="glass" className="text-xs" onClick={() => setPcCommandOpen(true)}>PC Command</KButton>}
               {computerEnabled && <KButton className="text-xs text-destructive" onClick={() => { abortRef.current?.abort(); void window.kernel?.computer?.stop().catch(() => undefined); }}>Stop PC</KButton>}
               {activeId && !wsOpen && (
                 <IconButton label="Open workspace" variant="glass" onClick={() => setWsOpen(true)}>
@@ -384,6 +398,13 @@ export function KernelApp() {
           if (a === "workspace") setWsOpen(true);
         }}
       />
+      {pcCommandOpen && pcSupported && <PcCommand enabled={computerEnabled} running={running} blocked={running && !pcRunRef.current}
+        label={pending ? "Awaiting approval" : run?.label}
+        onSend={(text) => { setPcCommandOpen(false); void send(text, true); }}
+        onClose={() => setPcCommandOpen(false)}
+        onSetup={() => { setPcCommandOpen(false); setComputerOpen(true); }}
+        onStop={() => { setPcCommandOpen(false); abortRef.current?.abort(); void window.kernel?.computer?.stop().catch(() => undefined); }}
+      />}
       {computerOpen && <ComputerSetup settings={settings} onClose={() => setComputerOpen(false)} onStatus={setComputerEnabled} />}
       <AnimatePresence>
         {settingsOpen && <SettingsPanel settings={settings} initialTab={settingsOpen} onClose={() => setSettingsOpen(false)} />}

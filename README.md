@@ -51,3 +51,14 @@ The build prepares desktop icons from `src/assets/kernel-logo.png`, copies the n
 Desktop built-in API calls use a same-origin Electron proxy to `https://kernel-axiom.vercel.app`. Override `VITE_KERNEL_REMOTE_URL` at build time for another HTTPS backend. The proxy preserves streaming and cancellation without forwarding browser cookies or keys. The backend supplies its server-side gateway credentials; no secrets belong in this repository.
 
 Before release, smoke-test the packaged app: onboarding, model connection, enable/cancel, Notepad inspection and Unicode typing, click/scroll, denied approval, stop while awaiting approval, emergency shortcut, reload, workspace selection, tray and title-bar controls.
+
+## PC Command on Windows
+
+Press **Ctrl+Space** or choose **PC Command** in the tray or in Axiom. The panel
+opens over the Axiom window, not over other apps. Type a request, or use **Dictate**
+when speech recognition is available. Dictation starts only when clicked and
+fills a draft without submitting it. Speech recognition can use an online OS or
+browser service. Enable PC control separately and review each inspection or action.
+While a task is running, **Steer** sends guidance through the existing agent loop.
+**Stop PC** or **Ctrl+Alt+Esc** revokes control; Escape closes the panel. The panel
+does not record the screen and does not add screenshot vision or a paid service.
