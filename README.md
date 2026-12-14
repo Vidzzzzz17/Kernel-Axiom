@@ -51,3 +51,10 @@ The build prepares desktop icons from `src/assets/kernel-logo.png`, copies the n
 Desktop built-in API calls use a same-origin Electron proxy to `https://kernel-axiom.vercel.app`. Override `VITE_KERNEL_REMOTE_URL` at build time for another HTTPS backend. The proxy preserves streaming and cancellation without forwarding browser cookies or keys. The backend supplies its server-side gateway credentials; no secrets belong in this repository.
 
 Before release, smoke-test the packaged app: onboarding, model connection, enable/cancel, Notepad inspection and Unicode typing, click/scroll, denied approval, stop while awaiting approval, emergency shortcut, reload, workspace selection, tray and title-bar controls.
+
+### Coding modes
+Use **Ask** to explain code or **Plan** to draft implementation steps without
+changing anything. On Windows, choose a workspace in **PC setup**; readings
+ask before sharing content with the configured model. **Agent** is still the
+mode for actions. See [Cursor-style development](docs/CURSOR-PARITY.md) for
+the verified scope and remaining work.

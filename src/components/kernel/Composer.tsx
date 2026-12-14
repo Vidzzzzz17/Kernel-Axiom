@@ -1,10 +1,13 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CODING_MODES, type CodingMode } from "@/lib/kernel/codingMode";
 import { IconButton } from "./ui";
 
 interface Props {
   running?: boolean;
+  mode?: CodingMode;
+  onMode?: (mode: CodingMode) => void;
   onSend: (text: string) => void;
   onStop?: () => void;
   onVoice?: () => void;
@@ -15,7 +18,8 @@ interface Props {
 }
 
 export const Composer = forwardRef<HTMLTextAreaElement, Props>(
-  ({ running, onSend, onStop, onVoice, placeholder = "Ask Kernel Axiom to do something", hint, className, draft }, ref) => {
+  ({ running, mode = "agent", onMode, onSend, onStop, onVoice, placeholder = "Ask Kernel Axiom to do something", hint, className, draft }, ref) => {
+    const modeHint = CODING_MODES.find(option => option.value === mode)?.description;
     const [value, setValue] = useState("");
     const [fileError, setFileError] = useState("");
     const fileRef = useRef<HTMLInputElement>(null);
@@ -27,7 +31,16 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
       setValue("");
     };
     return (
-      <div className={className}><form
+      <div className={className}>
+        {onMode && <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <select aria-label="Coding mode" aria-describedby="coding-mode-help" disabled={running}
+            value={mode} onChange={e => onMode(e.target.value as CodingMode)}
+            className="rounded-lg border border-border bg-background px-2 py-1 text-foreground">
+            {CODING_MODES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <span id="coding-mode-help">{modeHint}</span>
+        </div>}
+        <form
         className={cn("glass flex items-end gap-1 rounded-[28px] p-1.5")}
         onSubmit={(e) => {
           e.preventDefault();
@@ -60,7 +73,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
               submit();
             }
           }}
-          placeholder={placeholder}
+          placeholder={running || mode === "agent" ? placeholder : mode === "ask" ? "Ask about your code" : "Describe what you want to build"}
           className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-[15px] outline-none placeholder:text-muted-foreground focus-visible:outline-none"
         />
         {hint && !value && (

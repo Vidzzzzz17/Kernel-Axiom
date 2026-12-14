@@ -14,6 +14,7 @@ import { Sidebar, type SidebarAction } from "./Sidebar";
 import { LibraryPanel } from "./LibraryPanel";
 import { PROMPT_PREFIX } from "@/lib/kernel/library";
 import { Composer } from "./Composer";
+import type { CodingMode } from "@/lib/kernel/codingMode";
 import { StepsCard } from "./StepsCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { Workspace } from "./Workspace";
@@ -108,8 +109,9 @@ export function KernelApp() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
+  const [codingMode, setCodingMode] = useState<CodingMode>("agent");
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, mode: CodingMode = "agent") => {
       if (running) {
         steerRef.current.push(text);
         return;
@@ -136,6 +138,7 @@ export function KernelApp() {
       try {
         await runAgent({
           prompt: text,
+          codingMode: mode,
           history,
           settings: s,
           signal: ctrl.signal,
@@ -292,7 +295,7 @@ export function KernelApp() {
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
               <h2 className="rise-in mt-8 text-center text-4xl sm:text-5xl">What should we work on?</h2>
-              <Composer ref={composerRef} draft={draft} className="mt-8 w-full max-w-2xl" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
+              <Composer ref={composerRef} draft={draft} className="mt-8 w-full max-w-2xl" mode={codingMode} onMode={setCodingMode} onSend={(text) => void send(text, codingMode)} onVoice={() => setVoiceOpen(true)} hint />
               <ul className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
                   <li key={s}>
@@ -339,7 +342,9 @@ export function KernelApp() {
                 <Composer
                   ref={composerRef}
                   running={running}
-                  onSend={send}
+                  mode={codingMode}
+                  onMode={setCodingMode}
+                  onSend={(text) => void send(text, codingMode)}
                   onStop={stop}
                   onVoice={() => setVoiceOpen(true)}
                   placeholder={running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined}
@@ -395,7 +400,7 @@ export function KernelApp() {
             orb={run?.orb ?? "listening"}
             toolLabel={run?.steps.at(-1)?.status === "running" ? run.steps.at(-1)?.title ?? "" : run?.label ?? ""}
             reply={run?.text ?? ""}
-            onSend={send}
+            onSend={(text) => void send(text, codingMode)}
             onClose={() => setVoiceOpen(false)}
           />
         )}
