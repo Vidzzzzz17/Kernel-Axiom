@@ -10,7 +10,9 @@ contextBridge.exposeInMainWorld("axiomOverlay", {
     desktopPointer: () => ipcRenderer.invoke("guide:desktop-pointer"),
     watchStart: (question: string) => ipcRenderer.invoke("guide:watch-start", question),
     watchStop: () => ipcRenderer.send("guide:watch-stop"),
-    voice: (mode: "listen" | "speak", text: string) => ipcRenderer.invoke("guide:voice", mode, text),
+    voiceSessionStart: () => ipcRenderer.invoke("guide:voice-session-start"),
+    voiceSessionEnd: () => ipcRenderer.send("guide:voice-session-end"),
+    voice: (mode: "listen" | "speak", text: string, sessionMode = false) => ipcRenderer.invoke("guide:voice", mode, text, sessionMode),
     voiceStop: () => ipcRenderer.send("guide:voice-stop"),
     stop: (collapse: boolean) => ipcRenderer.send("guide:stop", collapse),
     onDelta: (callback: (delta: string) => void) =>

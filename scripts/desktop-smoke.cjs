@@ -109,11 +109,26 @@ const http = require('node:http');
     await new Promise((resolve, reject) => localModel.once('error', reject).listen(11434, '127.0.0.1', resolve));
     command = await openOverlay();
     await command.getByRole('button', { name: 'Screen Guide', exact: true }).click();
+    if (await command.evaluate(async () => {
+      try { await window.axiomOverlay.guide.voiceSessionStart(); return true; } catch { return false; }
+    })) throw new Error('Voice session started without an explicit share');
     await command.getByLabel('Window to share').selectOption({ label: 'Axiom Automation Fixture' });
     await command.getByRole('button', { name: 'Share window', exact: true }).click();
     await command.getByText('Sharing: Axiom Automation Fixture', { exact: true }).waitFor();
     const poster = command.locator('video');
     await command.waitForFunction(() => document.querySelector('video')?.videoWidth > 0);
+    const voiceGrant = await command.evaluate(async () => {
+      const guide = window.axiomOverlay.guide;
+      const limits = await guide.voiceSessionStart();
+      let blocked = false;
+      try { await guide.voiceSessionStart(); } catch { blocked = true; }
+      guide.voiceSessionEnd();
+      return { ...limits, blocked };
+    });
+    if (voiceGrant.turns !== 4 || voiceGrant.duration !== 90000 || !voiceGrant.blocked) {
+      throw new Error('Voice session grant was not bounded');
+    }
+    console.log('Windows voice session grant and limits verified without opening the microphone.');
     if (requests.length) throw new Error('Screen Guide sent data before a question was asked');
     if (!await poster.evaluate(video => video.srcObject.getVideoTracks().length === 1 && video.srcObject.getAudioTracks().length === 0)) throw new Error('Sharing was not video-only');
     await command.getByRole('textbox', { name: 'Question about the window' }).fill('What is open?');

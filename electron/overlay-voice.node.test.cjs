@@ -10,7 +10,7 @@ function deferred() {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
-async function setup({ listen, ask, speak } = {}) {
+async function setup({ listen, ask, speak, limit = 4 } = {}) {
   const calls = [];
   const nodes = new Map();
   const events = new Map();
@@ -37,6 +37,8 @@ async function setup({ listen, ask, speak } = {}) {
       guide: {
         select: async () => {}, stop() { calls.push("stop"); },
         cancelRequest() { calls.push("cancel"); },
+        async voiceSessionStart() { calls.push("start"); return { duration: 90_000, turns: limit }; },
+        voiceSessionEnd() { calls.push("end"); },
         onDelta(cb) { delta = cb; },
         async voice(mode, text) {
           calls.push([mode, text]);
@@ -51,7 +53,7 @@ async function setup({ listen, ask, speak } = {}) {
   };
   const document = { getElementById: element, body: { dataset: {} }, createElement: () => element("canvas"), hasFocus: () => true };
   vm.runInNewContext(source, {
-    window, document, performance: { now: () => 1 },
+    window, document, setTimeout, clearTimeout, performance: { now: () => 1 },
     navigator: { mediaDevices: { getDisplayMedia: async () => ({ getVideoTracks: () => [track], getAudioTracks: () => [], getTracks: () => [track] }) } },
   });
   const picker = element("guide-sources");
@@ -104,4 +106,38 @@ test("stop sharing during readback ends the video track and clears the view", as
   assert.equal(track.readyState, "ended");
   assert.equal(element("guide-result").textContent, "");
   assert.match(element("guide-status").textContent, /Sharing stopped/);
+});
+
+test("one explicit start alternates listen and reply, then ends at the limit", async () => {
+  let spoken = 0;
+  const { element, calls } = await setup({ limit: 2, listen: () => "Question " + ++spoken });
+  assert.deepEqual(calls, []);
+  element("guide-voice-session").click();
+  await tick();
+  assert.deepEqual(calls, [
+    "start", ["listen", ""], ["ask", "Question 1", "fixture"], ["speak", "Top right."],
+    ["listen", ""], ["ask", "Question 2", "fixture"], ["speak", "Top right."], "end",
+  ]);
+  assert.equal(element("guide-voice-session").textContent, "Start voice session");
+});
+
+test("silence ends voice mode without sending a frame or closing screen sharing", async () => {
+  const { element, calls, track } = await setup({ listen: () => "" });
+  element("guide-voice-session").click();
+  await tick();
+  assert.deepEqual(calls, ["start", ["listen", ""], "end"]);
+  assert.equal(track.readyState, "live");
+});
+
+test("an interruption during readback never rearms the microphone", async () => {
+  const waiting = deferred();
+  const { element, calls, track } = await setup({ speak: () => waiting.promise });
+  element("guide-voice-session").click();
+  await tick();
+  assert.equal(element("guide-voice-session").textContent, "End voice session");
+  element("guide-voice-session").click();
+  waiting.resolve();
+  await tick();
+  assert.deepEqual(calls, ["start", ["listen", ""], ["ask", "Where is search?", "fixture"], ["speak", "Top right."], "cancel"]);
+  assert.equal(track.readyState, "live");
 });

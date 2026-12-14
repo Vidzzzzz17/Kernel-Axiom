@@ -107,6 +107,7 @@ const guideDictate = byId("guide-dictate");
 const guideRead = byId("guide-read");
 const guideVoiceAsk = byId("guide-voice-ask");
 const guideInterrupt = byId("guide-interrupt");
+const guideSession = byId("guide-voice-session");
 const guideNewTopic = byId("guide-new-topic");
 let voiceTurn;
 let frameRequest;
@@ -136,6 +137,8 @@ function guideButtons() {
   guideWatch.disabled = !watching && guideAsk.disabled;
   guideWatch.textContent = watching ? "Stop Watch" : "Watch · 2 min";
   guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
+  guideSession.textContent = voiceTurn?.session ? "End voice session" : "Start voice session";
+  guideSession.disabled = voiceTurn?.session ? voiceTurn.cancelled : guideVoiceAsk.disabled;
   guideInterrupt.hidden = !sharing || !(frameRequest || voiceTurn || voiceMode || watching);
   guideInterrupt.disabled = !!(frameRequest?.cancelled || voiceTurn?.cancelled);
   guideDictate.disabled = !!watching || guideBusy || !!voiceTurn || voiceMode === "speak";
@@ -147,6 +150,7 @@ function clearGuide(collapse, message, notify = true) {
   guideRevision++;
   if (watching) { clearTimeout(watching.timer); clearTimeout(watching.deadline); watching = undefined; }
   voiceMode = undefined;
+  if (voiceTurn?.timer) clearTimeout(voiceTurn.timer);
   voiceTurn = frameRequest = undefined;
   clearPointer();
   guideBusy = false;
@@ -248,14 +252,14 @@ function endWatch(message) {
   guideStatus.textContent = message || "Watch stopped. The window is still shared locally.";
   guideButtons();
 }
-function interruptGuide() {
+function interruptGuide(message = "Interrupted · The window is still shared locally.") {
   if (watching) { endWatch(); return; }
   if (!frameRequest && !voiceTurn && !voiceMode) return;
   if (frameRequest) frameRequest.cancelled = true;
   if (voiceTurn) voiceTurn.cancelled = true;
   if (voiceMode) manualVoiceInterrupted = true;
   api.guide.cancelRequest();
-  guideStatus.textContent = "Interrupted · The window is still shared locally.";
+  guideStatus.textContent = message;
   guideButtons();
 }
 async function requestFrame(mode, watchState, turn) {
@@ -390,36 +394,57 @@ async function handleVoice(mode) {
     if (revision === guideRevision) { voiceMode = undefined; guideButtons(); }
   }
 }
-async function askByVoice() {
+async function askByVoice(session = false) {
   if (guideVoiceAsk.disabled) return;
-  const turn = { cancelled: false, question: "" };
+  const turn = { cancelled: false, question: "", session, timer: undefined };
   voiceTurn = turn;
   const active = () => voiceTurn === turn && !turn.cancelled;
   guideStatus.textContent = "Listening locally · Speak one question";
   guideButtons();
   try {
-    const heard = await api.guide.voice("listen", "");
-    if (!active()) return;
-    turn.question = String(heard || "").trim().slice(0, 1200);
-    if (!turn.question) {
-      guideStatus.textContent = "No question recognized. Try again or type it.";
-      return;
+    let limit = 1;
+    if (session) {
+      const settings = await api.guide.voiceSessionStart();
+      if (!active()) return;
+      limit = settings.turns;
+      turn.timer = setTimeout(() => {
+        if (active()) interruptGuide("Voice session timed out · The window is still shared locally.");
+      }, settings.duration);
     }
-    question.value = turn.question;
-    const answer = await requestFrame("ask", undefined, turn);
-    if (!active() || !answer?.trim()) return;
-    if (!document.hasFocus()) return;
-    guideStatus.textContent = "Speaking locally · Esc to interrupt";
-    await api.guide.voice("speak", answer.slice(0, 700));
-    if (active()) guideStatus.textContent = "Sharing on · Voice reply finished";
+    for (let index = 0; index < limit && active() && document.hasFocus(); index++) {
+      guideStatus.textContent = index ? "Listening locally · Ask a follow-up" : "Listening locally · Speak one question";
+      const heard = await api.guide.voice("listen", "", session);
+      if (!active()) return;
+      turn.question = String(heard || "").trim().slice(0, 1200);
+      if (!turn.question) {
+        guideStatus.textContent = session ? "Voice session ended after silence · Sharing stays on" :
+          "No question recognized. Try again or type it.";
+        return;
+      }
+      question.value = turn.question;
+      const answer = await requestFrame("ask", undefined, turn);
+      if (!active() || !answer?.trim() || !document.hasFocus()) return;
+      guideStatus.textContent = "Speaking locally · Esc to interrupt";
+      await api.guide.voice("speak", answer.slice(0, 700), session);
+    }
+    if (active()) guideStatus.textContent = session ? "Voice session ended · Sharing stays on" : "Sharing on · Voice reply finished";
   } catch (error) {
     if (active()) guideStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
   } finally {
-    if (voiceTurn === turn) { voiceTurn = undefined; guideButtons(); }
+    clearTimeout(turn.timer);
+    if (voiceTurn === turn) {
+      if (session && !turn.cancelled) api.guide.voiceSessionEnd();
+      voiceTurn = undefined;
+      guideButtons();
+    }
   }
 }
 guideVoiceAsk.addEventListener("click", () => void askByVoice());
-guideInterrupt.addEventListener("click", interruptGuide);
+guideSession.addEventListener("click", () => {
+  if (voiceTurn?.session) interruptGuide("Voice session ended · Sharing stays on");
+  else void askByVoice(true);
+});
+guideInterrupt.addEventListener("click", () => interruptGuide());
 guideDictate.addEventListener("click", () => void handleVoice("listen"));
 guideRead.addEventListener("click", () => void handleVoice("speak"));
 window.addEventListener("blur", () => {

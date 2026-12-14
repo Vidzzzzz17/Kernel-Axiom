@@ -95,6 +95,10 @@ The same floating panel includes:
   frames are never replayed. **New topic** clears that context without stopping
   the shared window. Stop sharing or close the panel to clear it automatically.
   Watch samples stay independent and do not enter the conversation.
+- **Start voice session**: choose it once for up to four voice questions or 90
+  seconds. The microphone listens between turns, never during readback.
+  Silence, leaving the panel, **Esc**, or **End voice session** stops the
+  session. The selected window can remain shared without the microphone.
 - **Ask by voice**: one click records a single question, sends one current frame
   to local Ollama, and reads the answer back using Windows speech. Press **Esc**
   or **Interrupt** to stop the turn without ending screen sharing; moving focus

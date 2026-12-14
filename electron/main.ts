@@ -75,8 +75,18 @@ let sharingWindow: string | undefined;
 let screenConversation: ScreenConversation | undefined;
 let guideTask: AbortController | undefined;
 let voiceTask: AbortController | undefined;
+let voiceSession: { timer: ReturnType<typeof setTimeout>; remaining: number } | undefined;
+const VOICE_SESSION_MS = 90_000;
+const VOICE_SESSION_TURNS = 4;
 const watch = new ScreenWatch();
 function stopVoice() { voiceTask?.abort(); voiceTask = undefined; }
+function stopVoiceSession() {
+  if (!voiceSession) return;
+  clearTimeout(voiceSession.timer);
+  voiceSession = undefined;
+  stopVoice();
+  guideTask?.abort();
+}
 function stopWatch() { watch.stop(); guideTask?.abort(); }
 const windowSources = async () => (await desktopCapturer.getSources({
   types: ["window"], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false,
@@ -87,6 +97,7 @@ function stopScreenGuide() {
   selectedWindow = undefined;
   sharingWindow = undefined;
   screenConversation = undefined;
+  stopVoiceSession();
   stopWatch();
   stopVoice();
   guideTask = undefined;
@@ -241,6 +252,7 @@ function openPcCommand() {
   panel.webContents.on("will-navigate", event => event.preventDefault());
   panel.webContents.on("render-process-gone", () => panel.destroy());
   panel.once("ready-to-show", () => { if (!panel.isDestroyed()) panel.show(); });
+  panel.on("blur", stopVoiceSession);
   panel.on("closed", () => {
     if (overlay === panel) { stopScreenGuide(); overlay = null; stopComputer(); }
   });
@@ -335,17 +347,32 @@ ipcMain.handle("guide:select", (event, id: unknown) => {
 });
 ipcMain.handle("guide:watch-start", (event, question: unknown) => {
   assertOverlay(event);
-  if (!overlay?.isFocused() || !sharingWindow || guideTask || computer.status().enabled || typeof question !== "string") {
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceSession || computer.status().enabled || typeof question !== "string") {
     throw new Error("Choose a window and an instruction before starting Watch.");
   }
   return watch.start(sharingWindow, question);
 });
 ipcMain.on("guide:watch-stop", event => { assertOverlay(event); stopWatch(); });
-ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown) => {
+ipcMain.handle("guide:voice-session-start", event => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled ||
+      voiceSession || voiceTask || guideTask || watch.active) {
+    throw new Error("Finish the current Screen Guide turn first.");
+  }
+  voiceSession = { timer: setTimeout(stopVoiceSession, VOICE_SESSION_MS), remaining: VOICE_SESSION_TURNS };
+  return { duration: VOICE_SESSION_MS, turns: VOICE_SESSION_TURNS };
+});
+ipcMain.on("guide:voice-session-end", event => { assertOverlay(event); stopVoiceSession(); });
+ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessionMode: unknown) => {
   assertOverlay(event);
   if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled || voiceTask ||
-    (mode !== "listen" && mode !== "speak") || typeof text !== "string" || text.length > 700) {
+    (mode !== "listen" && mode !== "speak") || typeof text !== "string" || text.length > 700 ||
+      (sessionMode === true ? !voiceSession : !!voiceSession)) {
     throw new Error("Local voice is unavailable right now.");
+  }
+  if (mode === "listen" && voiceSession) {
+    if (voiceSession.remaining <= 0) throw new Error("Voice session reached its question limit.");
+    voiceSession.remaining--;
   }
   const task = new AbortController();
   voiceTask = task;
@@ -356,13 +383,14 @@ ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown) => {
 });
 ipcMain.on("guide:cancel-request", event => {
   assertOverlay(event);
+  stopVoiceSession();
   if (!watch.active) guideTask?.abort();
   stopVoice();
 });
 ipcMain.on("guide:voice-stop", event => { assertOverlay(event); stopVoice(); });
 ipcMain.handle("guide:new-topic", event => {
   assertOverlay(event);
-  if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceTask || watch.active ||
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceTask || voiceSession || watch.active ||
       computer.status().enabled) throw new Error("Finish the current Screen Guide turn first.");
   clearDesktopPointer();
   screenConversation = new ScreenConversation();
