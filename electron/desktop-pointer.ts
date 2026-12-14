@@ -12,7 +12,13 @@ const same = (a: Rect, b: Rect) => a.left === b.left && a.top === b.top && a.rig
 export function matchingFrame(geometry: Geometry, size: { width: number; height: number }) {
   if (!Number.isInteger(size.width) || !Number.isInteger(size.height) || size.width < 32 || size.height < 32 ||
       size.width > 16384 || size.height > 16384) return null;
-  const matches = [geometry.outer, geometry.visible].filter(r => r.right - r.left === size.width && r.bottom - r.top === size.height);
+  // On Windows the captured video can be even-sized while the native
+  // window is one pixel larger on an odd axis. Accept only that narrow
+  // difference; preserve the original rect for the later movement check.
+  const fits = (native: number, captured: number) => native === captured ||
+    (captured % 2 === 0 && native === captured + 1);
+  const matches = [geometry.outer, geometry.visible].filter(r =>
+    fits(r.right - r.left, size.width) && fits(r.bottom - r.top, size.height));
   return matches.length && (matches.length === 1 || same(matches[0]!, matches[1]!)) ? matches[0]! : null;
 }
 export function pinPoint(geometry: Geometry, size: { width: number; height: number }, uv: [number, number]): PointerAnchor | null {

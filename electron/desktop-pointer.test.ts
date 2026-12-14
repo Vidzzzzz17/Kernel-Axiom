@@ -19,3 +19,18 @@ it("fails closed for resized, covered, replaced, ambiguous, or gutter targets", 
   expect(pinPoint(fixture, { width: 800, height: 600 }, [0, 1])).toBeNull();
   expect(pinPoint({ ...fixture, visible: { ...outer, left: -1277, right: -477 } }, { width: 800, height: 600 }, [0.5, 0.5])).toBeNull();
 });
+
+it("accepts the observed one-pixel even-size capture but rejects movement and larger mismatches", () => {
+  const observed = {
+    outer: { left: 40, top: 80, right: 640, bottom: 480 },
+    visible: { left: 47, top: 80, right: 633, bottom: 473 },
+    pid: 123,
+    hit: true,
+  };
+  const anchor = pinPoint(observed, { width: 586, height: 392 }, [0.52, 0.41])!;
+  expect(anchor.point).toEqual({ x: 352, y: 241 });
+  expect(canShowPin(anchor, observed)).toBe(true);
+  expect(canShowPin(anchor, { ...observed, visible: { ...observed.visible, bottom: 472 } })).toBe(false);
+  expect(pinPoint(observed, { width: 586, height: 391 }, [0.52, 0.41])).toBeNull();
+  expect(pinPoint(observed, { width: 586, height: 390 }, [0.52, 0.41])).toBeNull();
+});
