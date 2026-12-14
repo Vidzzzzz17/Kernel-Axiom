@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("axiomOverlay", {
     watchStop: () => ipcRenderer.send("guide:watch-stop"),
     voiceSessionStart: () => ipcRenderer.invoke("guide:voice-session-start"),
     voiceSessionEnd: () => ipcRenderer.send("guide:voice-session-end"),
+    voiceSessionSkip: () => ipcRenderer.send("guide:voice-session-skip"),
     voice: (mode: "listen" | "speak", text: string, sessionMode = false) => ipcRenderer.invoke("guide:voice", mode, text, sessionMode),
     voiceStop: () => ipcRenderer.send("guide:voice-stop"),
     stop: (collapse: boolean) => ipcRenderer.send("guide:stop", collapse),

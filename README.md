@@ -99,6 +99,8 @@ The same floating panel includes:
   seconds. The microphone listens between turns, never during readback.
   Silence, leaving the panel, **Esc**, or **End voice session** stops the
   session. The selected window can remain shared without the microphone.
+  While it is thinking or speaking, **Ask next now** skips that answer and
+  listens for your next question without restarting the session.
 - **Ask by voice**: one click records a single question, sends one current frame
   to local Ollama, and reads the answer back using Windows speech. Press **Esc**
   or **Interrupt** to stop the turn without ending screen sharing; moving focus

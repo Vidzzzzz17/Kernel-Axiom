@@ -363,6 +363,13 @@ ipcMain.handle("guide:voice-session-start", event => {
   return { duration: VOICE_SESSION_MS, turns: VOICE_SESSION_TURNS };
 });
 ipcMain.on("guide:voice-session-end", event => { assertOverlay(event); stopVoiceSession(); });
+ipcMain.on("guide:voice-session-skip", event => {
+  assertOverlay(event);
+  if (!voiceSession || !overlay?.isFocused() || !sharingWindow || computer.status().enabled) return;
+  // End only this answer. Keep the original session timer and turn budget.
+  stopVoice();
+  guideTask?.abort();
+});
 ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessionMode: unknown) => {
   assertOverlay(event);
   if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled || voiceTask ||

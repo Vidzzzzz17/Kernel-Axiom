@@ -108,6 +108,7 @@ const guideRead = byId("guide-read");
 const guideVoiceAsk = byId("guide-voice-ask");
 const guideInterrupt = byId("guide-interrupt");
 const guideSession = byId("guide-voice-session");
+const guideAskNext = byId("guide-ask-next");
 const guideNewTopic = byId("guide-new-topic");
 let voiceTurn;
 let frameRequest;
@@ -139,6 +140,9 @@ function guideButtons() {
   guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guideSession.textContent = voiceTurn?.session ? "End voice session" : "Start voice session";
   guideSession.disabled = voiceTurn?.session ? voiceTurn.cancelled : guideVoiceAsk.disabled;
+  guideAskNext.hidden = !sharing || !voiceTurn?.session || !voiceTurn.hasNext ||
+    (voiceTurn.stage !== "answering" && voiceTurn.stage !== "speaking");
+  guideAskNext.disabled = !!(voiceTurn?.cancelled || voiceTurn?.skip);
   guideInterrupt.hidden = !sharing || !(frameRequest || voiceTurn || voiceMode || watching);
   guideInterrupt.disabled = !!(frameRequest?.cancelled || voiceTurn?.cancelled);
   guideDictate.disabled = !!watching || guideBusy || !!voiceTurn || voiceMode === "speak";
@@ -394,9 +398,21 @@ async function handleVoice(mode) {
     if (revision === guideRevision) { voiceMode = undefined; guideButtons(); }
   }
 }
+function skipVoiceReply() {
+  if (guideAskNext.hidden || guideAskNext.disabled || !voiceTurn) return;
+  voiceTurn.skip = true;
+  if (frameRequest) {
+    frameRequest.cancelled = true;
+    guideResult.textContent = "";
+    guideResult.hidden = true;
+  }
+  api.guide.voiceSessionSkip();
+  guideStatus.textContent = "Skipping reply · Getting ready to listen";
+  guideButtons();
+}
 async function askByVoice(session = false) {
   if (guideVoiceAsk.disabled) return;
-  const turn = { cancelled: false, question: "", session, timer: undefined };
+  const turn = { cancelled: false, question: "", session, timer: undefined, stage: "", skip: false, hasNext: false };
   voiceTurn = turn;
   const active = () => voiceTurn === turn && !turn.cancelled;
   guideStatus.textContent = "Listening locally · Speak one question";
@@ -412,6 +428,10 @@ async function askByVoice(session = false) {
       }, settings.duration);
     }
     for (let index = 0; index < limit && active() && document.hasFocus(); index++) {
+      turn.skip = false;
+      turn.stage = "listening";
+      turn.hasNext = index + 1 < limit;
+      guideButtons();
       guideStatus.textContent = index ? "Listening locally · Ask a follow-up" : "Listening locally · Speak one question";
       const heard = await api.guide.voice("listen", "", session);
       if (!active()) return;
@@ -422,10 +442,20 @@ async function askByVoice(session = false) {
         return;
       }
       question.value = turn.question;
+      turn.stage = "answering";
+      guideButtons();
       const answer = await requestFrame("ask", undefined, turn);
-      if (!active() || !answer?.trim() || !document.hasFocus()) return;
+      if (!active()) return;
+      if (turn.skip) continue;
+      if (!answer?.trim() || !document.hasFocus()) return;
+      turn.stage = "speaking";
+      guideButtons();
       guideStatus.textContent = "Speaking locally · Esc to interrupt";
-      await api.guide.voice("speak", answer.slice(0, 700), session);
+      try {
+        await api.guide.voice("speak", answer.slice(0, 700), session);
+      } catch (error) {
+        if (!turn.skip) throw error;
+      }
     }
     if (active()) guideStatus.textContent = session ? "Voice session ended · Sharing stays on" : "Sharing on · Voice reply finished";
   } catch (error) {
@@ -445,6 +475,7 @@ guideSession.addEventListener("click", () => {
   else void askByVoice(true);
 });
 guideInterrupt.addEventListener("click", () => interruptGuide());
+guideAskNext.addEventListener("click", skipVoiceReply);
 guideDictate.addEventListener("click", () => void handleVoice("listen"));
 guideRead.addEventListener("click", () => void handleVoice("speak"));
 window.addEventListener("blur", () => {

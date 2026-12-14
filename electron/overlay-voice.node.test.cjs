@@ -39,6 +39,7 @@ async function setup({ listen, ask, speak, limit = 4 } = {}) {
         cancelRequest() { calls.push("cancel"); },
         async voiceSessionStart() { calls.push("start"); return { duration: 90_000, turns: limit }; },
         voiceSessionEnd() { calls.push("end"); },
+        voiceSessionSkip() { calls.push("skip"); },
         onDelta(cb) { delta = cb; },
         async voice(mode, text) {
           calls.push([mode, text]);
@@ -140,4 +141,39 @@ test("an interruption during readback never rearms the microphone", async () => 
   await tick();
   assert.deepEqual(calls, ["start", ["listen", ""], ["ask", "Where is search?", "fixture"], ["speak", "Top right."], "cancel"]);
   assert.equal(track.readyState, "live");
+});
+
+test("Ask next now skips a pending answer, discards its text, and resumes listening", async () => {
+  const pending = deferred();
+  let listens = 0;
+  const { element, calls, delta, track } = await setup({
+    listen: () => ++listens === 1 ? "First question" : "",
+    ask: () => pending.promise,
+  });
+  element("guide-voice-session").click();
+  await tick();
+  assert.equal(element("guide-ask-next").hidden, false);
+  element("guide-ask-next").click();
+  delta("late stream");
+  pending.resolve({ text: "late answer" });
+  await tick();
+  assert.deepEqual(calls, ["start", ["listen", ""], ["ask", "First question", "fixture"], "skip", ["listen", ""], "end"]);
+  assert.equal(element("guide-result").textContent, "");
+  assert.equal(track.readyState, "live");
+});
+
+test("skipping readback waits for it to stop before opening the microphone", async () => {
+  const waiting = deferred();
+  let listens = 0;
+  const { element, calls } = await setup({
+    listen: () => ++listens === 1 ? "First question" : "",
+    speak: () => waiting.promise,
+  });
+  element("guide-voice-session").click();
+  await tick();
+  element("guide-ask-next").click();
+  assert.deepEqual(calls, ["start", ["listen", ""], ["ask", "First question", "fixture"], ["speak", "Top right."], "skip"]);
+  waiting.resolve();
+  await tick();
+  assert.deepEqual(calls.slice(-3), ["skip", ["listen", ""], "end"]);
 });
