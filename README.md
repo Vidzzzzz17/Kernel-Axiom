@@ -100,7 +100,10 @@ The same floating panel includes:
   Silence, leaving the panel, **Esc**, or **End voice session** stops the
   session. The selected window can remain shared without the microphone.
   While it is thinking or speaking, **Ask next now** skips that answer and
-  listens for your next question without restarting the session.
+  listens for your next question without restarting the session. The optional
+  **Experimental: spoken skip** setting listens only during readback and only
+  for “Axiom, skip this reply.” Use headphones; your microphone and speech pack
+  affect detection. This is not full-duplex voice.
 - **Ask by voice**: one click records a single question, sends one current frame
   to local Ollama, and reads the answer back using Windows speech. Press **Esc**
   or **Interrupt** to stop the turn without ending screen sharing; moving focus

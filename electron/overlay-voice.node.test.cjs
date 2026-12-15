@@ -10,7 +10,7 @@ function deferred() {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
-async function setup({ listen, ask, speak, limit = 4 } = {}) {
+async function setup({ listen, ask, speak, detectSkip, limit = 4 } = {}) {
   const calls = [];
   const nodes = new Map();
   const events = new Map();
@@ -40,6 +40,7 @@ async function setup({ listen, ask, speak, limit = 4 } = {}) {
         async voiceSessionStart() { calls.push("start"); return { duration: 90_000, turns: limit }; },
         voiceSessionEnd() { calls.push("end"); },
         voiceSessionSkip() { calls.push("skip"); },
+        async voiceListenForSkip() { calls.push("watch-phrase"); return detectSkip?.(); },
         onDelta(cb) { delta = cb; },
         async voice(mode, text) {
           calls.push([mode, text]);
@@ -176,4 +177,51 @@ test("skipping readback waits for it to stop before opening the microphone", asy
   waiting.resolve();
   await tick();
   assert.deepEqual(calls.slice(-3), ["skip", ["listen", ""], "end"]);
+});
+
+test("the spoken interruption listener is off by default", async () => {
+  const { element, calls } = await setup();
+  element("guide-voice-session").click();
+  await tick();
+  assert.equal(calls.includes("watch-phrase"), false);
+});
+
+test("an opted-in spoken skip interrupts readback and then opens the next question", async () => {
+  const command = deferred();
+  const output = deferred();
+  let listens = 0;
+  const { element, calls } = await setup({
+    listen: () => ++listens === 1 ? "First question" : "",
+    speak: () => output.promise,
+    detectSkip: () => command.promise,
+  });
+  element("guide-spoken-skip").checked = true;
+  element("guide-voice-session").click();
+  await tick();
+  assert.deepEqual(calls.slice(-2), [["speak", "Top right."], "watch-phrase"]);
+  command.resolve(true);
+  await tick();
+  assert.equal(calls.at(-1), "skip");
+  output.resolve();
+  await tick();
+  assert.deepEqual(calls.slice(-3), ["skip", ["listen", ""], "end"]);
+});
+
+test("a late detection after readback must not interrupt the next question", async () => {
+  const command = deferred();
+  const next = deferred();
+  let listens = 0;
+  const { element, calls } = await setup({
+    listen: () => ++listens === 1 ? "First question" : next.promise,
+    detectSkip: () => command.promise,
+  });
+  element("guide-spoken-skip").checked = true;
+  element("guide-voice-session").click();
+  await tick();
+  assert.deepEqual(calls.at(-1), ["listen", ""]);
+  command.resolve(true);
+  await tick();
+  assert.equal(calls.includes("skip"), false);
+  next.resolve("");
+  await tick();
 });

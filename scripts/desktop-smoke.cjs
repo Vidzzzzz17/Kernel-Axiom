@@ -119,13 +119,14 @@ const http = require('node:http');
     await command.waitForFunction(() => document.querySelector('video')?.videoWidth > 0);
     const voiceGrant = await command.evaluate(async () => {
       const guide = window.axiomOverlay.guide;
-      const limits = await guide.voiceSessionStart();
+      const limits = await guide.voiceSessionStart(true);
       let blocked = false;
       try { await guide.voiceSessionStart(); } catch { blocked = true; }
+      const listenedBeforeReadback = await guide.voiceListenForSkip();
       guide.voiceSessionEnd();
-      return { ...limits, blocked };
+      return { ...limits, blocked, listenedBeforeReadback };
     });
-    if (voiceGrant.turns !== 4 || voiceGrant.duration !== 90000 || !voiceGrant.blocked) {
+    if (voiceGrant.turns !== 4 || voiceGrant.duration !== 90000 || !voiceGrant.blocked || voiceGrant.listenedBeforeReadback) {
       throw new Error('Voice session grant was not bounded');
     }
     console.log('Windows voice session grant and limits verified without opening the microphone.');

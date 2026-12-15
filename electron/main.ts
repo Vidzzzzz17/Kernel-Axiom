@@ -8,7 +8,7 @@ import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 import { ScreenWatch, parsePointer } from "./screen-watch";
-import { windowsVoice } from "./windows-voice";
+import { safeReadback, windowsVoice } from "./windows-voice";
 import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
@@ -75,11 +75,20 @@ let sharingWindow: string | undefined;
 let screenConversation: ScreenConversation | undefined;
 let guideTask: AbortController | undefined;
 let voiceTask: AbortController | undefined;
-let voiceSession: { timer: ReturnType<typeof setTimeout>; remaining: number } | undefined;
+let voiceSession: { timer: ReturnType<typeof setTimeout>; remaining: number; spokenSkip: boolean } | undefined;
+let sessionReadback: AbortController | undefined;
+let skipListener: AbortController | undefined;
 const VOICE_SESSION_MS = 90_000;
 const VOICE_SESSION_TURNS = 4;
 const watch = new ScreenWatch();
-function stopVoice() { voiceTask?.abort(); voiceTask = undefined; }
+function stopVoice() {
+  skipListener?.abort();
+  skipListener = undefined;
+  sessionReadback = undefined;
+  voiceTask?.abort();
+  voiceTask = undefined;
+}
+const voiceScript = () => path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "windows-voice.ps1");
 function stopVoiceSession() {
   if (!voiceSession) return;
   clearTimeout(voiceSession.timer);
@@ -353,13 +362,13 @@ ipcMain.handle("guide:watch-start", (event, question: unknown) => {
   return watch.start(sharingWindow, question);
 });
 ipcMain.on("guide:watch-stop", event => { assertOverlay(event); stopWatch(); });
-ipcMain.handle("guide:voice-session-start", event => {
+ipcMain.handle("guide:voice-session-start", (event, spokenSkip: unknown) => {
   assertOverlay(event);
   if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled ||
       voiceSession || voiceTask || guideTask || watch.active) {
     throw new Error("Finish the current Screen Guide turn first.");
   }
-  voiceSession = { timer: setTimeout(stopVoiceSession, VOICE_SESSION_MS), remaining: VOICE_SESSION_TURNS };
+  voiceSession = { timer: setTimeout(stopVoiceSession, VOICE_SESSION_MS), remaining: VOICE_SESSION_TURNS, spokenSkip: spokenSkip === true };
   return { duration: VOICE_SESSION_MS, turns: VOICE_SESSION_TURNS };
 });
 ipcMain.on("guide:voice-session-end", event => { assertOverlay(event); stopVoiceSession(); });
@@ -369,6 +378,21 @@ ipcMain.on("guide:voice-session-skip", event => {
   // End only this answer. Keep the original session timer and turn budget.
   stopVoice();
   guideTask?.abort();
+});
+ipcMain.handle("guide:voice-listen-for-skip", async event => {
+  assertOverlay(event);
+  const session = voiceSession;
+  const readback = sessionReadback;
+  if (!session?.spokenSkip || session.remaining <= 0 || !readback || skipListener ||
+      !overlay?.isFocused() || !sharingWindow || computer.status().enabled) return false;
+  const task = new AbortController();
+  skipListener = task;
+  try {
+    const result = await windowsVoice(voiceScript(), "skip", "", task.signal);
+    return !task.signal.aborted && voiceSession === session && sessionReadback === readback &&
+      overlay?.isFocused() === true && result === "skip";
+  } catch { return false; }
+  finally { if (skipListener === task) skipListener = undefined; }
 });
 ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessionMode: unknown) => {
   assertOverlay(event);
@@ -383,10 +407,17 @@ ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessio
   }
   const task = new AbortController();
   voiceTask = task;
+  if (mode === "speak" && voiceSession?.spokenSkip) sessionReadback = task;
   try {
-    const script = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "windows-voice.ps1");
-    return await windowsVoice(script, mode, mode === "listen" ? "" : text, task.signal);
-  } finally { if (voiceTask === task) voiceTask = undefined; }
+    const message = mode === "listen" ? "" : sessionReadback === task ? safeReadback(text) : text;
+    return await windowsVoice(voiceScript(), mode, message, task.signal);
+  } finally {
+    if (sessionReadback === task) {
+      skipListener?.abort();
+      skipListener = sessionReadback = undefined;
+    }
+    if (voiceTask === task) voiceTask = undefined;
+  }
 });
 ipcMain.on("guide:cancel-request", event => {
   assertOverlay(event);

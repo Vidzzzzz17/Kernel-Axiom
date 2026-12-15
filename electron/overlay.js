@@ -109,6 +109,7 @@ const guideVoiceAsk = byId("guide-voice-ask");
 const guideInterrupt = byId("guide-interrupt");
 const guideSession = byId("guide-voice-session");
 const guideAskNext = byId("guide-ask-next");
+const guideSpokenSkip = byId("guide-spoken-skip");
 const guideNewTopic = byId("guide-new-topic");
 let voiceTurn;
 let frameRequest;
@@ -140,6 +141,8 @@ function guideButtons() {
   guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guideSession.textContent = voiceTurn?.session ? "End voice session" : "Start voice session";
   guideSession.disabled = voiceTurn?.session ? voiceTurn.cancelled : guideVoiceAsk.disabled;
+  byId("guide-spoken-skip-label").hidden = !sharing;
+  guideSpokenSkip.disabled = !!(voiceTurn || voiceMode || guideBusy || watching);
   guideAskNext.hidden = !sharing || !voiceTurn?.session || !voiceTurn.hasNext ||
     (voiceTurn.stage !== "answering" && voiceTurn.stage !== "speaking");
   guideAskNext.disabled = !!(voiceTurn?.cancelled || voiceTurn?.skip);
@@ -156,6 +159,7 @@ function clearGuide(collapse, message, notify = true) {
   voiceMode = undefined;
   if (voiceTurn?.timer) clearTimeout(voiceTurn.timer);
   voiceTurn = frameRequest = undefined;
+  guideSpokenSkip.checked = false;
   clearPointer();
   guideBusy = false;
   for (const track of guideStream?.getTracks() || []) track.stop();
@@ -420,7 +424,8 @@ async function askByVoice(session = false) {
   try {
     let limit = 1;
     if (session) {
-      const settings = await api.guide.voiceSessionStart();
+      turn.spokenSkip = guideSpokenSkip.checked === true;
+      const settings = await api.guide.voiceSessionStart(turn.spokenSkip);
       if (!active()) return;
       limit = settings.turns;
       turn.timer = setTimeout(() => {
@@ -450,12 +455,19 @@ async function askByVoice(session = false) {
       if (!answer?.trim() || !document.hasFocus()) return;
       turn.stage = "speaking";
       guideButtons();
-      guideStatus.textContent = "Speaking locally · Esc to interrupt";
-      try {
-        await api.guide.voice("speak", answer.slice(0, 700), session);
-      } catch (error) {
-        if (!turn.skip) throw error;
+      const spokenSkip = turn.spokenSkip && turn.hasNext;
+      guideStatus.textContent = spokenSkip ? "Speaking locally · Say “Axiom, skip this reply” to interrupt" :
+        "Speaking locally · Esc to interrupt";
+      const speaking = api.guide.voice("speak", answer.slice(0, 700), session);
+      let currentReadback = true;
+      if (spokenSkip) {
+        void api.guide.voiceListenForSkip().then(detected => {
+          if (detected && currentReadback && active()) skipVoiceReply();
+        }).catch(() => {});
       }
+      try { await speaking; }
+      catch (error) { if (!turn.skip) throw error; }
+      finally { currentReadback = false; }
     }
     if (active()) guideStatus.textContent = session ? "Voice session ended · Sharing stays on" : "Sharing on · Voice reply finished";
   } catch (error) {
