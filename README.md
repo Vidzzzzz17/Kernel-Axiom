@@ -96,7 +96,7 @@ The same floating panel includes:
   the shared window. Stop sharing or close the panel to clear it automatically.
   Watch samples stay independent and do not enter the conversation.
 - **Start voice session**: choose it once for up to four voice questions or 90
-  seconds. The microphone listens between turns, never during readback.
+  seconds. By default, the microphone listens between turns, not during readback.
   Silence, leaving the panel, **Esc**, or **End voice session** stops the
   session. The selected window can remain shared without the microphone.
   While it is thinking or speaking, **Ask next now** skips that answer and

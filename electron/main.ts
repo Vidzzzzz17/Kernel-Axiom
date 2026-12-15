@@ -8,7 +8,7 @@ import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 import { ScreenWatch, parsePointer } from "./screen-watch";
-import { safeReadback, windowsVoice } from "./windows-voice";
+import { safeReadback, waitForMicrophone, windowsVoice } from "./windows-voice";
 import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
@@ -78,6 +78,7 @@ let voiceTask: AbortController | undefined;
 let voiceSession: { timer: ReturnType<typeof setTimeout>; remaining: number; spokenSkip: boolean } | undefined;
 let sessionReadback: AbortController | undefined;
 let skipListener: AbortController | undefined;
+let skipWorker: Promise<string> | undefined;
 const VOICE_SESSION_MS = 90_000;
 const VOICE_SESSION_TURNS = 4;
 const watch = new ScreenWatch();
@@ -383,16 +384,21 @@ ipcMain.handle("guide:voice-listen-for-skip", async event => {
   assertOverlay(event);
   const session = voiceSession;
   const readback = sessionReadback;
-  if (!session?.spokenSkip || session.remaining <= 0 || !readback || skipListener ||
+  if (!session?.spokenSkip || session.remaining <= 0 || !readback || skipListener || skipWorker ||
       !overlay?.isFocused() || !sharingWindow || computer.status().enabled) return false;
   const task = new AbortController();
   skipListener = task;
+  const worker = windowsVoice(voiceScript(), "skip", "", task.signal);
+  skipWorker = worker;
   try {
-    const result = await windowsVoice(voiceScript(), "skip", "", task.signal);
+    const result = await worker;
     return !task.signal.aborted && voiceSession === session && sessionReadback === readback &&
       overlay?.isFocused() === true && result === "skip";
   } catch { return false; }
-  finally { if (skipListener === task) skipListener = undefined; }
+  finally {
+    if (skipListener === task) skipListener = undefined;
+    if (skipWorker === worker) skipWorker = undefined;
+  }
 });
 ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessionMode: unknown) => {
   assertOverlay(event);
@@ -409,6 +415,14 @@ ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessio
   voiceTask = task;
   if (mode === "speak" && voiceSession?.spokenSkip) sessionReadback = task;
   try {
+    if (mode === "listen" && skipWorker) {
+      const grant = voiceSession;
+      const source = sharingWindow;
+      await waitForMicrophone(skipWorker, task.signal);
+      if (!overlay?.isFocused() || source !== sharingWindow || grant !== voiceSession || computer.status().enabled) {
+        throw new Error("Screen Guide listening stopped.");
+      }
+    }
     const message = mode === "listen" ? "" : sessionReadback === task ? safeReadback(text) : text;
     return await windowsVoice(voiceScript(), mode, message, task.signal);
   } finally {
