@@ -34,3 +34,28 @@ it("accepts only a bounded text answer and an in-frame approximate pointer", () 
   expect(parsePointer('{"text":"Not clear","point":[12,"750"]}').point).toBeNull();
   expect(() => parsePointer('{"text":7}')).toThrow();
 });
+
+it("checks a changed frame, skips identical samples, and resets after Stop", () => {
+  let time = 0;
+  const watch = new ScreenWatch(() => time);
+  watch.start("one", "Find it");
+  expect(watch.take("one", "Find it", "sample-a")).toBe(true);
+  expect(() => watch.take("one", "Find it", "sample-a")).toThrow();
+  time += WATCH_INTERVAL;
+  expect(watch.take("one", "Find it", "sample-a")).toBe(false);
+  time += WATCH_INTERVAL;
+  expect(watch.take("one", "Find it", "sample-b")).toBe(true);
+  watch.stop();
+  watch.start("one", "Find it");
+  expect(watch.take("one", "Find it", "sample-b")).toBe(true);
+});
+
+it("unchanged samples still count toward the capture limit", () => {
+  let time = 0;
+  const watch = new ScreenWatch(() => time);
+  watch.start("one", "Find it");
+  for (let i = 0; i < WATCH_LIMIT; i++, time += WATCH_INTERVAL) {
+    expect(watch.take("one", "Find it", "sample-a")).toBe(i === 0);
+  }
+  expect(() => watch.take("one", "Find it", "sample-b")).toThrow();
+});

@@ -239,6 +239,10 @@ guideStart.addEventListener("click", async () => {
 });
 api.guide?.onDelta(delta => {
   if (!guideStream || !frameRequest || frameRequest.cancelled) return;
+  if (!frameRequest.streaming) {
+    frameRequest.streaming = true;
+    guideResult.textContent = "";
+  }
   guideResult.hidden = false;
   guideResult.textContent += delta;
 });
@@ -285,12 +289,14 @@ async function requestFrame(mode, watchState, turn) {
   canvas.height = Math.max(1, Math.floor(preview.videoHeight * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) { if (watchState) endWatch("Watch could not read a frame."); return; }
-  const request = { cancelled: false };
+  const request = { cancelled: false, streaming: false };
   frameRequest = request;
   guideBusy = true;
   guideButtons();
-  guideResult.textContent = "";
-  guideResult.hidden = true;
+  if (!watchState) {
+    guideResult.textContent = "";
+    guideResult.hidden = true;
+  }
   guideStatus.textContent = watching ? "Watching your shared window · Checking a sample…" : "Checking this frame with local Ollama…";
   try {
     ctx.drawImage(preview, 0, 0, canvas.width, canvas.height);
@@ -298,6 +304,10 @@ async function requestFrame(mode, watchState, turn) {
     const answer = await api.guide.ask((watchState?.question || turn?.question || question.value).trim(), bytes, mode,
       mode === "point" ? { width: preview.videoWidth, height: preview.videoHeight } : undefined);
     if (revision !== guideRevision || request.cancelled) return;
+    if (answer.skipped) {
+      guideStatus.textContent = "Watch on · Sample unchanged";
+      return;
+    }
     guideResult.hidden = false;
     guideResult.textContent = answer.text;
     if (mode === "point" && answer.point) {

@@ -10,7 +10,7 @@ function deferred() {
   const promise = new Promise(done => { resolve = done; });
   return { promise, resolve };
 }
-async function setup({ listen, ask, speak, detectSkip, limit = 4 } = {}) {
+async function setup({ listen, ask, speak, detectSkip, timers, limit = 4 } = {}) {
   const calls = [];
   const nodes = new Map();
   const events = new Map();
@@ -37,6 +37,8 @@ async function setup({ listen, ask, speak, detectSkip, limit = 4 } = {}) {
       guide: {
         select: async () => {}, stop() { calls.push("stop"); },
         cancelRequest() { calls.push("cancel"); },
+        async watchStart() { return { duration: 120000, interval: 10000 }; },
+        watchStop() {},
         async voiceSessionStart() { calls.push("start"); return { duration: 90_000, turns: limit }; },
         voiceSessionEnd() { calls.push("end"); },
         voiceSessionSkip() { calls.push("skip"); },
@@ -55,7 +57,7 @@ async function setup({ listen, ask, speak, detectSkip, limit = 4 } = {}) {
   };
   const document = { getElementById: element, body: { dataset: {} }, createElement: () => element("canvas"), hasFocus: () => true };
   vm.runInNewContext(source, {
-    window, document, setTimeout, clearTimeout, performance: { now: () => 1 },
+    window, document, setTimeout: timers?.setTimeout ?? setTimeout, clearTimeout: timers?.clearTimeout ?? clearTimeout, performance: { now: () => 1 },
     navigator: { mediaDevices: { getDisplayMedia: async () => ({ getVideoTracks: () => [track], getAudioTracks: () => [], getTracks: () => [track] }) } },
   });
   const picker = element("guide-sources");
@@ -224,4 +226,26 @@ test("a late detection after readback must not interrupt the next question", asy
   assert.equal(calls.includes("skip"), false);
   next.resolve("");
   await tick();
+});
+
+test("Watch keeps the last answer visible for an unchanged sample", async () => {
+  const callbacks = new Map();
+  let tickId = 0;
+  const timers = {
+    setTimeout(cb, ms) { callbacks.set(++tickId, { cb, ms }); return tickId; },
+    clearTimeout(id) { callbacks.delete(id); },
+  };
+  let samples = 0;
+  const { element } = await setup({ timers, ask: () => ++samples === 1 ? { text: "Found it." } : { text: "", skipped: true } });
+  const question = element("guide-question");
+  question.value = "Tell me what changes.";
+  question.listeners.input();
+  await element("guide-watch").click();
+  await tick();
+  assert.equal(element("guide-result").textContent, "Found it.");
+  [...callbacks.values()].find(t => t.ms === 10000).cb();
+  await tick();
+  assert.equal(element("guide-status").textContent, "Watch on · Sample unchanged");
+  assert.equal(element("guide-result").hidden, false);
+  assert.equal(element("guide-result").textContent, "Found it.");
 });

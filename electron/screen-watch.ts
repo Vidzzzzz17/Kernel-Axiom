@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
+
 export const WATCH_MS = 120_000;
 export const WATCH_INTERVAL = 10_000;
 export const WATCH_LIMIT = 8;
 
 export class ScreenWatch {
-  private grant?: { source: string; question: string; expires: number; after: number; frames: number };
+  private grant?: { source: string; question: string; expires: number; after: number; frames: number; fingerprint?: string };
   constructor(private now: () => number = Date.now) {}
   start(source: string, question: string) {
     if (!source || typeof question !== "string" || !question.trim() || question.length > 1200) {
@@ -20,13 +22,19 @@ export class ScreenWatch {
   get remaining() {
     return Math.max(0, (this.grant?.expires ?? 0) - this.now());
   }
-  take(source: string, question: string) {
+  take(source: string, question: string, jpeg?: string) {
     const grant = this.grant;
     const now = this.now();
     if (!grant || now >= grant.expires || source !== grant.source || question !== grant.question ||
         now < grant.after || grant.frames >= WATCH_LIMIT) throw new Error("Watch expired, stopped, or reached its limit.");
     grant.frames++;
     grant.after = now + WATCH_INTERVAL;
+    if (jpeg === undefined) return true;
+    // Store only a fingerprint within this grant, never a prior image.
+    const fingerprint = createHash("sha256").update(jpeg).digest("hex");
+    if (fingerprint === grant.fingerprint) return false;
+    grant.fingerprint = fingerprint;
+    return true;
   }
   stop() { this.grant = undefined; }
 }

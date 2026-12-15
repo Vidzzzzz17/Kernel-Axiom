@@ -83,7 +83,8 @@ The same floating panel includes:
 
 - **Watch · 2 min**: after explicit opt-in, sample the chosen window using one
   fixed instruction. At most eight frames, one request at a time and no more
-  often than every ten seconds. Stop Watch ends model requests but keeps the
+  often than every ten seconds. Identical samples don't call the model again;
+  the last answer stays visible. Stop Watch ends model requests but keeps the
   local preview visible; Stop sharing ends both.
 - **Point**: draw an approximate marker on the captured frame. Choose **Show on
   desktop** for a brief click-through ring over the actual app. Axiom checks

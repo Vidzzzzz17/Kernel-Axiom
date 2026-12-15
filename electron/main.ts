@@ -476,7 +476,7 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
   const pointerCapture = pointerEpoch;
   const started = Date.now();
   const dimensions = size as { width: number; height: number } | null;
-  if (mode === "watch") watch.take(sourceId, data.question);
+  const analyze = mode !== "watch" || watch.take(sourceId, data.question, data.jpeg);
   const task = new AbortController();
   guideTask = task;
   const timeout = setTimeout(() => task.abort(), mode === "watch" ? watch.remaining : 120000);
@@ -484,6 +484,7 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
     if (!(await windowSources()).some(source => source.id === sourceId)) throw new Error("The shared window is no longer available.");
     task.signal.throwIfAborted();
     if (overlay !== panel || sharingWindow !== sourceId) throw new Error("Window sharing stopped.");
+    if (!analyze) return { text: "", point: null, skipped: true };
     const geometry = mode === "point" && dimensions && typeof dimensions === "object"
       ? await getWindowGeometry(nativeGeometry(), sourceId).catch(() => null) : null;
     task.signal.throwIfAborted();
