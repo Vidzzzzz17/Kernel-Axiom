@@ -102,6 +102,7 @@ const guideStop = byId("guide-stop");
 const guidePicker = byId("guide-picker");
 const guideFrame = byId("guide-frame");
 const guideWatch = byId("guide-watch");
+const guideWatchUntil = byId("guide-watch-until");
 const guidePoint = byId("guide-point");
 const guideDictate = byId("guide-dictate");
 const guideRead = byId("guide-read");
@@ -137,6 +138,7 @@ function guideButtons() {
   guideNewTopic.hidden = !sharing;
   guideNewTopic.disabled = guideBusy || !!watching || !!voiceTurn || !!voiceMode;
   guideWatch.disabled = !watching && guideAsk.disabled;
+  guideWatchUntil.disabled = guideAsk.disabled;
   guideWatch.textContent = watching ? "Stop Watch" : "Watch · 2 min";
   guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guideSession.textContent = voiceTurn?.session ? "End voice session" : "Start voice session";
@@ -275,7 +277,7 @@ function interruptGuide(message = "Interrupted · The window is still shared loc
   guideButtons();
 }
 async function requestFrame(mode, watchState, turn) {
-  if (mode === "watch" ? watchState !== watching || guideBusy :
+  if (watchState ? watchState !== watching || guideBusy :
       turn ? turn !== voiceTurn || turn.cancelled || guideBusy : guideAsk.disabled) return;
   if (!preview.videoWidth || preview.srcObject?.getVideoTracks()[0]?.muted) {
     if (watchState === watching && watchState) endWatch("Watch stopped because the window is unavailable.");
@@ -310,6 +312,10 @@ async function requestFrame(mode, watchState, turn) {
     }
     guideResult.hidden = false;
     guideResult.textContent = answer.text;
+    if (mode === "watch-until" && answer.matched === true) {
+      endWatch("Possible match in the sampled frame · Watch stopped");
+      return;
+    }
     if (mode === "point" && answer.point) {
       const drawing = guideFrame.getContext("2d");
       guideFrame.width = canvas.width;
@@ -324,6 +330,7 @@ async function requestFrame(mode, watchState, turn) {
       desktopPoint.hidden = !answer.desktop;
     }
     guideStatus.textContent = pointer ? "Sharing on · Approximate pointer on a saved-in-memory frame" :
+      mode === "watch-until" ? "Watch on · No match in latest sample" :
       watching ? "Watch on · Latest sampled frame" : "Sharing on · Answer reflects the frame you asked about";
     return answer.text;
   } catch (error) {
@@ -338,8 +345,8 @@ async function requestFrame(mode, watchState, turn) {
       guideBusy = false;
       if (watchState && watching === watchState) {
         watchState.frames++;
-        if (watchState.frames >= 8) endWatch("Watch reached its frame limit.");
-        else watchState.timer = setTimeout(() => void requestFrame("watch", watchState), watchState.interval);
+        if (watchState.frames >= 8) endWatch(watchState.until ? "Watch reached its frame limit · No match reported" : "Watch reached its frame limit.");
+        else watchState.timer = setTimeout(() => void requestFrame(watchState.until ? "watch-until" : "watch", watchState), watchState.interval);
       }
       guideButtons();
     }
@@ -367,28 +374,30 @@ guideNewTopic.addEventListener("click", async () => {
 });
 guideAsk.addEventListener("click", () => void requestFrame("ask"));
 guidePoint.addEventListener("click", () => void requestFrame("point"));
-guideWatch.addEventListener("click", async () => {
-  if (watching) { endWatch(); return; }
-  if (guideWatch.disabled) return;
+async function startWatch(until) {
+  if (watching || (until ? guideWatchUntil.disabled : guideWatch.disabled)) return;
   const instruction = question.value.trim();
   const revision = guideRevision;
   guideBusy = true;
   guideButtons();
   try {
-    const timing = await api.guide.watchStart(instruction);
+    const timing = await api.guide.watchStart(instruction, until);
     if (revision !== guideRevision) return;
-    watching = { ...timing, question: instruction, frames: 0,
-      deadline: setTimeout(() => endWatch("Watch ended after two minutes."), timing.duration) };
+    if (until) { guideResult.textContent = ""; guideResult.hidden = true; }
+    watching = { ...timing, question: instruction, frames: 0, until,
+      deadline: setTimeout(() => endWatch(until ? "Watch ended after two minutes · No match reported" : "Watch ended after two minutes."), timing.duration) };
   } catch {
     if (revision === guideRevision) guideStatus.textContent = "Couldn’t start Watch. Try sharing the window again.";
   } finally {
     if (revision === guideRevision) {
       guideBusy = false;
-      if (watching) void requestFrame("watch", watching);
+      if (watching) void requestFrame(until ? "watch-until" : "watch", watching);
       guideButtons();
     }
   }
-});
+}
+guideWatch.addEventListener("click", () => watching ? endWatch() : startWatch(false));
+guideWatchUntil.addEventListener("click", () => startWatch(true));
 async function handleVoice(mode) {
   if (voiceMode === mode) { interruptGuide(); return; }
   if (voiceMode || !guideStream) return;

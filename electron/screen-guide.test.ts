@@ -69,3 +69,18 @@ it.each(["ask", "point", "watch"] as const)("sends one fresh frame and scopes co
   expect(messages.flatMap((message: { images?: string[] }) => message.images || [])).toEqual([jpeg]);
   expect(messages.at(-1).content).toBe("Where is its menu?");
 });
+
+it("checks a visible condition with a structured local reply and no streamed JSON", async () => {
+  const result = JSON.stringify({ matched: true, text: "The export says Complete." });
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({ capabilities: ["vision"] }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ message: { content: result }, done: true })));
+  const emit = vi.fn();
+  await expect(guideFromFrame("Export says Complete", jpeg, new AbortController().signal, emit, request,
+    "watch-until", [{ question: "Old question", answer: "Old answer" }])).resolves.toBe(result);
+  expect(emit).not.toHaveBeenCalled();
+  const sent = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
+  expect(sent.format.properties.matched).toEqual({ type: "boolean" });
+  expect(sent.messages).toHaveLength(2);
+  expect(sent.messages[1].images).toEqual([jpeg]);
+});

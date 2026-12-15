@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parsePointer, ScreenWatch, WATCH_INTERVAL, WATCH_LIMIT, WATCH_MS } from "./screen-watch";
+import { parsePointer, parseWatchCondition, ScreenWatch, WATCH_INTERVAL, WATCH_LIMIT, WATCH_MS } from "./screen-watch";
 
 it("binds watch to the approved window and question, rates samples, and ends on expiry", () => {
   let time = 0;
@@ -58,4 +58,22 @@ it("unchanged samples still count toward the capture limit", () => {
     expect(watch.take("one", "Find it", "sample-a")).toBe(i === 0);
   }
   expect(() => watch.take("one", "Find it", "sample-b")).toThrow();
+});
+
+it("does not let a sample switch the approved Watch mode", () => {
+  const watch = new ScreenWatch(() => 0);
+  watch.start("one", "Export says Complete", true);
+  expect(() => watch.take("one", "Export says Complete", "a")).toThrow();
+  expect(watch.take("one", "Export says Complete", "a", true)).toBe(true);
+});
+
+it("requires an explicit boolean and a usable explanation to report a match", () => {
+  expect(parseWatchCondition('{"text":"Still exporting","matched":false}'))
+    .toEqual({ text: "Still exporting", matched: false });
+  expect(parseWatchCondition('{"text":" Complete ","matched":true}'))
+    .toEqual({ text: "Complete", matched: true });
+  for (const invalid of ['{"text":"Complete","matched":"true"}', '{"text":"Complete"}',
+    '{"text":" ","matched":true}', '{"text":"Complete","matched":true,"action":"click"}', "not JSON"]) {
+    expect(() => parseWatchCondition(invalid)).toThrow("usable condition check");
+  }
 });

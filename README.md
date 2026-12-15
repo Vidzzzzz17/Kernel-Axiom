@@ -86,6 +86,10 @@ The same floating panel includes:
   often than every ten seconds. Identical samples don't call the model again;
   the last answer stays visible. Stop Watch ends model requests but keeps the
   local preview visible; Stop sharing ends both.
+- **Watch for condition**: enter something visible, such as "The export says
+  Complete." Watch stops early and shows a possible match when the local
+  model reports one. It has the same two-minute/eight-frame limits, can miss
+  changes between samples, and never clicks or performs an action.
 - **Point**: draw an approximate marker on the captured frame. Choose **Show on
   desktop** for a brief click-through ring over the actual app. Axiom checks
   that the original window, its size and location still match and that the target

@@ -37,8 +37,8 @@ async function setup({ listen, ask, speak, detectSkip, timers, limit = 4 } = {})
       guide: {
         select: async () => {}, stop() { calls.push("stop"); },
         cancelRequest() { calls.push("cancel"); },
-        async watchStart() { return { duration: 120000, interval: 10000 }; },
-        watchStop() {},
+        async watchStart(question, until) { if (until) calls.push(["condition", question]); return { duration: 120000, interval: 10000 }; },
+        watchStop() { calls.push("stop-watch"); },
         async voiceSessionStart() { calls.push("start"); return { duration: 90_000, turns: limit }; },
         voiceSessionEnd() { calls.push("end"); },
         voiceSessionSkip() { calls.push("skip"); },
@@ -248,4 +248,39 @@ test("Watch keeps the last answer visible for an unchanged sample", async () => 
   assert.equal(element("guide-status").textContent, "Watch on · Sample unchanged");
   assert.equal(element("guide-result").hidden, false);
   assert.equal(element("guide-result").textContent, "Found it.");
+});
+
+test("Watch for condition keeps sampling after a nonmatch and stops once matched", async () => {
+  const callbacks = new Map();
+  let tickId = 0;
+  const timers = {
+    setTimeout(cb, ms) { callbacks.set(++tickId, { cb, ms }); return tickId; },
+    clearTimeout(id) { callbacks.delete(id); },
+  };
+  let samples = 0;
+  const { element, calls, track } = await setup({ timers, ask: () => ++samples === 1
+    ? { text: "Still exporting.", matched: false }
+    : { text: "The export says Complete.", matched: true } });
+  const question = element("guide-question");
+  question.value = "The export says Complete";
+  question.listeners.input();
+  await element("guide-watch-until").click();
+  await tick();
+  assert.equal(element("guide-status").textContent, "Watch on · No match in latest sample");
+  assert.equal(element("guide-watch").textContent, "Stop Watch");
+  const [timer, sample] = [...callbacks.entries()].find(([, t]) => t.ms === 10000);
+  callbacks.delete(timer);
+  sample.cb();
+  await tick();
+  assert.deepEqual(calls, [
+    ["condition", question.value],
+    ["watch-until", question.value, "fixture"],
+    ["watch-until", question.value, "fixture"],
+    "stop-watch",
+  ]);
+  assert.equal(element("guide-status").textContent, "Possible match in the sampled frame · Watch stopped");
+  assert.equal(element("guide-result").textContent, "The export says Complete.");
+  assert.equal(element("guide-watch").textContent, "Watch · 2 min");
+  assert.equal(track.readyState, "live");
+  assert.equal(callbacks.size, 0);
 });

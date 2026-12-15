@@ -7,7 +7,7 @@ import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
-import { ScreenWatch, parsePointer } from "./screen-watch";
+import { ScreenWatch, parsePointer, parseWatchCondition } from "./screen-watch";
 import { safeReadback, waitForMicrophone, windowsVoice } from "./windows-voice";
 import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
 
@@ -355,12 +355,12 @@ ipcMain.handle("guide:select", (event, id: unknown) => {
   }
   selectedWindow = { id, panel: overlay, expires: Date.now() + 8000 };
 });
-ipcMain.handle("guide:watch-start", (event, question: unknown) => {
+ipcMain.handle("guide:watch-start", (event, question: unknown, until: unknown) => {
   assertOverlay(event);
   if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceSession || computer.status().enabled || typeof question !== "string") {
     throw new Error("Choose a window and an instruction before starting Watch.");
   }
-  return watch.start(sharingWindow, question);
+  return watch.start(sharingWindow, question, until === true);
 });
 ipcMain.on("guide:watch-stop", event => { assertOverlay(event); stopWatch(); });
 ipcMain.handle("guide:voice-session-start", (event, spokenSkip: unknown) => {
@@ -463,9 +463,10 @@ ipcMain.handle("guide:desktop-pointer", async event => {
 });
 ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode: unknown, size: unknown) => {
   assertOverlay(event);
+  const watching = mode === "watch" || mode === "watch-until";
   if (!overlay || !sharingWindow || guideTask || computer.status().enabled ||
-      (mode !== "ask" && mode !== "watch" && mode !== "point") ||
-      (mode !== "watch" && (!overlay.isFocused() || watch.active))) {
+      (mode !== "ask" && mode !== "watch" && mode !== "watch-until" && mode !== "point") ||
+      (!watching && (!overlay.isFocused() || watch.active))) {
     throw new Error("Start sharing a window before asking.");
   }
   const data = screenQuestion(question, jpeg);
@@ -476,10 +477,10 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
   const pointerCapture = pointerEpoch;
   const started = Date.now();
   const dimensions = size as { width: number; height: number } | null;
-  const analyze = mode !== "watch" || watch.take(sourceId, data.question, data.jpeg);
+  const analyze = !watching || watch.take(sourceId, data.question, data.jpeg, mode === "watch-until");
   const task = new AbortController();
   guideTask = task;
-  const timeout = setTimeout(() => task.abort(), mode === "watch" ? watch.remaining : 120000);
+  const timeout = setTimeout(() => task.abort(), watching ? watch.remaining : 120000);
   try {
     if (!(await windowSources()).some(source => source.id === sourceId)) throw new Error("The shared window is no longer available.");
     task.signal.throwIfAborted();
@@ -498,6 +499,11 @@ ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode
       throw new Error("Window sharing stopped.");
     }
     if (mode === "ask") conversation?.remember(data.question, answer);
+    if (mode === "watch-until") {
+      const result = parseWatchCondition(answer);
+      if (result.matched) watch.stop();
+      return { ...result, point: null };
+    }
     if (mode !== "point") return { text: answer, point: null };
     const result = parsePointer(answer);
     const anchor = geometry && dimensions && result.point && matchingFrame(geometry, dimensions)

@@ -4,11 +4,11 @@ contextBridge.exposeInMainWorld("axiomOverlay", {
   guide: {
     open: () => ipcRenderer.invoke("guide:open"),
     select: (id: string) => ipcRenderer.invoke("guide:select", id),
-    ask: (question: string, jpeg: string, mode: "ask" | "watch" | "point", size?: { width: number; height: number }) => ipcRenderer.invoke("guide:ask", question, jpeg, mode, size),
+    ask: (question: string, jpeg: string, mode: "ask" | "watch" | "watch-until" | "point", size?: { width: number; height: number }) => ipcRenderer.invoke("guide:ask", question, jpeg, mode, size),
     newTopic: () => ipcRenderer.invoke("guide:new-topic"),
     cancelRequest: () => ipcRenderer.send("guide:cancel-request"),
     desktopPointer: () => ipcRenderer.invoke("guide:desktop-pointer"),
-    watchStart: (question: string) => ipcRenderer.invoke("guide:watch-start", question),
+    watchStart: (question: string, until = false) => ipcRenderer.invoke("guide:watch-start", question, until),
     watchStop: () => ipcRenderer.send("guide:watch-stop"),
     voiceSessionStart: (spokenSkip = false) => ipcRenderer.invoke("guide:voice-session-start", spokenSkip),
     voiceListenForSkip: () => ipcRenderer.invoke("guide:voice-listen-for-skip"),

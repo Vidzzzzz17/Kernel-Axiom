@@ -100,7 +100,9 @@ const http = require('node:http');
       if (req.url === '/api/show') { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"capabilities":["vision"]}'); return; }
       if (req.url === '/api/chat') {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-        const content = body.format ? '{"text":"Fixture pointer","point":[520,410]}' : 'Fixture visual reply';
+        const content = body.format?.properties?.matched
+          ? '{"text":"Fixture condition visible","matched":true}'
+          : body.format ? '{"text":"Fixture pointer","point":[520,410]}' : 'Fixture visual reply';
         res.end(JSON.stringify({ message: { content } }) + '\n{"done":true}\n');
         return;
       }
@@ -165,6 +167,10 @@ const http = require('node:http');
     await command.getByText('Watch on · Latest sampled frame', { exact: true }).waitFor();
     await command.getByRole('button', { name: 'Stop Watch', exact: true }).click();
     await command.getByText('Watch stopped. The window is still shared locally.', { exact: true }).waitFor();
+    await command.getByRole('button', { name: 'Watch for condition', exact: true }).click();
+    await command.getByText('Possible match in the sampled frame · Watch stopped', { exact: true }).waitFor();
+    await command.getByText('Fixture condition visible', { exact: true }).waitFor();
+    await command.getByRole('button', { name: 'Watch · 2 min', exact: true }).waitFor();
     await command.getByRole('button', { name: 'Point', exact: true }).click();
     await command.getByText('Fixture pointer', { exact: true }).waitFor();
     if (!(await command.locator('#guide-frame').isVisible())) throw new Error('Pointer was not shown on the captured frame');
@@ -180,7 +186,7 @@ const http = require('node:http');
     const marker = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w =>
       w.getTitle() === 'Axiom Desktop Pointer' && w.isVisible() && !w.isFocusable()));
     if (!marker) throw new Error('A separate non-focusable native desktop pointer was not shown');
-    if (requests.filter(row => row.path === '/api/chat').length !== 5) throw new Error('Unexpected Ask/Watch/Point frame count');
+    if (requests.filter(row => row.path === '/api/chat').length !== 6) throw new Error('Unexpected Ask/Watch/Point frame count');
     await poster.evaluate(video => { window.testCaptureTrack = video.srcObject.getVideoTracks()[0]; });
     await command.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     if (await poster.evaluate(video => Boolean(video.srcObject) || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
