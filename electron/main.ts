@@ -6,9 +6,10 @@ import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
-import { guideFromFrame, screenQuestion } from "./screen-guide";
-import { ScreenWatch, parsePointer } from "./screen-watch";
-import { windowsVoice } from "./windows-voice";
+import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
+import { ScreenWatch, parsePointer, parseWatchCondition } from "./screen-watch";
+import { safeReadback, waitForMicrophone, windowsVoice } from "./windows-voice";
+import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const isDev = !app.isPackaged;
@@ -32,20 +33,81 @@ function assertOverlay(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEven
   if (!overlay || event.sender !== overlay.webContents || event.senderFrame !== overlay.webContents.mainFrame ||
       event.senderFrame.url !== overlayUrl) throw new Error("Untrusted PC overlay request.");
 }
+let hoverRing: BrowserWindow | undefined;
+let pendingPin: { source: string; panel: BrowserWindow; anchor: PointerAnchor; expires: number } | undefined;
+let pointerEpoch = 0;
+const nativeGeometry = () => path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "window-geometry.ps1");
+function clearDesktopPointer() {
+  pointerEpoch++;
+  const ring = hoverRing;
+  hoverRing = undefined;
+  pendingPin = undefined;
+  if (ring && !ring.isDestroyed()) ring.destroy();
+}
+async function showDesktopPointer(point: PhysicalPoint, epoch: number) {
+  const center = screen.screenToDipPoint(point);
+  const size = 68;
+  const marker = new BrowserWindow({
+    x: center.x - size / 2, y: center.y - size / 2, width: size, height: size,
+    title: "Axiom Desktop Pointer", frame: false, transparent: true, show: false, focusable: false,
+    alwaysOnTop: true, skipTaskbar: true, resizable: false, movable: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false },
+  });
+  hoverRing = marker;
+  marker.setIgnoreMouseEvents(true);
+  marker.setContentProtection(true);
+  marker.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  marker.webContents.on("will-navigate", event => event.preventDefault());
+  marker.once("closed", () => { if (hoverRing === marker) hoverRing = undefined; });
+  const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Axiom Desktop Pointer</title><style>html,body{background:transparent;margin:0}div{position:absolute;inset:7px;border:4px solid #ffe45b;border-radius:100%;box-shadow:0 0 0 2px #202020,0 2px 10px #0008}span{position:absolute;top:31px;left:31px;width:6px;height:6px;border-radius:100%;background:#ffe45b;box-shadow:0 0 0 1px #202020}</style><div></div><span></span>`;
+  try {
+    await marker.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+    if (epoch !== pointerEpoch || marker.isDestroyed()) return;
+    marker.showInactive();
+    setTimeout(() => { if (!marker.isDestroyed()) marker.destroy(); }, 1600);
+  } catch {
+    if (!marker.isDestroyed()) marker.destroy();
+    throw new Error("Couldn’t draw the desktop pointer.");
+  }
+}
 let selectedWindow: { id: string; panel: BrowserWindow; expires: number } | undefined;
 let sharingWindow: string | undefined;
+let screenConversation: ScreenConversation | undefined;
 let guideTask: AbortController | undefined;
 let voiceTask: AbortController | undefined;
+let voiceSession: { timer: ReturnType<typeof setTimeout>; remaining: number; spokenSkip: boolean } | undefined;
+let sessionReadback: AbortController | undefined;
+let skipListener: AbortController | undefined;
+let skipWorker: Promise<string> | undefined;
+const VOICE_SESSION_MS = 90_000;
+const VOICE_SESSION_TURNS = 4;
 const watch = new ScreenWatch();
-function stopVoice() { voiceTask?.abort(); voiceTask = undefined; }
+function stopVoice() {
+  skipListener?.abort();
+  skipListener = undefined;
+  sessionReadback = undefined;
+  voiceTask?.abort();
+  voiceTask = undefined;
+}
+const voiceScript = () => path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "windows-voice.ps1");
+function stopVoiceSession() {
+  if (!voiceSession) return;
+  clearTimeout(voiceSession.timer);
+  voiceSession = undefined;
+  stopVoice();
+  guideTask?.abort();
+}
 function stopWatch() { watch.stop(); guideTask?.abort(); }
 const windowSources = async () => (await desktopCapturer.getSources({
   types: ["window"], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false,
 })).filter(source => source.id.startsWith("window:") && source.name.trim() &&
   !/^(Kernel Axiom|Axiom PC Command)$/i.test(source.name.trim()));
 function stopScreenGuide() {
+  clearDesktopPointer();
   selectedWindow = undefined;
   sharingWindow = undefined;
+  screenConversation = undefined;
+  stopVoiceSession();
   stopWatch();
   stopVoice();
   guideTask = undefined;
@@ -170,6 +232,7 @@ function openPcCommand() {
     }
     // This is a one-shot, panel-bound grant for the window the user picked.
     sharingWindow = selection.id;
+    screenConversation = new ScreenConversation();
     void windowSources().then(sources => {
       const source = sources.find(item => item.id === selection.id);
       if (!source || selection.panel !== overlay || sharingWindow !== selection.id || computer.status().enabled) {
@@ -199,6 +262,7 @@ function openPcCommand() {
   panel.webContents.on("will-navigate", event => event.preventDefault());
   panel.webContents.on("render-process-gone", () => panel.destroy());
   panel.once("ready-to-show", () => { if (!panel.isDestroyed()) panel.show(); });
+  panel.on("blur", stopVoiceSession);
   panel.on("closed", () => {
     if (overlay === panel) { stopScreenGuide(); overlay = null; stopComputer(); }
   });
@@ -291,52 +355,164 @@ ipcMain.handle("guide:select", (event, id: unknown) => {
   }
   selectedWindow = { id, panel: overlay, expires: Date.now() + 8000 };
 });
-ipcMain.handle("guide:watch-start", (event, question: unknown) => {
+ipcMain.handle("guide:watch-start", (event, question: unknown, until: unknown) => {
   assertOverlay(event);
-  if (!overlay?.isFocused() || !sharingWindow || guideTask || computer.status().enabled || typeof question !== "string") {
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceSession || computer.status().enabled || typeof question !== "string") {
     throw new Error("Choose a window and an instruction before starting Watch.");
   }
-  return watch.start(sharingWindow, question);
+  return watch.start(sharingWindow, question, until === true);
 });
 ipcMain.on("guide:watch-stop", event => { assertOverlay(event); stopWatch(); });
-ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown) => {
+ipcMain.handle("guide:voice-session-start", (event, spokenSkip: unknown) => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled ||
+      voiceSession || voiceTask || guideTask || watch.active) {
+    throw new Error("Finish the current Screen Guide turn first.");
+  }
+  voiceSession = { timer: setTimeout(stopVoiceSession, VOICE_SESSION_MS), remaining: VOICE_SESSION_TURNS, spokenSkip: spokenSkip === true };
+  return { duration: VOICE_SESSION_MS, turns: VOICE_SESSION_TURNS };
+});
+ipcMain.on("guide:voice-session-end", event => { assertOverlay(event); stopVoiceSession(); });
+ipcMain.on("guide:voice-session-skip", event => {
+  assertOverlay(event);
+  if (!voiceSession || !overlay?.isFocused() || !sharingWindow || computer.status().enabled) return;
+  // End only this answer. Keep the original session timer and turn budget.
+  stopVoice();
+  guideTask?.abort();
+});
+ipcMain.handle("guide:voice-listen-for-skip", async event => {
+  assertOverlay(event);
+  const session = voiceSession;
+  const readback = sessionReadback;
+  if (!session?.spokenSkip || session.remaining <= 0 || !readback || skipListener || skipWorker ||
+      !overlay?.isFocused() || !sharingWindow || computer.status().enabled) return false;
+  const task = new AbortController();
+  skipListener = task;
+  const worker = windowsVoice(voiceScript(), "skip", "", task.signal);
+  skipWorker = worker;
+  try {
+    const result = await worker;
+    return !task.signal.aborted && voiceSession === session && sessionReadback === readback &&
+      overlay?.isFocused() === true && result === "skip";
+  } catch { return false; }
+  finally {
+    if (skipListener === task) skipListener = undefined;
+    if (skipWorker === worker) skipWorker = undefined;
+  }
+});
+ipcMain.handle("guide:voice", async (event, mode: unknown, text: unknown, sessionMode: unknown) => {
   assertOverlay(event);
   if (!overlay?.isFocused() || !sharingWindow || computer.status().enabled || voiceTask ||
-    (mode !== "listen" && mode !== "speak") || typeof text !== "string" || text.length > 700) {
+    (mode !== "listen" && mode !== "speak") || typeof text !== "string" || text.length > 700 ||
+      (sessionMode === true ? !voiceSession : !!voiceSession)) {
     throw new Error("Local voice is unavailable right now.");
+  }
+  if (mode === "listen" && voiceSession) {
+    if (voiceSession.remaining <= 0) throw new Error("Voice session reached its question limit.");
+    voiceSession.remaining--;
   }
   const task = new AbortController();
   voiceTask = task;
+  if (mode === "speak" && voiceSession?.spokenSkip) sessionReadback = task;
   try {
-    const script = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "windows-voice.ps1");
-    return await windowsVoice(script, mode, mode === "listen" ? "" : text, task.signal);
-  } finally { if (voiceTask === task) voiceTask = undefined; }
+    if (mode === "listen" && skipWorker) {
+      const grant = voiceSession;
+      const source = sharingWindow;
+      await waitForMicrophone(skipWorker, task.signal);
+      if (!overlay?.isFocused() || source !== sharingWindow || grant !== voiceSession || computer.status().enabled) {
+        throw new Error("Screen Guide listening stopped.");
+      }
+    }
+    const message = mode === "listen" ? "" : sessionReadback === task ? safeReadback(text) : text;
+    return await windowsVoice(voiceScript(), mode, message, task.signal);
+  } finally {
+    if (sessionReadback === task) {
+      skipListener?.abort();
+      skipListener = sessionReadback = undefined;
+    }
+    if (voiceTask === task) voiceTask = undefined;
+  }
+});
+ipcMain.on("guide:cancel-request", event => {
+  assertOverlay(event);
+  stopVoiceSession();
+  if (!watch.active) guideTask?.abort();
+  stopVoice();
 });
 ipcMain.on("guide:voice-stop", event => { assertOverlay(event); stopVoice(); });
-ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode: unknown) => {
+ipcMain.handle("guide:new-topic", event => {
   assertOverlay(event);
+  if (!overlay?.isFocused() || !sharingWindow || guideTask || voiceTask || voiceSession || watch.active ||
+      computer.status().enabled) throw new Error("Finish the current Screen Guide turn first.");
+  clearDesktopPointer();
+  screenConversation = new ScreenConversation();
+});
+ipcMain.handle("guide:desktop-pointer", async event => {
+  assertOverlay(event);
+  const pin = pendingPin;
+  if (!pin || !overlay?.isFocused() || pin.panel !== overlay || pin.source !== sharingWindow || guideTask ||
+    computer.status().enabled || Date.now() > pin.expires) throw new Error("The desktop pointer expired. Run Point again.");
+  pendingPin = undefined;
+  const epoch = ++pointerEpoch;
+  const actual = await getWindowGeometry(nativeGeometry(), pin.source, pin.anchor.point).catch(() => null);
+  if (epoch !== pointerEpoch || !actual || overlay !== pin.panel || !overlay.isFocused() || sharingWindow !== pin.source ||
+      Date.now() > pin.expires || !canShowPin(pin.anchor, actual)) {
+    throw new Error("That spot is covered or the window moved. Keep it visible and run Point again.");
+  }
+  await showDesktopPointer(pin.anchor.point, epoch);
+});
+ipcMain.handle("guide:ask", async (event, question: unknown, jpeg: unknown, mode: unknown, size: unknown) => {
+  assertOverlay(event);
+  const watching = mode === "watch" || mode === "watch-until";
   if (!overlay || !sharingWindow || guideTask || computer.status().enabled ||
-      (mode !== "ask" && mode !== "watch" && mode !== "point") ||
-      (mode !== "watch" && (!overlay.isFocused() || watch.active))) {
+      (mode !== "ask" && mode !== "watch" && mode !== "watch-until" && mode !== "point") ||
+      (!watching && (!overlay.isFocused() || watch.active))) {
     throw new Error("Start sharing a window before asking.");
   }
   const data = screenQuestion(question, jpeg);
   const panel = overlay;
   const sourceId = sharingWindow;
-  if (mode === "watch") watch.take(sourceId, data.question);
+  const conversation = screenConversation;
+  clearDesktopPointer();
+  const pointerCapture = pointerEpoch;
+  const started = Date.now();
+  const dimensions = size as { width: number; height: number } | null;
+  const analyze = !watching || watch.take(sourceId, data.question, data.jpeg, mode === "watch-until");
   const task = new AbortController();
   guideTask = task;
-  const timeout = setTimeout(() => task.abort(), mode === "watch" ? watch.remaining : 120000);
+  const timeout = setTimeout(() => task.abort(), watching ? watch.remaining : 120000);
   try {
     if (!(await windowSources()).some(source => source.id === sourceId)) throw new Error("The shared window is no longer available.");
     task.signal.throwIfAborted();
     if (overlay !== panel || sharingWindow !== sourceId) throw new Error("Window sharing stopped.");
+    if (!analyze) return { text: "", point: null, skipped: true };
+    const geometry = mode === "point" && dimensions && typeof dimensions === "object"
+      ? await getWindowGeometry(nativeGeometry(), sourceId).catch(() => null) : null;
+    task.signal.throwIfAborted();
     const answer = await guideFromFrame(data.question, data.jpeg, task.signal, delta => {
       if (mode !== "point" && overlay === panel && !panel.isDestroyed() && guideTask === task && !task.signal.aborted) {
         panel.webContents.send("guide:delta", delta);
       }
-    }, undefined, mode);
-    return mode === "point" ? parsePointer(answer) : { text: answer, point: null };
+    }, undefined, mode, conversation?.snapshot());
+    task.signal.throwIfAborted();
+    if (overlay !== panel || screenConversation !== conversation || sharingWindow !== sourceId) {
+      throw new Error("Window sharing stopped.");
+    }
+    if (mode === "ask") conversation?.remember(data.question, answer);
+    if (mode === "watch-until") {
+      const result = parseWatchCondition(answer);
+      if (result.matched) watch.stop();
+      return { ...result, point: null };
+    }
+    if (mode !== "point") return { text: answer, point: null };
+    const result = parsePointer(answer);
+    const anchor = geometry && dimensions && result.point && matchingFrame(geometry, dimensions)
+      ? pinPoint(geometry, dimensions, result.point) : null;
+    if (anchor && !task.signal.aborted && pointerCapture === pointerEpoch && sharingWindow === sourceId && overlay === panel &&
+        Date.now() < started + 120000) {
+      pendingPin = { source: sourceId, panel, anchor, expires: Math.min(Date.now() + 15000, started + 120000) };
+    }
+    return { ...result, desktop: Boolean(pendingPin) };
   } catch (error) {
     if (task.signal.aborted) throw new Error("Screen Guide request stopped or timed out.");
     throw error;

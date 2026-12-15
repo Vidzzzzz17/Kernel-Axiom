@@ -83,10 +83,36 @@ The same floating panel includes:
 
 - **Watch · 2 min**: after explicit opt-in, sample the chosen window using one
   fixed instruction. At most eight frames, one request at a time and no more
-  often than every ten seconds. Stop Watch ends model requests but keeps the
+  often than every ten seconds. Identical samples don't call the model again;
+  the last answer stays visible. Stop Watch ends model requests but keeps the
   local preview visible; Stop sharing ends both.
-- **Point**: draw an approximate marker on the specific captured frame, never
-  on the live app or as a mouse action. Click the annotated frame to go live.
+- **Watch for condition**: enter something visible, such as "The export says
+  Complete." Watch stops early and shows a possible match when the local
+  model reports one. It has the same two-minute/eight-frame limits, can miss
+  changes between samples, and never clicks or performs an action.
+- **Point**: draw an approximate marker on the captured frame. Choose **Show on
+  desktop** for a brief click-through ring over the actual app. Axiom checks
+  that the original window, its size and location still match and that the target
+  spot is not covered. If it cannot confirm the match, the preview remains the
+  fallback. The ring never clicks or focuses a window.
+- **Follow-ups**: typed and voice questions share the last two completed
+  question-and-answer pairs, as text only. Each answer uses a fresh frame; past
+  frames are never replayed. **New topic** clears that context without stopping
+  the shared window. Stop sharing or close the panel to clear it automatically.
+  Watch samples stay independent and do not enter the conversation.
+- **Start voice session**: choose it once for up to four voice questions or 90
+  seconds. By default, the microphone listens between turns, not during readback.
+  Silence, leaving the panel, **Esc**, or **End voice session** stops the
+  session. The selected window can remain shared without the microphone.
+  While it is thinking or speaking, **Ask next now** skips that answer and
+  listens for your next question without restarting the session. The optional
+  **Experimental: spoken skip** setting listens only during readback and only
+  for “Axiom, skip this reply.” Use headphones; your microphone and speech pack
+  affect detection. This is not full-duplex voice.
+- **Ask by voice**: one click records a single question, sends one current frame
+  to local Ollama, and reads the answer back using Windows speech. Press **Esc**
+  or **Interrupt** to stop the turn without ending screen sharing; moving focus
+  away also interrupts the voice turn. No always-on microphone.
 - **Dictate locally** and **Read aloud**: separate, manual Windows desktop
   speech input/output. Dictation requires an installed Windows desktop speech
   pack and a microphone, listens for one utterance, and fills a draft only.
@@ -94,6 +120,5 @@ The same floating panel includes:
   normal PC approval workflow. Frames and model replies do not transfer.
 
 This is not full Skydive parity. The model samples frames rather than taking a
-continuous video/audio stream. Pointers are limited to the captured frame,
-voice is not full duplex, and the model never turns a vision pointer into a
-click. Performance depends on the Windows machine and model.
+continuous video/audio stream. Desktop pointers require a separate action,
+voice is not full duplex, and the model never turns a vision pointer into a click. Performance depends on the Windows machine and model.

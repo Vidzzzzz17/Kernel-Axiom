@@ -17,6 +17,7 @@ extraMetadata:
 asarUnpack:
   - dist-electron/computer.ps1
   - dist-electron/windows-voice.ps1
+  - dist-electron/window-geometry.ps1
 win:
   target:
     - target: nsis

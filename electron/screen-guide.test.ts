@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { guideFromFrame, screenQuestion } from "./screen-guide";
+import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 const jpeg = "/9j/" + "A".repeat(32);
 const response = (data: object) => new Response(JSON.stringify(data));
 
@@ -41,4 +41,46 @@ it("never sends the image after an in-flight stop", async () => {
   });
   await expect(guideFromFrame("where?", jpeg, task.signal, vi.fn(), request)).rejects.toThrow();
   expect(request).toHaveBeenCalledOnce();
+});
+
+it("retains only two bounded text exchanges for one sharing session", () => {
+  const thread = new ScreenConversation();
+  thread.remember("older question", "older answer");
+  thread.remember("  " + "x".repeat(1200), "y".repeat(4000));
+  thread.remember("How do I open it?", "Choose File.");
+  expect(thread.snapshot()).toEqual([
+    { question: "x".repeat(480), answer: "y".repeat(720) },
+    { question: "How do I open it?", answer: "Choose File." },
+  ]);
+  expect(new ScreenConversation().snapshot()).toEqual([]);
+});
+
+it.each(["ask", "point", "watch"] as const)("sends one fresh frame and scopes conversation context in %s", async mode => {
+  const thread = new ScreenConversation();
+  thread.remember("What is open?", "Notepad.");
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({ capabilities: ["vision"] }))
+    .mockResolvedValueOnce(new Response('{"message":{"content":"Use File."},"done":true}\n'));
+  await guideFromFrame("Where is its menu?", jpeg, new AbortController().signal, vi.fn(), request, mode, thread.snapshot());
+  const { messages } = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
+  expect(messages.slice(1, -1)).toEqual(mode === "watch" ? [] : [
+    { role: "user", content: "What is open?" }, { role: "assistant", content: "Notepad." },
+  ]);
+  expect(messages.flatMap((message: { images?: string[] }) => message.images || [])).toEqual([jpeg]);
+  expect(messages.at(-1).content).toBe("Where is its menu?");
+});
+
+it("checks a visible condition with a structured local reply and no streamed JSON", async () => {
+  const result = JSON.stringify({ matched: true, text: "The export says Complete." });
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({ capabilities: ["vision"] }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ message: { content: result }, done: true })));
+  const emit = vi.fn();
+  await expect(guideFromFrame("Export says Complete", jpeg, new AbortController().signal, emit, request,
+    "watch-until", [{ question: "Old question", answer: "Old answer" }])).resolves.toBe(result);
+  expect(emit).not.toHaveBeenCalled();
+  const sent = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
+  expect(sent.format.properties.matched).toEqual({ type: "boolean" });
+  expect(sent.messages).toHaveLength(2);
+  expect(sent.messages[1].images).toEqual([jpeg]);
 });

@@ -2,7 +2,7 @@
 const { _electron: electron } = require('../.smoke-tools/node_modules/playwright');
 const path = require('node:path');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const http = require('node:http');
 
 (async () => {
@@ -13,6 +13,8 @@ const http = require('node:http');
   let page;
   let fixture;
   let localModel;
+  let command;
+  const watchdog = setTimeout(() => { console.error('Packaged smoke exceeded the 95 second deadline'); app.process().kill(); process.exit(1); }, 95000);
   try {
     page = await app.firstWindow();
     page.setDefaultTimeout(20000);
@@ -43,7 +45,7 @@ const http = require('node:http');
         if (!/Target page, context or browser has been closed/.test(error.message)) throw error;
       })]);
     };
-    let command = await openOverlay();
+    command = await openOverlay();
     await command.getByRole('textbox', { name: 'PC command draft' }).fill('Type hello in the fixture');
     if (!await command.getByRole('button', { name: 'Send', exact: true }).isDisabled()) throw new Error('PC Command bypassed native access');
     if (await command.evaluate(() => !!window.kernel || typeof window.require !== 'undefined')) throw new Error('PC Command has an unrestricted bridge');
@@ -98,7 +100,9 @@ const http = require('node:http');
       if (req.url === '/api/show') { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"capabilities":["vision"]}'); return; }
       if (req.url === '/api/chat') {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
-        const content = body.format ? '{"text":"Fixture pointer","point":[520,410]}' : 'Fixture visual reply';
+        const content = body.format?.properties?.matched
+          ? '{"text":"Fixture condition visible","matched":true}'
+          : body.format ? '{"text":"Fixture pointer","point":[520,410]}' : 'Fixture visual reply';
         res.end(JSON.stringify({ message: { content } }) + '\n{"done":true}\n');
         return;
       }
@@ -107,11 +111,27 @@ const http = require('node:http');
     await new Promise((resolve, reject) => localModel.once('error', reject).listen(11434, '127.0.0.1', resolve));
     command = await openOverlay();
     await command.getByRole('button', { name: 'Screen Guide', exact: true }).click();
+    if (await command.evaluate(async () => {
+      try { await window.axiomOverlay.guide.voiceSessionStart(); return true; } catch { return false; }
+    })) throw new Error('Voice session started without an explicit share');
     await command.getByLabel('Window to share').selectOption({ label: 'Axiom Automation Fixture' });
     await command.getByRole('button', { name: 'Share window', exact: true }).click();
     await command.getByText('Sharing: Axiom Automation Fixture', { exact: true }).waitFor();
     const poster = command.locator('video');
     await command.waitForFunction(() => document.querySelector('video')?.videoWidth > 0);
+    const voiceGrant = await command.evaluate(async () => {
+      const guide = window.axiomOverlay.guide;
+      const limits = await guide.voiceSessionStart(true);
+      let blocked = false;
+      try { await guide.voiceSessionStart(); } catch { blocked = true; }
+      const listenedBeforeReadback = await guide.voiceListenForSkip();
+      guide.voiceSessionEnd();
+      return { ...limits, blocked, listenedBeforeReadback };
+    });
+    if (voiceGrant.turns !== 4 || voiceGrant.duration !== 90000 || !voiceGrant.blocked || voiceGrant.listenedBeforeReadback) {
+      throw new Error('Voice session grant was not bounded');
+    }
+    console.log('Windows voice session grant and limits verified without opening the microphone.');
     if (requests.length) throw new Error('Screen Guide sent data before a question was asked');
     if (!await poster.evaluate(video => video.srcObject.getVideoTracks().length === 1 && video.srcObject.getAudioTracks().length === 0)) throw new Error('Sharing was not video-only');
     await command.getByRole('textbox', { name: 'Question about the window' }).fill('What is open?');
@@ -122,19 +142,56 @@ const http = require('node:http');
     if (data.length !== 1 || !data[0].startsWith('/9j/')) throw new Error('No real JPEG frame reached the model');
     const dimensions = await app.evaluate(({ nativeImage }, frame) => nativeImage.createFromBuffer(Buffer.from(frame, 'base64')).getSize(), data[0]);
     if (dimensions.width < 100 || dimensions.height < 100) throw new Error('Frame could not be decoded');
+    const askFinished = () => command.getByText('Sharing on · Answer reflects the frame you asked about', { exact: true }).waitFor();
+    const askText = command.getByRole('textbox', { name: 'Question about the window' });
+    const askButton = command.getByRole('button', { name: 'Ask about this frame', exact: true });
+    await askFinished();
+    await askText.fill('Where is it?');
+    await askButton.click();
+    await askFinished();
+    const followup = requests.filter(row => row.path === '/api/chat').at(-1).body.messages;
+    if (followup[1]?.content !== 'What is open?' || followup[2]?.content !== 'Fixture visual reply' ||
+        followup.at(-1).content !== 'Where is it?' || followup.flatMap(row => row.images || []).length !== 1) {
+      throw new Error('Follow-up did not send bounded text and exactly one fresh frame');
+    }
+    await command.getByRole('button', { name: 'New topic', exact: true }).click();
+    await command.getByText('New topic · The window is still shared locally.', { exact: true }).waitFor();
+    await askText.fill('Start fresh');
+    await askButton.click();
+    await askFinished();
+    if (requests.filter(row => row.path === '/api/chat').at(-1).body.messages.length !== 2) {
+      throw new Error('New topic retained previous context');
+    }
+    console.log('Windows follow-ups and New topic verified with a stub local model.');
     await command.getByRole('button', { name: 'Watch · 2 min', exact: true }).click();
     await command.getByText('Watch on · Latest sampled frame', { exact: true }).waitFor();
     await command.getByRole('button', { name: 'Stop Watch', exact: true }).click();
     await command.getByText('Watch stopped. The window is still shared locally.', { exact: true }).waitFor();
+    await command.getByRole('button', { name: 'Watch for condition', exact: true }).click();
+    await command.getByText('Possible match in the sampled frame · Watch stopped', { exact: true }).waitFor();
+    await command.getByText('Fixture condition visible', { exact: true }).waitFor();
+    await command.getByRole('button', { name: 'Watch · 2 min', exact: true }).waitFor();
     await command.getByRole('button', { name: 'Point', exact: true }).click();
     await command.getByText('Fixture pointer', { exact: true }).waitFor();
     if (!(await command.locator('#guide-frame').isVisible())) throw new Error('Pointer was not shown on the captured frame');
-    if (requests.filter(row => row.path === '/api/chat').length !== 3) throw new Error('Unexpected Ask/Watch/Point frame count');
+    const actualSize = await poster.evaluate(video => ({ width: video.videoWidth, height: video.videoHeight }));
+    const geometryScript = path.resolve('release/win-unpacked/resources/app.asar.unpacked/dist-electron/window-geometry.ps1');
+    const geometry = JSON.parse(execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive',
+      '-ExecutionPolicy', 'Bypass', '-File', geometryScript, '-Handle', fixtureWindowId], { encoding: 'utf8', timeout: 7000 }));
+    console.log('Desktop pointer fixture: ' + JSON.stringify({ actualSize, geometry }));
+    const desktopPointer = command.getByRole('button', { name: 'Show on desktop', exact: true });
+    await desktopPointer.waitFor({ timeout: 7000 });
+    await desktopPointer.click();
+    await command.getByText('Approximate pointer shown on the shared app', { exact: true }).waitFor({ timeout: 10000 });
+    const marker = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w =>
+      w.getTitle() === 'Axiom Desktop Pointer' && w.isVisible() && !w.isFocusable()));
+    if (!marker) throw new Error('A separate non-focusable native desktop pointer was not shown');
+    if (requests.filter(row => row.path === '/api/chat').length !== 6) throw new Error('Unexpected Ask/Watch/Point frame count');
     await poster.evaluate(video => { window.testCaptureTrack = video.srcObject.getVideoTracks()[0]; });
     await command.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     if (await poster.evaluate(video => Boolean(video.srcObject) || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
     await expectOverlayClose(command, () => command.getByRole('button', { name: 'Stop and close PC Command', exact: true }).click());
-    console.log('Integrated session verified: selected-window video, Ask, watch sampling/stop, pointer preview, and sharing revocation.');
+    console.log('Integrated session verified: selected-window video, Ask, watch sampling/stop, pointer preview, native desktop pointer, and sharing revocation.');
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('button', { name: 'Enable PC control' }).click();
     await page.getByRole("button", { name: "Disable PC control" }).waitFor();
@@ -181,10 +238,16 @@ const http = require('node:http');
     console.log('Packaged desktop smoke test passed: onboarding, branding, setup, persistence, native inspection, clicking, typing, Unicode, shortcuts and stop.');
   } catch (error) {
     fs.mkdirSync('release/smoke', { recursive: true });
+    if (command && !command.isClosed()) console.error('Overlay: ' + (await command.locator('body').innerText({ timeout: 2000 }).catch(() => '')).slice(0, 1500));
     if (page) {
       console.error((await page.locator('body').innerText().catch(() => '')).slice(0, 3000));
       await page.screenshot({ path: 'release/smoke/failure.png' }).catch(() => undefined);
     }
     throw error;
-  } finally { localModel?.close(); localModel?.closeAllConnections(); fixture?.kill(); await app.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+  } finally {
+    localModel?.close(); localModel?.closeAllConnections(); fixture?.kill();
+    let timeout;
+    try { await Promise.race([app.close(), new Promise(resolve => { timeout = setTimeout(() => { app.process().kill(); resolve(); }, 6000); })]); }
+    finally { clearTimeout(timeout); clearTimeout(watchdog); }
+  }
+})().then(() => process.exit(0), error => { console.error(error); process.exit(1); });

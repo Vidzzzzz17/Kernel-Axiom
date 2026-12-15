@@ -52,12 +52,18 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
   </div>
   <div class="actions" id="guide-tools" hidden>
     <button id="guide-watch" title="Send successive frames to local Ollama for up to two minutes">Watch · 2 min</button>
+    <button id="guide-watch-until" title="Enter a visible condition above. Checks end after two minutes or a reported match.">Watch for condition</button>
     <button id="guide-point">Point</button>
+    <button id="guide-voice-ask" title="Speak once, ask about the current frame, and hear the answer locally">Ask by voice</button>
+    <button id="guide-voice-session" title="Ask up to four questions, one at a time, without clicking again">Start voice session</button>
+    <button id="guide-ask-next" hidden>Ask next now</button>
+    <button id="guide-interrupt" hidden>Interrupt</button>
     <button id="guide-dictate">Dictate locally</button>
     <button id="guide-read" disabled>Read aloud</button>
   </div>
-  <div class="actions"><button id="guide-control">Switch to PC control</button></div>
-  <p class="hint">Watch sends periodic frames to local Ollama. No cloud model. Ctrl+Alt+Esc stops Axiom.</p>
+  <label id="guide-spoken-skip-label" hidden><input type="checkbox" id="guide-spoken-skip"> Experimental: spoken skip (use headphones)</label>
+  <div class="actions"><button id="guide-new-topic" hidden>New topic</button><button id="guide-control">Switch to PC control</button><button id="guide-desktop-point" hidden>Show on desktop</button></div>
+  <p class="hint">Voice and frames stay local. Esc interrupts; Ctrl+Alt+Esc stops Axiom.</p>
 </main>
 <script src="overlay.js"></script>
 </html>
