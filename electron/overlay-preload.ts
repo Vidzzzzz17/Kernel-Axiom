@@ -20,6 +20,15 @@ contextBridge.exposeInMainWorld("axiomOverlay", {
     onDelta: (callback: (delta: string) => void) =>
       ipcRenderer.on("guide:delta", (_event, delta: string) => callback(delta)),
   },
+  camera: {
+    open: () => ipcRenderer.invoke("camera:open"),
+    prepare: () => ipcRenderer.invoke("camera:prepare"),
+    ready: () => ipcRenderer.invoke("camera:ready"),
+    ask: (question: string, jpeg: string) => ipcRenderer.invoke("camera:ask", question, jpeg),
+    stop: (collapse: boolean) => ipcRenderer.send("camera:stop", collapse),
+    onStopped: (callback: (message: string) => void) =>
+      ipcRenderer.on("camera:stopped", (_event, message: string) => callback(message)),
+  },
   state: () => ipcRenderer.invoke("overlay:state"),
   send: (text: string) => ipcRenderer.invoke("overlay:send", text),
   setup: () => ipcRenderer.send("overlay:setup"),

@@ -56,6 +56,7 @@ export function KernelApp() {
       [activeId],
     ) ?? [];
 
+  const [chatMode, setChatMode] = useState<"chat"|"agent">("chat");
   const [run, setRun] = useState<RunState | null>(null);
   const [pending, setPending] = useState<{ req: ApprovalRequest; resolve: (ok: boolean) => void } | null>(null);
   const [view, setView] = useState<WorkspaceView>(EMPTY_VIEW);
@@ -153,6 +154,7 @@ export function KernelApp() {
         await runAgent({
           prompt: text,
           pcOnly,
+          chatOnly: chatMode === "chat",
           history,
           settings: s,
           signal: ctrl.signal,
@@ -215,7 +217,7 @@ export function KernelApp() {
         composerRef.current?.focus();
       }
     },
-    [running, settings, activeId, isMobile],
+    [running, settings, activeId, isMobile, chatMode],
   );
 
   useEffect(() => {
@@ -310,6 +312,7 @@ export function KernelApp() {
               <Menu className="size-5" aria-hidden />
             </IconButton>
             <h1 className="truncate text-sm">{activeTask?.title ?? ""}</h1>
+            <label className="text-xs text-muted-foreground">Mode <select aria-label="Conversation mode" className="rounded-lg border border-input bg-background px-2 py-1" value={chatMode} disabled={running} onChange={e=>setChatMode(e.target.value as "chat"|"agent")}><option value="chat">Chat (text)</option><option value="agent">Agent (tools)</option></select></label>
             <div className="ml-auto flex items-center gap-1">
               <KButton variant="glass" className="gap-2 text-xs" onClick={() => setComputerOpen(true)}>
                 <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}

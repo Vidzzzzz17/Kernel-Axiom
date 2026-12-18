@@ -33,13 +33,19 @@ test("preserves provider errors and reports network failures", async () => {
   assert.equal((await proxyApi(request(), remote, async () => new Response("limited", { status: 429 }))).status, 429);
   assert.equal((await proxyApi(request(), remote, async () => { throw new Error("offline"); })).status, 502);
 });
-test("free desktop chat works without a hosted site and fixes the model name", async () => {
-  const response = await proxyApi(new Request("app://kernel/api/opensource/chat/completions", { method: "POST", body: JSON.stringify({ model: "broken-model", messages: [{ role: "user", content: "Hello" }] }), headers: { Origin: "app://kernel", Authorization: "private" } }), "not-configured", async (url, init) => {
-    assert.equal(url, "https://text.pollinations.ai/openai/chat/completions");
-    assert.equal(JSON.parse(String(init.body)).model, "openai-fast");
-    assert.equal(new Headers(init.headers).has("Origin"), false);
-    assert.equal(new Headers(init.headers).has("Authorization"), false);
-    return new Response("data: reply\n\n");
-  });
-  assert.equal(await response.text(), "data: reply\n\n");
+test("retired free provider cannot send conversation data",async()=>{
+ const response=await proxyApi(new Request("app://kernel/api/opensource/chat/completions",{method:"POST",body:'{}'}),remote,async()=>{throw Error("Must not fetch")});
+ assert.equal(response.status,410);
+});
+test("fixed desktop local routes discover models and stream to the selected port only",async()=>{
+ const response=await proxyApi(new Request("app://kernel/api/local-ollama/11435/tags"),"unconfigured",async (url,init)=>{
+   assert.equal(url,"http://127.0.0.1:11435/api/tags");assert.equal(init?.redirect,"error");return Response.json({models:[{name:"qwen3.5:2b-q4_K_M"}]});
+ });
+ assert.equal(response.status,200);
+ const answer=await proxyApi(new Request("app://kernel/api/local-ollama/11435/chat/completions",{method:"POST",body:JSON.stringify({model:"qwen3.5:2b-q4_K_M",messages:[{role:"user",content:"Hello"}]}),headers:{Origin:"app://kernel",Authorization:"secret"}}),"unconfigured",async(url,init)=>{
+  assert.equal(url,"http://127.0.0.1:11435/v1/chat/completions");assert.equal(new Headers(init?.headers).has("Origin"),false);assert.equal(new Headers(init?.headers).has("Authorization"),false);
+  assert.equal(JSON.parse(String(init?.body)).model,"qwen3.5:2b-q4_K_M");return new Response("data: reply\n\n",{headers:{"Content-Type":"text/event-stream"}});
+ });
+ assert.equal(await answer.text(),"data: reply\n\n");
+ for(const url of ["app://kernel/api/local-ollama/22/tags","app://kernel/api/local-ollama/11435/tags?url=http://else","app://other/api/local-ollama/11434/tags"])assert.equal((await proxyApi(new Request(url),remote,async()=>{throw Error("Must not fetch")})).status,404);
 });

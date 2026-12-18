@@ -24,7 +24,7 @@ public static class AxiomInput {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   delegate bool WindowCallback(IntPtr h, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr data);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder text, int count);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -60,6 +60,7 @@ public static class AxiomInput {
     POINT p=new POINT { X=x, Y=y };
     if (GetAncestor(WindowFromPoint(p),2) != target) throw new Exception("Another window covers that point. Inspect again.");
     if (!SetCursorPos(x,y)) throw new Exception("Cannot move pointer.");
+    if (GetForegroundWindow()!=target || GetAncestor(WindowFromPoint(p),2)!=target) throw new Exception("The target changed. Inspect again.");
     var inputs = new List<INPUT>();
     for(int i=0;i<count;i++) {
       inputs.Add(new INPUT { type=0, data=new UNION { mouse=new MOUSEINPUT { dwFlags=(uint)(right ? 8 : 2) } } });
@@ -72,7 +73,7 @@ public static class AxiomInput {
 '@
 [void][AxiomInput]::SetProcessDPIAware()
 function Get-Target([IntPtr]$handle) {
-  if (![AxiomInput]::IsWindow($handle)) { throw 'Window no longer exists. Inspect again.' }
+  if (![AxiomInput]::IsWindow($handle) -or ![AxiomInput]::IsWindowVisible($handle) -or [AxiomInput]::GetAncestor($handle,2) -ne $handle) { throw 'Window is no longer visible or not a top-level app. Inspect again.' }
   $processId = [AxiomInput]::ProcessId($handle)
   if ($processId -eq $request.ownPid) { throw 'Axiom cannot control its own approval window.' }
   $element = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -127,17 +128,35 @@ if ([AxiomInput]::IsIconic($handle)) { throw 'Target was minimized. Inspect agai
 [void][AxiomInput]::SetForegroundWindow($handle)
 Start-Sleep -Milliseconds 180
 if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Windows did not focus the target. Bring it to the front and retry.' }
+function Assert-FocusInside([IntPtr]$windowHandle) {
+  $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+  if (!$focused) { throw 'No focused control. Select one and inspect again.' }
+  if ($focused.Current.IsPassword) { throw 'Use password fields yourself.' }
+  # Chromium and embedded controls may run in child processes. Verify UIA ancestry
+  # against the exact target root instead of rejecting all multi-process apps.
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($windowHandle)
+  $node = $focused
+  $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+  for ($i=0; $node -and $i -lt 100; $i++) {
+    if ([System.Windows.Automation.Automation]::Compare($node,$root)) {
+      if ([AxiomInput]::GetForegroundWindow() -ne $windowHandle) { throw 'Focus changed. Inspect again.' }
+      return
+    }
+    $node = $walker.GetParent($node)
+  }
+  throw 'The focused control does not belong to the inspected app. Select it and inspect again.'
+}
 switch ($request.action) {
   'click' {
     if ($request.x -lt $current.left -or $request.x -ge $current.right -or $request.y -lt $current.top -or $request.y -ge $current.bottom) { throw 'Click is outside the observed window.' }
     [AxiomInput]::Click($handle, $request.x, $request.y, ($request.button -eq 'right'), $request.count)
   }
   'type' {
-    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
-    if ($focused -and $focused.Current.IsPassword) { throw 'Enter passwords yourself.' }
+    Assert-FocusInside $handle
     [AxiomInput]::Type($request.text)
   }
   'key' {
+    Assert-FocusInside $handle
     $map = @{ CTRL=17; ALT=18; SHIFT=16; WIN=91; ENTER=13; TAB=9; ESC=27; BACKSPACE=8; DELETE=46; SPACE=32; UP=38; DOWN=40; LEFT=37; RIGHT=39; HOME=36; END=35; PAGEUP=33; PAGEDOWN=34 }
     $codes = @($request.keys | ForEach-Object { if ($map.ContainsKey($_)) { $map[$_] } elseif ($_ -match '^F(\d+)$') { 111+[int]$Matches[1] } else { [int][char]$_ } })
     [AxiomInput]::Shortcut([System.UInt16[]]$codes)
@@ -146,7 +165,7 @@ switch ($request.action) {
     $x=[int](($current.left+$current.right)/2); $y=[int](($current.top+$current.bottom)/2)
     $point=New-Object AxiomInput+POINT; $point.X=$x; $point.Y=$y
     if ([AxiomInput]::GetAncestor([AxiomInput]::WindowFromPoint($point),2) -ne $handle) { throw 'The target is covered. Inspect again.' }
-    [void][AxiomInput]::SetCursorPos($x,$y)
+    if (![AxiomInput]::SetCursorPos($x,$y) -or [AxiomInput]::GetForegroundWindow() -ne $handle -or [AxiomInput]::GetAncestor([AxiomInput]::WindowFromPoint($point),2) -ne $handle) { throw 'The target moved or was covered. Inspect again.' }
     [AxiomInput]::Scroll($request.amount)
   }
   default { throw 'Unsupported action.' }
