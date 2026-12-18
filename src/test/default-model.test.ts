@@ -75,6 +75,26 @@ describe("Default model", () => {
     const result=await streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"17+25"}],onToken:()=>undefined});
     expect(result.text).toBe("42");expect(cancel).toHaveBeenCalledOnce();
   });
+  it("honors terminal stop and tool choices without waiting for DONE or EOF", async()=>{
+    const frame=(d:object)=>"data: "+JSON.stringify(d)+"\n\n";
+    const opts={settings:DEFAULT_SETTINGS,messages:[{role:"user" as const,content:"Inspect"}],onToken:()=>undefined};
+    for(const [choice,expected] of [
+      [{delta:{content:"Finished"},finish_reason:"stop"},{text:"Finished",toolCalls:[]}],
+      [{delta:{tool_calls:[{index:0,id:"one",function:{name:"computer_inspect",arguments:"{}"}}]},finish_reason:"tool_calls"},{text:"",toolCalls:[{id:"one",type:"function",function:{name:"computer_inspect",arguments:"{}"}}]}],
+    ] as const){
+      const cancel=vi.fn();
+      const stream=new ReadableStream<Uint8Array>({start(controller){controller.enqueue(new TextEncoder().encode(frame({choices:[choice]})));},cancel});
+      vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):new Response(stream,{headers:{"Content-Type":"text/event-stream"}})));
+      expect(await streamChat(opts)).toEqual(expected);
+      expect(cancel).toHaveBeenCalledOnce();
+    }
+  });
+  it("rejects an invalid terminal tool choice without waiting for EOF",async()=>{
+    const data="data: "+JSON.stringify({choices:[{delta:{tool_calls:[{index:0,id:"one",function:{name:"computer_inspect",arguments:"{"}}]},finish_reason:"tool_calls"}]})+"\n\n";
+    const stream=new ReadableStream<Uint8Array>({start(controller){controller.enqueue(new TextEncoder().encode(data));}});
+    vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):new Response(stream,{headers:{"Content-Type":"text/event-stream"}})));
+    await expect(streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"Inspect"}],onToken:()=>undefined})).rejects.toThrow("did not complete valid tool requests");
+  });
   it("discards incomplete tool-call streams instead of returning executable prefixes",async()=>{
     const frame=(d:object)=>"data: "+JSON.stringify(d)+"\n\n";
     const toolFrame=frame({choices:[{delta:{tool_calls:[{index:0,id:"one",function:{name:"computer_inspect",arguments:'{"windowId":"123"}'}}]}}]});

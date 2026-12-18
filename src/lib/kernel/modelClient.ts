@@ -215,8 +215,11 @@ export async function streamChat(opts: {
           if (tc.function?.name) calls[i].function.name += tc.function.name;
           if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
         }
-        if (choice?.finish_reason === "tool_calls") completed = true;
         if (["length", "content_filter"].includes(choice?.finish_reason) && calls.length) throw new ModelError("The model stopped before completing its tool requests. Retry instead of executing them.");
+        // Some compatible servers send a terminal choice but never send [DONE] or close the socket.
+        // A terminal tool choice still passes the full atomic validation below; plain stop never authorizes tools.
+        if (choice?.finish_reason === "tool_calls") { completed = true; break stream; }
+        if (choice?.finish_reason === "stop" && !calls.length) break stream;
       } catch (e) {
         if (e instanceof ModelError) throw e;
         throw new ModelError("The provider returned an invalid stream frame. Retry the request.");
