@@ -178,9 +178,11 @@ export async function streamChat(opts: {
   let buffer = "";
   let text = "";
   const calls: ToolCall[] = [];
+  let completed = false;
 
-  try { for (;;) {
+  try { stream: for (;;) {
     const { done, value } = await reader.read();
+    signal.throwIfAborted();
     buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
     buffer = done ? "" : lines.pop() ?? "";
@@ -188,11 +190,12 @@ export async function streamChat(opts: {
       const line = raw.trim();
       if (!line.startsWith("data:")) continue;
       const data = line.slice(5).trim();
-      if (data === "[DONE]") continue;
+      if (data === "[DONE]") { completed = true; break stream; }
       try {
         const json = JSON.parse(data);
         if (json.error) throw new ModelError(friendlyMessage(settings.provider, json.error.status, json.error.message ?? "Model error"), json.error.status);
-        const delta = json.choices?.[0]?.delta ?? {};
+        const choice = json.choices?.[0];
+        const delta = choice?.delta ?? {};
         if (typeof delta.reasoning === "string") opts.onReasoning?.(delta.reasoning);
         else if (typeof delta.reasoning_content === "string") opts.onReasoning?.(delta.reasoning_content);
         if (typeof delta.content === "string" && delta.content) {
@@ -201,14 +204,17 @@ export async function streamChat(opts: {
         }
         for (const tc of delta.tool_calls ?? []) {
           const i = tc.index ?? 0;
+          if (!Number.isInteger(i) || i < 0 || i >= 64) throw new ModelError("The provider returned an invalid tool call index.");
           calls[i] ??= { id: tc.id ?? `call_${i}`, type: "function", function: { name: "", arguments: "" } };
           if (tc.id) calls[i].id = tc.id;
           if (tc.function?.name) calls[i].function.name += tc.function.name;
           if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
         }
+        if (choice?.finish_reason === "tool_calls") completed = true;
+        if (["length", "content_filter"].includes(choice?.finish_reason) && calls.length) throw new ModelError("The model stopped before completing its tool requests. Retry instead of executing them.");
       } catch (e) {
         if (e instanceof ModelError) throw e;
-        /* partial frame; ignore */
+        throw new ModelError("The provider returned an invalid stream frame. Retry the request.");
       }
     }
     if (done) break;
@@ -216,8 +222,20 @@ export async function streamChat(opts: {
     if(opts.signal?.aborted) throw opts.signal.reason;
     if(deadline.aborted) throw new ModelError("Model response timed out. Try a smaller local model or test your connection.");
     throw error;
-  } finally { reader.releaseLock(); }
+  } finally { void reader.cancel().catch(() => undefined); reader.releaseLock(); }
+  signal.throwIfAborted();
+  if (calls.length && (!completed || calls.filter(Boolean).some(c => !c.function.name || !validToolArguments(c.function.arguments)))) {
+    throw new ModelError("The model did not complete valid tool requests. Retry instead of executing them.");
+  }
   if (!text.trim() && !calls.some(c => c.function.name)) throw new ModelError("The model returned an empty reply. Try again or check your model connection.");
   return { text, toolCalls: calls.filter(Boolean) };
 }
 
+
+// Tool arguments must describe a complete object before reaching the agent loop.
+function validToolArguments(raw: string): boolean {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  } catch { return false; }
+}
