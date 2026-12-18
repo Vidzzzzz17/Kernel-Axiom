@@ -16,6 +16,8 @@ extraMetadata:
   main: dist-electron/main.cjs
 asarUnpack:
   - dist-electron/computer.ps1
+  - dist-electron/windows-voice.ps1
+  - dist-electron/window-geometry.ps1
 win:
   target:
     - target: nsis
@@ -31,6 +33,6 @@ nsis:
   artifactName: KernelAxiom-Setup-${arch}.exe
 publish:
   provider: github
-  owner: Vidzzzzz17
+  owner: vidit5791
   repo: Kernel-Axiom
 

@@ -46,8 +46,79 @@ bun run electron:build
 
 The build prepares desktop icons from `src/assets/kernel-logo.png`, copies the native helper outside ASAR, builds the SPA, and creates an unsigned Windows x64 installer in `release/`. Windows may display a SmartScreen warning for unsigned builds.
 
-**Desktop checks** in GitHub Actions uploads an installer artifact for pull requests and manual runs. A `v*` tag runs the release workflow and publishes installer/update files. The existing `/download` ZIP is an older build, not the new PC-control installer.
+**Desktop checks** in GitHub Actions uploads an installer artifact for pull requests and manual runs. The repaired **Release** workflow also accepts manual runs for unsigned candidate artifacts without publishing. A `v*` tag matching `package.json` builds and tests the same package, verifies the installer against its SHA-512 update metadata, writes a SHA-256 checksum, and creates a **draft prerelease only**. Review the Windows smoke tests below before manually publishing a release. The local/CI desktop build command never uploads a release by itself. The existing `/download` ZIP is an older build, not the new PC-control installer.
 
 Desktop built-in API calls use a same-origin Electron proxy to `https://kernel-axiom.vercel.app`. Override `VITE_KERNEL_REMOTE_URL` at build time for another HTTPS backend. The proxy preserves streaming and cancellation without forwarding browser cookies or keys. The backend supplies its server-side gateway credentials; no secrets belong in this repository.
 
 Before release, smoke-test the packaged app: onboarding, model connection, enable/cancel, Notepad inspection and Unicode typing, click/scroll, denied approval, stop while awaiting approval, emergency shortcut, reload, workspace selection, tray and title-bar controls.
+
+## PC Command on Windows
+
+Press **Ctrl+Space** or choose **PC Command** in the tray or in Axiom. A draggable
+always-on-top panel opens over the current display without bringing the full Axiom
+window to the front. Enable access in **PC setup**, then type a request. **Dictate**
+fills a draft only when clicked, where system speech recognition is available;
+the speech service may be online. It stops when the panel loses focus.
+
+During a PC task, **Steer** queues your instruction for the next agent step; it
+does not interrupt an action already in progress. The panel shows task status and
+a short response. **Review** opens Axiom for per-action approval. Axiom temporarily
+hides the panel during native input so it cannot intercept the target click.
+**Stop PC**, the close button, pressing **Esc** twice, or **Ctrl+Alt+Esc** revoke
+PC control. You can toggle the panel with **Ctrl+Space**.
+
+### Screen Guide (Windows preview)
+
+In PC Command, with device control off, choose **Screen Guide → Window to share
+→ Share window**. The preview shows the selected window only and captures no
+audio. Type a question and choose **Ask about this frame**. Axiom sends one
+downscaled image to the fixed loopback Ollama API and streams the text reply in
+the overlay. Install the image-capable local model with
+`ollama pull qwen3.5:2b` and use the default port (11434). Axiom does not save
+frames or guide replies to disk, does not send them to its chat provider, and
+does not give the vision model click or typing tools. **Stop sharing**, closing
+the overlay, or **Ctrl+Alt+Esc** ends the session.
+
+The same floating panel includes:
+
+- **Watch · 2 min**: after explicit opt-in, sample the chosen window using one
+  fixed instruction. At most eight frames, one request at a time and no more
+  often than every ten seconds. Identical samples don't call the model again;
+  the last answer stays visible. Stop Watch ends model requests but keeps the
+  local preview visible; Stop sharing ends both.
+- **Watch for condition**: enter something visible, such as "The export says
+  Complete." Watch stops early and shows a possible match when the local
+  model reports one. It has the same two-minute/eight-frame limits, can miss
+  changes between samples, and never clicks or performs an action.
+- **Point**: draw an approximate marker on the captured frame. Choose **Show on
+  desktop** for a brief click-through ring over the actual app. Axiom checks
+  that the original window, its size and location still match and that the target
+  spot is not covered. If it cannot confirm the match, the preview remains the
+  fallback. The ring never clicks or focuses a window.
+- **Follow-ups**: typed and voice questions share the last two completed
+  question-and-answer pairs, as text only. Each answer uses a fresh frame; past
+  frames are never replayed. **New topic** clears that context without stopping
+  the shared window. Stop sharing or close the panel to clear it automatically.
+  Watch samples stay independent and do not enter the conversation.
+- **Start voice session**: choose it once for up to four voice questions or 90
+  seconds. By default, the microphone listens between turns, not during readback.
+  Silence, leaving the panel, **Esc**, or **End voice session** stops the
+  session. The selected window can remain shared without the microphone.
+  While it is thinking or speaking, **Ask next now** skips that answer and
+  listens for your next question without restarting the session. The optional
+  **Experimental: spoken skip** setting listens only during readback and only
+  for “Axiom, skip this reply.” Use headphones; your microphone and speech pack
+  affect detection. This is not full-duplex voice.
+- **Ask by voice**: one click records a single question, sends one current frame
+  to local Ollama, and reads the answer back using Windows speech. Press **Esc**
+  or **Interrupt** to stop the turn without ending screen sharing; moving focus
+  away also interrupts the voice turn. No always-on microphone.
+- **Dictate locally** and **Read aloud**: separate, manual Windows desktop
+  speech input/output. Dictation requires an installed Windows desktop speech
+  pack and a microphone, listens for one utterance, and fills a draft only.
+- **Switch to PC control**: clear the shared video and hand your draft to the
+  normal PC approval workflow. Frames and model replies do not transfer.
+
+This is not full Skydive parity. The model samples frames rather than taking a
+continuous video/audio stream. Desktop pointers require a separate action,
+voice is not full duplex, and the model never turns a vision pointer into a click. Performance depends on the Windows machine and model.

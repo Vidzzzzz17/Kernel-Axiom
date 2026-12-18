@@ -65,21 +65,26 @@ export function KernelApp() {
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
   const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [pcSupported, setPcSupported] = useState(false);
   const [computerOpen, setComputerOpen] = useState(false);
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [restOrb, setRestOrb] = useState<OrbState>("looking");
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
+  const pcRunRef = useRef(false);
+  const [pcResult, setPcResult] = useState("");
+  const startingRef = useRef(false);
   const steerRef = useRef<string[]>([]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const running = !!run && !["done", "celebrating", "error", "paused"].includes(run.orb);
   useEffect(() => {
-    void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
+    void window.kernel?.computer?.status().then(s => { setComputerEnabled(s.enabled); setPcSupported(s.supported); }).catch(() => undefined);
     return window.kernel?.computer?.onStopped(() => {
       setComputerEnabled(false);
+      setPcResult("");
       abortRef.current?.abort();
     });
   }, []);
@@ -102,31 +107,42 @@ export function KernelApp() {
     window.addEventListener("keydown", onKey);
     const unsubscribe = window.kernel?.onFocusCommandBar?.(() => composerRef.current?.focus());
     return () => { window.removeEventListener("keydown", onKey); unsubscribe?.(); };
-  }, []);
+  }, [pcSupported]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, pcOnly = false) => {
       if (running) {
+        if (pcOnly && !pcRunRef.current) return;
         steerRef.current.push(text);
         return;
       }
+      if (startingRef.current || (abortRef.current && !abortRef.current.signal.aborted)) return;
+      startingRef.current = true;
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      pcRunRef.current = pcOnly;
+      if (pcOnly) setPcResult("");
       const s = settings ?? DEFAULT_SETTINGS;
       let taskId = activeId;
       const ts = Date.now();
-      if (!taskId) {
-        taskId = uid();
-        await db.tasks.put({ id: taskId, title: text.slice(0, 48), createdAt: ts, updatedAt: ts });
-        setActiveId(taskId);
-      } else await db.tasks.update(taskId, { updatedAt: ts });
-      const history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
-      await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
-
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
+      let history: ChatMessage[];
+      try {
+        if (!taskId) {
+          taskId = uid();
+          await db.tasks.put({ id: taskId, title: text.slice(0, 48), createdAt: ts, updatedAt: ts });
+          setActiveId(taskId);
+        } else await db.tasks.update(taskId, { updatedAt: ts });
+        history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
+        await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
+      } catch (error) {
+        abortRef.current = null;
+        throw error;
+      } finally { startingRef.current = false; }
+      if (ctrl.signal.aborted) { abortRef.current = null; return; }
       steerRef.current = [];
       setView(EMPTY_VIEW);
       const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
@@ -136,6 +152,7 @@ export function KernelApp() {
       try {
         await runAgent({
           prompt: text,
+          pcOnly,
           history,
           settings: s,
           signal: ctrl.signal,
@@ -179,22 +196,44 @@ export function KernelApp() {
         state.steps = state.steps.map((x) => (x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x));
         commit();
       }
-      await db.messages.put({
-        id: uid(),
-        taskId,
-        role: "assistant",
-        content: state.text,
-        steps: state.steps,
-        approvals: state.approvals,
-        createdAt: Date.now(),
-      });
-      setRestOrb(state.orb);
-      setRun(null);
-      setTimeout(() => setRestOrb("idle"), 2400);
-      composerRef.current?.focus();
+      try {
+        await db.messages.put({
+          id: uid(),
+          taskId,
+          role: "assistant",
+          content: state.text,
+          steps: state.steps,
+          approvals: state.approvals,
+          createdAt: Date.now(),
+        });
+      } finally {
+        if (abortRef.current === ctrl) abortRef.current = null;
+        if (pcOnly && !ctrl.signal.aborted) setPcResult(state.text.slice(-240));
+        setRestOrb(state.orb);
+        setRun(null);
+        setTimeout(() => setRestOrb("idle"), 2400);
+        composerRef.current?.focus();
+      }
     },
     [running, settings, activeId, isMobile],
   );
+
+  useEffect(() => {
+    const pc = window.kernel?.computer;
+    const offCommand = pc?.onOverlayCommand(text => { void send(text, true).catch(() => undefined); });
+    const offSetup = pc?.onOverlaySetup(() => setComputerOpen(true));
+    return () => { offCommand?.(); offSetup?.(); };
+  }, [send]);
+
+  useEffect(() => {
+    void window.kernel?.computer?.setOverlayState({
+      running: running && pcRunRef.current,
+      blocked: running && !pcRunRef.current,
+      pending: Boolean(pending && pcRunRef.current),
+      label: pcRunRef.current ? run?.label ?? "" : "",
+      reply: computerEnabled && pcRunRef.current ? run?.text.slice(-240) ?? pcResult : "",
+    }).catch(() => undefined);
+  }, [running, pending, run?.label, run?.text, pcResult, computerEnabled]);
 
   const stop = () => abortRef.current?.abort();
   const takeOver = () => {
@@ -275,6 +314,7 @@ export function KernelApp() {
               <KButton variant="glass" className="gap-2 text-xs" onClick={() => setComputerOpen(true)}>
                 <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}
               </KButton>
+              {pcSupported && <KButton variant="glass" className="text-xs" onClick={() => void window.kernel?.computer?.openOverlay().catch(() => undefined)}>PC Command</KButton>}
               {computerEnabled && <KButton className="text-xs text-destructive" onClick={() => { abortRef.current?.abort(); void window.kernel?.computer?.stop().catch(() => undefined); }}>Stop PC</KButton>}
               {activeId && !wsOpen && (
                 <IconButton label="Open workspace" variant="glass" onClick={() => setWsOpen(true)}>

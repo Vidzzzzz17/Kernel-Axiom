@@ -7,6 +7,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -43,6 +44,7 @@ jobs:
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
       - name: Smoke-test packaged Windows app
+        timeout-minutes: 4
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: node scripts/desktop-smoke.cjs
       - name: Build installer from tested app
