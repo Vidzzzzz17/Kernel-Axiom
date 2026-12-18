@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - "scripts/electron.mjs"
+      - "scripts/desktop-smoke.cjs"
+      - "scripts/desktop-fixture.ps1"
       - "electron-builder.yml"
       - "package.json"
   workflow_dispatch:
