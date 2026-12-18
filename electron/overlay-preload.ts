@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("axiomOverlay", {
+  vision: {
+    check: () => ipcRenderer.invoke("vision:check"),
+    cancelCheck: () => ipcRenderer.send("vision:cancel-check"),
+  },
   guide: {
     open: () => ipcRenderer.invoke("guide:open"),
     select: (id: string) => ipcRenderer.invoke("guide:select", id),
