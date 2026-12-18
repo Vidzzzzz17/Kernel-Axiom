@@ -84,3 +84,9 @@ The APK is in android/app/build/outputs/apk/debug. Always rebuild the SPA
 with these flags before assembling. The Android workflow checks the signature,
 installs on a disposable emulator and checks the shared draft. Its online\nmath check requires a real provider response for the workflow to pass.
 Physical-device speech, sharing and accessibility still need manual validation.
+
+## Widget preview (0.6)
+
+Installs separately as Axiom Widget Preview (app.kernel.axiom.routines.widgets). The wide widget has a Brief button that opens the local Companion daily brief; the rest of the widget resumes the app. No prompt, routine, or remote action is triggered by either widget. Widget state remains generic. Use the existing export/restore flow for migration and retain backups before removing a prior build.
+
+The owner-only draft APK workflow checks local onboarding, draft review, launcher placement of square and wide widgets, and the wide widget Brief button. It intentionally does not send requests to the configured free online provider or establish that provider's availability. Internet chat is not local model inference; explicit Send may contact Pollinations. Windows screen, camera and PC control do not run on Android. Physical device compatibility/speech not verified; debug signature is not a public release signing configuration.

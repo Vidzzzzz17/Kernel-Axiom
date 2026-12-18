@@ -5,7 +5,7 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <application android:label="Axiom Routines" android:icon="@drawable/kernel"
+    <application android:label="Axiom Widget Preview" android:icon="@drawable/kernel"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false">
         <receiver android:name=".BriefReminder" android:exported="false">

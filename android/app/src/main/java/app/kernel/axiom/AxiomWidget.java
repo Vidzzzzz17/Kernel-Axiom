@@ -106,7 +106,7 @@ public class AxiomWidget extends AppWidgetProvider {
         if (widgets.isRequestPinAppWidgetSupported() &&
             widgets.requestPinAppWidget(component(c, wide), null, null))
             return "Confirm placement on your home screen.";
-        return "Long-press your home screen, choose Widgets and look for Kernel Axiom Peek.";
+        return "Long-press your home screen, choose Widgets and look for Axiom Widget Preview.";
     }
 
     private static ComponentName component(Context c, boolean wide) {
@@ -117,6 +117,14 @@ public class AxiomWidget extends AppWidgetProvider {
         Intent open = new Intent(c, MainActivity.class).setAction("app.kernel.axiom.RESUME")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c, 730, open,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** A direct local brief shortcut; does not trigger a routine or send a prompt. */
+    private static PendingIntent openBrief(Context c) {
+        Intent open = new Intent(c, MainActivity.class).setAction(BriefReminder.OPEN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(c, 732, open,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
@@ -176,6 +184,7 @@ public class AxiomWidget extends AppWidgetProvider {
         State s = current(c);
         RemoteViews v = new RemoteViews(c.getPackageName(), wide ? R.layout.peek_wide : R.layout.peek_square);
         v.setOnClickPendingIntent(R.id.peek_root, launch(c));
+        if (wide) v.setOnClickPendingIntent(R.id.peek_brief, openBrief(c));
         v.setTextViewText(R.id.peek_label, s.label());
         v.setTextViewText(R.id.peek_detail, s.detail(wide));
         v.setImageViewBitmap(R.id.peek_bot, face(s));
