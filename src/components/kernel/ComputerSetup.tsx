@@ -45,10 +45,11 @@ export function ComputerSetup({ settings, onClose, onStatus }: { settings: Setti
           <p className="text-sm text-muted-foreground">Inspect visible app controls, click, type, scroll and use keyboard shortcuts. Every action asks first. App text is shared with your selected model only after approval.</p>
           {!desktop ? <p className="mt-3 text-sm">PC control requires the Windows desktop app. <a className="underline" href="https://github.com/Vidzzzzz17/Kernel-Axiom/releases" target="_blank" rel="noreferrer">Windows releases</a></p> : !supported ? <p className="mt-3 text-sm">PC control is available on Windows only.</p> : (
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <KButton variant="primary" disabled={busy || (!enabled && settings.provider === "demo")} onClick={toggle}>{enabled ? "Disable PC control" : "Enable PC control"}</KButton>
+              <KButton variant="primary" disabled={busy || (!enabled && (settings.provider === "demo" || settings.provider === "embedded"))} onClick={toggle}>{enabled ? "Disable PC control" : "Enable PC control"}</KButton>
               <span className="text-xs text-muted-foreground">Emergency stop: <kbd>Ctrl + Alt + Esc</kbd></span>
             </div>
           )}
+          {settings.provider === "embedded" && <p className="mt-3 text-sm">The built-in local model only supports text chat. Select a tool-capable model before using PC control.</p>}
           {settings.provider === "demo" && <p className="mt-3 text-sm">Save a real model below before enabling PC control.</p>}
           <p className="mt-3 flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0" /> Access resets when Axiom closes or reloads. Password fields and elevated apps need your input.</p>
         </section>
