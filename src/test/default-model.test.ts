@@ -1,39 +1,59 @@
-import { describe, expect, it } from "vitest";
-
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@/lib/kernel/db";
-import { PROVIDER_PRESETS, friendlyMessage, resolveBase } from "@/lib/kernel/modelClient";
-import { normalizeProviderSettings } from "@/lib/kernel/providerSettings";
+import { PROVIDER_PRESETS, friendlyMessage, discoverLocalOllama, streamChat } from "@/lib/kernel/modelClient";
+import { normalizeProviderSettings, localOllamaPort } from "@/lib/kernel/providerSettings";
+
+afterEach(()=>vi.unstubAllGlobals());
 
 describe("Default model", () => {
-  it("repairs a stale free-provider model and browser-blocked endpoint", () => {
-    const result = normalizeProviderSettings({ ...DEFAULT_SETTINGS, baseUrl: "https://text.pollinations.ai/openai", model: "mistral" });
-    expect(result.baseUrl).toBe("/api/opensource");
-    expect(result.model).toBe("openai-fast");
+  it("migrates retired anonymous provider only to local with the exact CPU model", () => {
+    const result=normalizeProviderSettings({...DEFAULT_SETTINGS,provider:"opensource",baseUrl:"https://text.pollinations.ai/openai",model:"mistral"});
+    expect(result.provider).toBe("ollama");expect(result.model).toBe("qwen3.5:2b-q4_K_M");
+    expect(result.baseUrl).toBe("http://127.0.0.1:11434/v1");
+    expect(normalizeProviderSettings({...DEFAULT_SETTINGS,provider:"openrouterfree"}).provider).toBe("openrouterfree");
   });
-  it("starts on the free open-source model with no key needed", () => {
-    expect(DEFAULT_SETTINGS.provider).toBe("opensource");
-    expect(PROVIDER_PRESETS.opensource.needsKey).toBe(false);
-    expect(DEFAULT_SETTINGS.baseUrl).toBe(PROVIDER_PRESETS.opensource.baseUrl);
-    expect(DEFAULT_SETTINGS.model).toBe(PROVIDER_PRESETS.opensource.model);
+  it("starts on local model without an API key", () => {
+    expect(DEFAULT_SETTINGS.provider).toBe("ollama");
+    expect(PROVIDER_PRESETS.ollama.needsKey).toBe(false);
+    expect(DEFAULT_SETTINGS.baseUrl).toBe(PROVIDER_PRESETS.ollama.baseUrl);
   });
-
-  it("sends the open-source base URL through the app's own bridge, not the public host", () => {
-    expect(resolveBase(PROVIDER_PRESETS.opensource.baseUrl)).toBe("/api/opensource");
+  it("allows only strict loopback origins in the native bridge",()=>{
+    expect(localOllamaPort("http://127.0.0.1:11435/v1")).toBe("11435");
+    for(const url of ["https://127.0.0.1:11434/v1","http://evil.example:11434/v1","http://localhost:123/v1","http://localhost:11434/v1?u=x","http://user@localhost:11434/v1"])expect(localOllamaPort(url)).toBeNull();
   });
-
-  it("explains the open-source rate limit without mentioning workspace credits", () => {
-    const msg = friendlyMessage("opensource", 402, "Provider error 402: FREE_LIMIT");
-    expect(msg).toContain("rate limited");
-    expect(msg).not.toContain("credits");
+  it("has actionable missing-model and retired provider messages",()=>{
+    expect(friendlyMessage("ollama",404,"raw")).toContain("not installed");
+    expect(friendlyMessage("opensource",402,"raw")).toContain("Local Ollama");
+    expect(friendlyMessage("kernel",402,"raw")).toContain("credits");
   });
-
-  it("keeps the credit message for the built-in provider", () => {
-    expect(friendlyMessage("kernel", 402, "Provider error 402")).toContain("credits");
+  it("discovers the exact installed model on 11435 when 11434 is empty",async()=>{
+    const fetcher=vi.fn(async (url:string)=>Response.json({models:url.includes("11435")?[{name:DEFAULT_SETTINGS.model}]:[]}));
+    vi.stubGlobal("fetch",fetcher);
+    const local=await discoverLocalOllama(DEFAULT_SETTINGS.baseUrl,DEFAULT_SETTINGS.model);
+    expect(local.baseUrl).toContain("11435");expect(local.models).toEqual([DEFAULT_SETTINGS.model]);expect(fetcher).toHaveBeenCalledTimes(2);
   });
-});
-
-describe("Second free model", () => {
-  it("offers a free Gemma model through OpenRouter", () => {
-    expect(PROVIDER_PRESETS.openrouterfree.model.endsWith(":free")).toBe(true);
+  it("does not pretend a connected model when all local ports are empty",async()=>{
+    vi.stubGlobal("fetch",vi.fn(async()=>Response.json({models:[]})));
+    await expect(discoverLocalOllama(DEFAULT_SETTINGS.baseUrl,DEFAULT_SETTINGS.model)).rejects.toThrow("no models");
   });
+  it("streams an actual reply frame even without a trailing newline and no tools",async()=>{
+    const reqs:Record<string,unknown>[]=[];
+    vi.stubGlobal("fetch",vi.fn(async (url:string,init?:RequestInit)=>{
+      if(url.endsWith("/api/tags"))return Response.json({models:[{name:DEFAULT_SETTINGS.model}]});
+      reqs.push(JSON.parse(String(init?.body)));
+      expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+      return new Response('data: {"choices":[{"delta":{"content":"42"}}]}',{headers:{"Content-Type":"text/event-stream"}});
+    }));
+    const onToken=vi.fn();
+    const result=await streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"17+25"}],onToken});
+    expect(result.text).toBe("42");expect(onToken).toHaveBeenCalledWith("42");
+    expect(reqs[0]).not.toHaveProperty("tools");
+  });
+  it("supports JSON responses and refuses a fake answer on missing installed model",async()=>{
+    vi.stubGlobal("fetch",vi.fn(async (url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):Response.json({choices:[{message:{content:"Real text response"}}]})));
+    expect((await streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"Question"}],onToken:()=>undefined})).text).toBe("Real text response");
+    vi.stubGlobal("fetch",vi.fn(async()=>Response.json({models:[{name:"different"}]})));
+    await expect(streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"Question"}],onToken:()=>undefined})).rejects.toThrow("not installed");
+  });
+  it("offers an explicit free-model OpenRouter connection",()=>expect(PROVIDER_PRESETS.openrouterfree.model.endsWith(":free")).toBe(true));
 });

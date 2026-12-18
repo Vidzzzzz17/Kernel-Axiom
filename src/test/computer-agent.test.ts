@@ -23,18 +23,24 @@ beforeEach(() => {
   Object.defineProperty(window, "kernel", { configurable: true, value: { workspace: {}, computer: { status: mocks.status, stop: mocks.stop, execute: mocks.execute } } });
 });
 describe("computer tool approval boundaries", () => {
-  it("waits 45 seconds before the next free-model step and can be stopped", async () => {
-    vi.useFakeTimers();
-    const request = input();
-    request.settings = { ...settings, provider: "opensource" };
-    try {
-      const result = runAgent(request);
-      await vi.advanceTimersByTimeAsync(44999);
-      expect(mocks.streamChat).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
-      await result;
-      expect(mocks.streamChat).toHaveBeenCalledTimes(2);
-    } finally { vi.useRealTimers(); }
+  it("does not add a blind wait between real model calls", async () => {
+    const result=runAgent(input());
+    await result;
+    expect(mocks.streamChat).toHaveBeenCalledTimes(2);
+  });
+  it("plain chat sends the prompt without tools and emits the answer", async () => {
+    const request=input();
+    mocks.streamChat.mockReset().mockImplementation(async (options)=>{
+      expect(options.tools).toBeUndefined();
+      expect(options.messages.at(-1)).toEqual({role:"user",content:"Inspect Notepad"});
+      options.onToken("A text-only answer");
+      return {text:"A text-only answer",toolCalls:[]};
+    });
+    await runAgent({...request,chatOnly:true});
+    expect(request.emit).toHaveBeenCalledWith({type:"text",delta:"A text-only answer"});
+    expect(request.emit).toHaveBeenCalledWith({type:"status",orb:"done",label:"Done"});
+    expect(request.requestApproval).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
   });
   it("does not inspect when permission is denied", async () => {
     const request = input(undefined, vi.fn(async () => false));
