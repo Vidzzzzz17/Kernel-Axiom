@@ -10,6 +10,7 @@ const VISION_ROUTES = [
 const MAX_IMAGE = 800_000;
 const MAX_OUTPUT = 4000;
 const MAX_WIRE = 512_000;
+const MAX_METADATA = 512_000;
 type Exchange = Readonly<{ question: string; answer: string }>;
 
 // A fresh instance belongs to one selected-window grant. Store text only.
@@ -47,6 +48,24 @@ function localPost(route: VisionRoute, endpoint: "/api/show" | "/api/chat", body
   });
 }
 
+/** Limit capability discovery before parsing untrusted loopback metadata. */
+async function readVisionMetadata(response: Response, signal: AbortSignal) {
+  if (!response.body) throw new Error("Missing local model metadata.");
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let bytes = 0, json = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_METADATA) throw new Error("Local model metadata exceeded the limit.");
+      json += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(json + decoder.decode());
+  } finally { void reader.cancel().catch(() => undefined); }
+}
+
 /** Confirm advertised local vision capability without capturing media or running inference.
  * A failed, text-only or remotely hosted alias must not hide another valid local alias.
  */
@@ -63,7 +82,7 @@ export async function findLocalVision(signal: AbortSignal, request: typeof fetch
         void reply.body?.cancel().catch(() => undefined);
         continue;
       }
-      const info = await reply.json();
+      const info = await readVisionMetadata(reply, probeSignal);
       signal.throwIfAborted();
       if (!Array.isArray(info?.capabilities) || !info.capabilities.includes("vision") ||
           info.remote_host || info.remote_model || info.details?.remote_host || info.details?.remote_model) {
@@ -122,7 +141,7 @@ export async function guideFromFrame(
   const decode = new TextDecoder();
   let buffer = "", all = "", bytes = 0, complete = false;
   try {
-    while (!complete && all.length < MAX_OUTPUT) {
+    while (!complete) {
       const { value, done } = await stream.read();
       signal.throwIfAborted();
       bytes += value?.byteLength ?? 0;
@@ -136,15 +155,16 @@ export async function guideFromFrame(
         const row = JSON.parse(line);
         if (row.error) throw new Error("The local model could not analyze that frame.");
         if (typeof row.message?.content === "string") {
-          const delta = row.message.content.slice(0, MAX_OUTPUT - all.length);
+          const delta = row.message.content;
+          if (all.length + delta.length > MAX_OUTPUT) throw new Error("Local model response exceeded the text limit.");
           all += delta;
-          if (delta && mode !== "watch-until") emit(delta);
+          if (delta && (mode === "ask" || mode === "watch")) emit(delta);
         }
         if (row.done === true) { complete = true; break; }
       }
       if (done) break;
     }
-    if (!all.trim() || (!complete && all.length < MAX_OUTPUT)) throw new Error("The local model did not finish a response.");
+    if (!all.trim() || !complete) throw new Error("The local model did not finish a response.");
     return all;
   } finally { void stream.cancel().catch(() => undefined); }
 }
