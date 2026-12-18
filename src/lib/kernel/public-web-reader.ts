@@ -47,7 +47,7 @@ export async function readPublicPage(request:Request,transport:typeof fetch=fetc
     if(res.redirected||res.status>=300&&res.status<400){await res.body?.cancel();return Response.json({error:"The page redirects. Open the source yourself or provide its direct approved URL."},{status:502})}
     if(!res.ok){await res.body?.cancel();return Response.json({error:"The source could not be read (HTTP "+res.status+")."},{status:502})}
     if(res.url && approvedPublicUrl(res.url)?.href!==url.href){await res.body?.cancel();return Response.json({error:"Unexpected source URL."},{status:502})}
-    const mime=(res.headers.get("Content-Type")??"").split(";")[0].trim().toLowerCase();
+    const mime=(res.headers.get("Content-Type")??"").split(";")[0]?.trim().toLowerCase() ?? "";
     if(mime!=="text/html"&&mime!=="text/plain"){await res.body?.cancel();return Response.json({error:"Only HTML or plain-text public sources can be read."},{status:415})}
     const contentLength=res.headers.get("Content-Length");
     if(contentLength&&Number(contentLength)>MAX_WEB_BYTES){await res.body?.cancel();return Response.json({error:"The source is too large for Axiom's reader."},{status:413})}
