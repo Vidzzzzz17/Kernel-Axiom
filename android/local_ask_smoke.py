@@ -8,6 +8,7 @@ def find(label,tap=False,seconds=40):
   for n in tree.iter("node"):
    if label.lower() in [n.get("text","").strip().lower(),n.get("content-desc","").strip().lower()]:
     if tap:
+     if n.get("enabled") != "true": continue
      x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds")));adb("shell","input","tap",str((x+r)//2),str((y+b)//2))
     return True
   time.sleep(1)
@@ -31,6 +32,10 @@ assert find("SIMULATED LOCAL MODEL FIXTURE")
 assert find("SyntheticQuestion")
 assert find("Generate fixture answer",tap=True)
 assert find("Return fixture answer",tap=True)
+# The fixture is a different Activity; await result dispatch. If the UI still shows its
+# enabled return button, tap once more after the window transition has settled.
+if not find("Local model answer",seconds=4):
+ assert find("Return fixture answer",tap=True,seconds=5)
 assert find("Local model answer")
 assert find("SIMULATED fixture response")
 print("SIMULATED runtime contract tested in actual Android UI; no actual inference in this test")
