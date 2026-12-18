@@ -46,7 +46,7 @@ bun run electron:build
 
 The build prepares desktop icons from `src/assets/kernel-logo.png`, copies the native helper outside ASAR, builds the SPA, and creates an unsigned Windows x64 installer in `release/`. Windows may display a SmartScreen warning for unsigned builds.
 
-**Desktop checks** in GitHub Actions uploads an installer artifact for pull requests and manual runs. A `v*` tag runs the release workflow and publishes installer/update files. The existing `/download` ZIP is an older build, not the new PC-control installer.
+**Desktop checks** in GitHub Actions uploads an installer artifact for pull requests and manual runs. The repaired **Release** workflow also accepts manual runs for unsigned candidate artifacts without publishing. A `v*` tag matching `package.json` builds and tests the same package, verifies the installer against its SHA-512 update metadata, writes a SHA-256 checksum, and creates a **draft prerelease only**. Review the Windows smoke tests below before manually publishing a release. The local/CI desktop build command never uploads a release by itself. The existing `/download` ZIP is an older build, not the new PC-control installer.
 
 Desktop built-in API calls use a same-origin Electron proxy to `https://kernel-axiom.vercel.app`. Override `VITE_KERNEL_REMOTE_URL` at build time for another HTTPS backend. The proxy preserves streaming and cancellation without forwarding browser cookies or keys. The backend supplies its server-side gateway credentials; no secrets belong in this repository.
 
