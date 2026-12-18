@@ -41,13 +41,13 @@ def find(label, seconds=45, tap=False):
 
 
 
-component = "app.kernel.axiom.routines.widgets/app.kernel.axiom.MainActivity"
+component = "app.kernel.axiom.routines.localask/app.kernel.axiom.MainActivity"
 adb("shell", "am", "start", "-W", "-n", component)
 assert find("Start chatting", seconds=75, tap=True), "Onboarding did not load"
 assert find("Explain"), "Home did not render"
 screen("home")
 # This test uses no external provider, never sends a chat or runs a routine.
-adb("shell", "pm", "grant", "app.kernel.axiom.routines.widgets", "android.permission.POST_NOTIFICATIONS")
+adb("shell", "pm", "grant", "app.kernel.axiom.routines.localask", "android.permission.POST_NOTIFICATIONS")
 assert find("Open daily brief", tap=True), "Missing companion"
 assert find("New check-in"), "Missing check-ins"
 assert find("Open routines", tap=True), "Missing routine shortcut"
@@ -56,7 +56,7 @@ assert find("Approve schedule"), "Missing approval"
 screen("approval")
 # Back out of template without triggering network.
 adb("shell", "input", "keyevent", "4")
-adb("shell", "am", "force-stop", "app.kernel.axiom.routines.widgets")
+adb("shell", "am", "force-stop", "app.kernel.axiom.routines.localask")
 adb("shell", "am", "start", "-W", "-n", component)
 assert find("Open My Day", tap=True), "Calendar shortcut missing"
 assert find("Add task"), "My Day did not open"

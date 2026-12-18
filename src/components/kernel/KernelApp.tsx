@@ -596,6 +596,9 @@ function MainApp() {
               {activeTask?.title ?? ""}
             </h1>
             <div className="ml-auto flex items-center gap-1">
+              {android && (
+                <KButton className="shrink-0 px-2 text-xs" aria-label="Local Ask" disabled={running} onClick={() => void nativeAction("localAsk").catch((e) => setVoiceError(String(e)))}>Local Ask</KButton>
+              )}
               <KButton
                 aria-label="Open My Day"
                 className="shrink-0 gap-2 px-3 text-xs"

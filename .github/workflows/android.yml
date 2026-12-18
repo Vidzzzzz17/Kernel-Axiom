@@ -2,7 +2,7 @@ name: Android widget private preview
 on:
   workflow_dispatch:
   push:
-    branches: [feature/axiom-android-widget-brief]
+    branches: [feature/axiom-android-local-ask]
     paths:
       - "android/**"
       - "src/**"
@@ -48,7 +48,7 @@ jobs:
       - run: bunx tsc --noEmit
       - name: Build and check APK
         run: |
-          gradle -p android :app:assembleDebug
+          gradle -p android :app:assembleDebug :fixture:assembleDebug
           cp android/app/build/outputs/apk/debug/app-debug.apk Kernel-Axiom-Android.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose Kernel-Axiom-Android.apk
           unzip -p Kernel-Axiom-Android.apk assets/_shell.html > "$RUNNER_TEMP/shell.html"
@@ -76,7 +76,7 @@ jobs:
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none ${{ env.GUEST_DNS }}
           script: |
             adb install Kernel-Axiom-Android.apk
-            python3 android/widget_smoke.py || { adb logcat -d -s AndroidRuntime:E chromium:E AxiomChat:W | tail -80; exit 1; }
+            python3 android/widget_smoke.py && python3 android/local_ask_smoke.py || { adb logcat -d -s AndroidRuntime:E chromium:E AxiomChat:W | tail -80; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,7 +93,7 @@ jobs:
           retention-days: 14
   draft:
     needs: preview
-    if: github.ref_name == 'feature/axiom-android-widget-brief' && github.event_name == 'push'
+    if: github.ref_name == 'feature/axiom-android-local-ask' && github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -106,5 +106,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="android-widget-preview-0.6-${GITHUB_SHA:0:7}"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Axiom Android Widget (debug owner preview)" --notes "Separate application ID; debug signing only. Offline launcher widget and local navigation tests, no online model validation or physical device tests. No Windows PC control." Kernel-Axiom-Android.apk SHA256SUMS
+          tag="android-local-ask-preview-0.7-${GITHUB_SHA:0:7}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Axiom Android Widget (debug owner preview)" --notes "Separate application ID; debug signing only. Offline launcher widget and simulated local model contract tests, no actual inference or physical device tests. No Windows PC control." Kernel-Axiom-Android.apk SHA256SUMS
