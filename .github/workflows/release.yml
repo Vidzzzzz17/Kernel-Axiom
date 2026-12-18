@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-    branches: ["release/axiom-download-preview", "fix/axiom-installed-startup", "release/axiom-e2e-repair-preview", "release/axiom-vision-readiness-preview", "release/axiom-chat-stream-preview"]
+    branches: ["release/axiom-download-preview", "fix/axiom-installed-startup", "release/axiom-e2e-repair-preview", "release/axiom-vision-readiness-preview", "release/axiom-chat-stream-preview", "release/axiom-terminal-choice-preview"]
 
 permissions:
   contents: read
@@ -78,7 +78,7 @@ jobs:
       - name: Verify installed plain chat through local model bridge
         run: node scripts/chat-smoke.cjs
       - name: Verify real embedded text model in installed app (feature branch only)
-        if: github.head_ref == 'feature/axiom-embedded-text' || github.head_ref == 'feature/axiom-vision-readiness' || github.ref_name == 'release/axiom-vision-readiness-preview' || github.ref_name == 'release/axiom-chat-stream-preview'
+        if: github.head_ref == 'feature/axiom-embedded-text' || github.head_ref == 'feature/axiom-vision-readiness' || github.ref_name == 'release/axiom-vision-readiness-preview' || github.ref_name == 'release/axiom-chat-stream-preview' || github.ref_name == 'release/axiom-terminal-choice-preview'
         timeout-minutes: 10
         run: node scripts/embedded-installed-smoke.cjs
       - name: Verify installer and update metadata
@@ -119,7 +119,7 @@ jobs:
             release/SHA256SUMS.txt
 
   draft_release:
-    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref_name == 'release/axiom-download-preview' || github.ref_name == 'release/axiom-e2e-repair-preview' || github.ref_name == 'release/axiom-vision-readiness-preview' || github.ref_name == 'release/axiom-chat-stream-preview')
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref_name == 'release/axiom-download-preview' || github.ref_name == 'release/axiom-e2e-repair-preview' || github.ref_name == 'release/axiom-vision-readiness-preview' || github.ref_name == 'release/axiom-chat-stream-preview' || github.ref_name == 'release/axiom-terminal-choice-preview')
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -145,7 +145,7 @@ jobs:
             release/KernelAxiom-Setup-x64.exe release/KernelAxiom-Setup-x64.exe.blockmap \
             release/latest.yml release/SHA256SUMS.txt
       - name: Stage owner-only Windows preview for review
-        if: github.ref_type == 'branch' && (github.ref_name == 'release/axiom-download-preview' || github.ref_name == 'release/axiom-e2e-repair-preview' || github.ref_name == 'release/axiom-vision-readiness-preview' || github.ref_name == 'release/axiom-chat-stream-preview')
+        if: github.ref_type == 'branch' && (github.ref_name == 'release/axiom-download-preview' || github.ref_name == 'release/axiom-e2e-repair-preview' || github.ref_name == 'release/axiom-vision-readiness-preview' || github.ref_name == 'release/axiom-chat-stream-preview' || github.ref_name == 'release/axiom-terminal-choice-preview')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -153,6 +153,7 @@ jobs:
           if [ "$GITHUB_REF_NAME" = "release/axiom-e2e-repair-preview" ]; then tag="v0.1.1-preview.2"; fi
           if [ "$GITHUB_REF_NAME" = "release/axiom-vision-readiness-preview" ]; then tag="v0.1.1-preview.3"; fi
           if [ "$GITHUB_REF_NAME" = "release/axiom-chat-stream-preview" ]; then tag="v0.1.1-preview.4"; fi
+          if [ "$GITHUB_REF_NAME" = "release/axiom-terminal-choice-preview" ]; then tag="v0.1.1-preview.5"; fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; never replace existing assets."
             exit 1
