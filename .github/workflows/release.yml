@@ -1,61 +1,103 @@
 name: Release
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/electron.mjs"
+      - "electron-builder.yml"
+      - "package.json"
+  workflow_dispatch:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify version for a release tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Tag must match package.json version: v$version"
+          }
       - run: bun install --frozen-lockfile
       - run: bun run test:computer
       - run: bun run test
       - run: bunx tsc --noEmit
       - run: bunx tsc -p tsconfig.electron.json
-      - name: Build Windows installer
-        run: |
-          bun run electron:compile
-          bun run build
-          bunx electron-builder --win --x64 --publish never
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          KERNEL_ELECTRON: "1"
-          VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/KernelAxiom-Setup-x64.exe
-            release/*.blockmap
-            release/latest.yml:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: bun install --frozen-lockfile
-      - run: bun run test:computer
-      - run: bun run test
-      - name: Build installer and publish to GitHub Releases
+      - name: Build Windows installer without publishing
         run: bun run electron:build
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CI: "true"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
           VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
-      - uses: softprops/action-gh-release@v2
+      - name: Verify installer and update metadata
+        shell: pwsh
+        run: |
+          $files = @(
+            'release/KernelAxiom-Setup-x64.exe',
+            'release/KernelAxiom-Setup-x64.exe.blockmap',
+            'release/latest.yml'
+          )
+          foreach ($file in $files) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "Missing or empty build output: $file"
+            }
+          }
+          $installer = $files[0]
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $metadata = Get-Content -LiteralPath $files[2] -Raw
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -LiteralPath $installer -Algorithm SHA512).Hash))
+          if (!$metadata.Contains("version: $version") -or !$metadata.Contains("KernelAxiom-Setup-x64.exe") -or !$metadata.Contains($sha512)) {
+            throw "Update metadata does not match the built installer/version"
+          }
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $PWD 'release/SHA256SUMS.txt'), "$hash  KernelAxiom-Setup-x64.exe`n", [Text.Encoding]::ASCII)
+      - uses: actions/upload-artifact@v4
         with:
-          files: release/*.exe
+          name: axiom-windows-release-candidate
+          if-no-files-found: error
+          path: |
+            release/KernelAxiom-Setup-x64.exe
+            release/KernelAxiom-Setup-x64.exe.blockmap
+            release/latest.yml
+            release/SHA256SUMS.txt
 
+  draft_release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: axiom-windows-release-candidate
+          path: release
+      - name: Verify downloaded candidate checksum
+        working-directory: release
+        run: sha256sum --check SHA256SUMS.txt
+      - name: Create a new draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --prerelease \
+            --title "Kernel Axiom $GITHUB_REF_NAME (unsigned preview)" \
+            --notes "Unsigned candidate. Complete real Windows model, microphone, stop-control, and installer smoke tests before publishing. SmartScreen may warn." \
+            release/KernelAxiom-Setup-x64.exe release/KernelAxiom-Setup-x64.exe.blockmap \
+            release/latest.yml release/SHA256SUMS.txt
