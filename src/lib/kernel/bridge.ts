@@ -2,7 +2,9 @@
  * Bridge to the Electron preload (window.kernel). In the browser everything
  * falls back: secrets live in memory only, tools run against local IndexedDB.
  */
+export interface EmbeddedStatus { supported: boolean; downloaded: boolean; running: boolean; installing: boolean }
 export interface KernelBridge {
+  embedded?: { status(): Promise<EmbeddedStatus>; install(): Promise<EmbeddedStatus>; stop(): Promise<EmbeddedStatus> };
   computer?: {
     openOverlay(): Promise<void>;
     setOverlayState(state: { running: boolean; blocked: boolean; pending: boolean; label: string; reply: string }): Promise<void>;

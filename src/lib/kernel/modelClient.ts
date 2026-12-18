@@ -10,6 +10,7 @@ export const PROVIDER_PRESETS: Record<ProviderKind, { label: string; baseUrl: st
   openai: { label: "OpenAI-compatible", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needsKey: true },
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", needsKey: true },
   together: { label: "Together", baseUrl: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", needsKey: true },
+  embedded: { label: "Built-in local text (no Ollama)", baseUrl: "/api/local-embedded", model: "qwen2.5-coder-1.5b-instruct-q4_k_m", needsKey: false },
   ollama: { label: "Local Ollama (no API key)", baseUrl: LOCAL_BASE, model: LOCAL_MODEL, needsKey: false },
 };
 
@@ -38,6 +39,7 @@ export interface ToolDef {
 
 /** Turn a raw provider failure into something the user can act on. */
 export function friendlyMessage(provider: ProviderKind, status: number | undefined, raw: string): string {
+  if (provider === "embedded") return "Local text model could not respond. Open Settings → Model, download or verify the local model, and try a shorter text prompt.";
   if (provider === "ollama") {
     if (status === 404) return "The selected Ollama model is not installed. Open Settings → Model → Find models, choose an installed model, and save it.";
     if (!status || status === 502 || status === 503) return "Cannot reach the local Ollama model. Start Ollama, check Settings → Model → Find models, and confirm the model is installed.";
@@ -124,6 +126,11 @@ export async function streamChat(opts: {
     settings={...settings,baseUrl:local.baseUrl};
   }
   const preset = PROVIDER_PRESETS[settings.provider];
+  if(settings.provider === "embedded") {
+    if (!isDesktop() || !window.kernel?.embedded) throw new ModelError("Built-in model requires the Windows desktop app.");
+    if (opts.tools?.length) throw new ModelError("Built-in local text model cannot use tools. Choose another model for Agent or PC control.");
+    settings={...settings,baseUrl:preset.baseUrl,model:preset.model};
+  }
   const key = preset.needsKey ? (opts.apiKey || await secrets.get(apiKeyName(settings.provider))) : undefined;
   if (preset.needsKey && !key) throw new Error("No API key set for this provider. Add it in Settings.");
 

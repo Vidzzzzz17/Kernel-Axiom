@@ -25,7 +25,8 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   try {
     if (input.pcOnly && input.settings.provider === "demo") throw new Error("PC Command requires a real model.");
     if (input.settings.provider === "demo") return await runDemo(input);
-    if(input.chatOnly && !input.pcOnly) return await runPlainChat(input);
+    if (input.settings.provider === "embedded" && input.pcOnly) throw new Error("Built-in local text does not control your PC. Select a tool-capable model in Settings.");
+    if(input.settings.provider === "embedded" || (input.chatOnly && !input.pcOnly)) return await runPlainChat(input);
     return await runModel(input);
   } finally { input.signal.removeEventListener("abort", stopComputer); }
 }
