@@ -1,8 +1,8 @@
-name: Android preview
+name: Android widget private preview
 on:
   workflow_dispatch:
   push:
-    branches: [codex/autonomous-platform]
+    branches: [feature/axiom-android-widget-brief]
     paths:
       - "android/**"
       - "src/**"
@@ -54,14 +54,6 @@ jobs:
           unzip -p Kernel-Axiom-Android.apk assets/_shell.html > "$RUNNER_TEMP/shell.html"
           test -s "$RUNNER_TEMP/shell.html"
           sha256sum Kernel-Axiom-Android.apk | tee SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Kernel-Axiom-Android
-          path: |
-            Kernel-Axiom-Android.apk
-            SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
       - name: Prepare emulator acceleration
         run: |
           sudo apt-get update -qq
@@ -73,7 +65,7 @@ jobs:
             dns=$(awk '$1=="nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127[.]/ { print $2; exit }' /run/systemd/resolve/resolv.conf)
             if test -n "$dns"; then echo "GUEST_DNS=-dns-server $dns" >> "$GITHUB_ENV"; fi
           fi
-      - name: Launch on Android 15 and exercise a shared draft
+      - name: Launch on Android 15 and verify offline launcher widgets
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -84,9 +76,35 @@ jobs:
           emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -camera-back none ${{ env.GUEST_DNS }}
           script: |
             adb install Kernel-Axiom-Android.apk
-            python3 android/smoke.py || { adb logcat -d -s AndroidRuntime:E chromium:E AxiomChat:W | tail -80; exit 1; }
+            python3 android/widget_smoke.py || { adb logcat -d -s AndroidRuntime:E chromium:E AxiomChat:W | tail -80; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Android-screens
           path: android-*.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kernel-Axiom-Android
+          path: |
+            Kernel-Axiom-Android.apk
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+  draft:
+    needs: preview
+    if: github.ref_name == 'feature/axiom-android-widget-brief' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kernel-Axiom-Android
+      - run: sha256sum -c SHA256SUMS
+      - name: Stage exact Android APK for owner review only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-widget-preview-0.6-${GITHUB_SHA:0:7}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Axiom Android Widget (debug owner preview)" --notes "Separate application ID; debug signing only. Offline launcher widget and local navigation tests, no online model validation or physical device tests. No Windows PC control." Kernel-Axiom-Android.apk SHA256SUMS
