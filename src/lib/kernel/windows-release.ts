@@ -19,15 +19,15 @@ export function findWindowsRelease(response: unknown): WindowsRelease | null {
   if (!Array.isArray(response)) return null;
   for (const item of response) {
     const release = record(item);
-    if (!release || release.draft !== false || typeof release.prerelease !== "boolean" || typeof release.tag_name !== "string" ||
-       !/^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][a-zA-Z0-9.-]+)?$/.test(release.tag_name) || !Array.isArray(release.assets)) continue;
-    for (const candidate of release.assets) {
+    if (!release || release["draft"] !== false || typeof release["prerelease"] !== "boolean" || typeof release["tag_name"] !== "string" ||
+       !/^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][a-zA-Z0-9.-]+)?$/.test(release["tag_name"]) || !Array.isArray(release["assets"])) continue;
+    for (const candidate of release["assets"]) {
       const asset = record(candidate);
-      const url = RELEASES_URL + "/download/" + encodeURIComponent(release.tag_name) + "/" + ASSET_NAME;
-      if (!asset || asset.name !== ASSET_NAME || asset.state !== "uploaded" || asset.browser_download_url !== url ||
-          typeof asset.size !== "number" || !Number.isSafeInteger(asset.size) || asset.size <= 0 ||
-          typeof asset.digest !== "string" || !/^sha256:[0-9a-f]{64}$/i.test(asset.digest)) continue;
-      return { version: release.tag_name, size: asset.size, url, sha256: asset.digest.slice(7).toLowerCase(), prerelease: release.prerelease };
+      const url = RELEASES_URL + "/download/" + encodeURIComponent(release["tag_name"]) + "/" + ASSET_NAME;
+      if (!asset || asset["name"] !== ASSET_NAME || asset["state"] !== "uploaded" || asset["browser_download_url"] !== url ||
+          typeof asset["size"] !== "number" || !Number.isSafeInteger(asset["size"]) || asset["size"] <= 0 ||
+          typeof asset["digest"] !== "string" || !/^sha256:[0-9a-f]{64}$/i.test(asset["digest"])) continue;
+      return { version: release["tag_name"], size: asset["size"], url, sha256: asset["digest"].slice(7).toLowerCase(), prerelease: release["prerelease"] };
     }
   }
   return null;
