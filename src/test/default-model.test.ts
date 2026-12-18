@@ -64,5 +64,30 @@ describe("Default model", () => {
     await expect(streamChat({...opts,tools:[{type:"function",function:{name:"test",description:"test",parameters:{}}}]})).rejects.toThrow("cannot use tools");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+
+  it("stops on DONE even when the provider leaves the connection open", async()=>{
+    const cancel=vi.fn();
+    const stream=new ReadableStream<Uint8Array>({
+      start(controller){controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"42"}}]}\n\ndata: [DONE]\n\n'));},
+      cancel,
+    });
+    vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):new Response(stream,{headers:{"Content-Type":"text/event-stream"}})));
+    const result=await streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"17+25"}],onToken:()=>undefined});
+    expect(result.text).toBe("42");expect(cancel).toHaveBeenCalledOnce();
+  });
+  it("discards incomplete tool-call streams instead of returning executable prefixes",async()=>{
+    const frame=(d:object)=>"data: "+JSON.stringify(d)+"\n\n";
+    const toolFrame=frame({choices:[{delta:{tool_calls:[{index:0,id:"one",function:{name:"computer_inspect",arguments:'{"windowId":"123"}'}}]}}]});
+    let response=toolFrame;
+    vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):new Response(response,{headers:{"Content-Type":"text/event-stream"}})));
+    const opts={settings:DEFAULT_SETTINGS,messages:[{role:"user" as const,content:"Inspect"}],onToken:()=>undefined};
+    await expect(streamChat(opts)).rejects.toThrow("did not complete valid tool requests");
+    response=toolFrame+frame({choices:[{delta:{},finish_reason:"tool_calls"}]})+"data: [DONE]\n\n";
+    expect((await streamChat(opts)).toolCalls).toEqual([{id:"one",type:"function",function:{name:"computer_inspect",arguments:'{"windowId":"123"}'}}]);
+    response=toolFrame+"data: not-json\n\ndata: [DONE]\n\n";
+    await expect(streamChat(opts)).rejects.toThrow("invalid stream frame");
+    response=toolFrame+frame({choices:[{delta:{tool_calls:[{index:0,function:{arguments:"{"}}]}}]})+"data: [DONE]\n\n";
+    await expect(streamChat(opts)).rejects.toThrow("did not complete valid tool requests");
+  });
   it("offers an explicit free-model OpenRouter connection",()=>expect(PROVIDER_PRESETS.openrouterfree.model.endsWith(":free")).toBe(true));
 });
