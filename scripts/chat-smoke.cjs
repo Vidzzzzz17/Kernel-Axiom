@@ -14,7 +14,8 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'text/event-stream'});
    const text=payload.messages.at(-1).content.includes('17+25')?'42':'CONNECTED';
    // Keep the socket open after the protocol terminator. The renderer must finish without waiting for EOF.
-   res.write('data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\ndata: [DONE]\n\n');return;
+   res.write('data: '+JSON.stringify({choices:[{delta:{content:text}}]})+'\n\n');
+   res.write(text==='42'?'data: '+JSON.stringify({choices:[{delta:{},finish_reason:'stop'}]})+'\n\n':'data: [DONE]\n\n');return;
  }
  res.writeHead(404).end();
 });
@@ -42,6 +43,6 @@ const server=http.createServer(async(req,res)=>{
   if(sent.payload.model!==model||sent.payload.tools!==undefined||sent.headers.authorization||sent.headers.origin)throw Error('Wrong model, tools or credentials in plain chat');
   await page.getByRole('button',{name:'Copy reply',exact:true}).waitFor();
   if(errors.length)throw Error('Renderer errors: '+errors.join('; '));
-  console.log('PASS: packaged native discovery, test reply, plain Chat model response, no tools/cookies, saved reply, and DONE with no transport EOF. Synthetic Ollama server only.');
+  console.log('PASS: packaged native discovery, test reply, plain Chat model response, no tools/cookies, saved reply, and both DONE and terminal stop with no transport EOF. Synthetic Ollama server only.');
  }finally{if(app)await app.close();server.close();server.closeAllConnections();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
