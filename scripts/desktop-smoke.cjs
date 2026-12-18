@@ -118,8 +118,8 @@ const http = require('node:http');
     await command.getByLabel('Window to share').selectOption({ label: 'Axiom Automation Fixture' });
     await command.getByRole('button', { name: 'Share window', exact: true }).click();
     await command.getByText('Sharing: Axiom Automation Fixture', { exact: true }).waitFor();
-    const poster = command.locator('video');
-    await command.waitForFunction(() => document.querySelector('video')?.videoWidth > 0);
+    const poster = command.getByLabel('Shared window preview', { exact: true });
+    await command.waitForFunction(() => document.querySelector('#guide-preview')?.videoWidth > 0);
     const voiceGrant = await command.evaluate(async () => {
       const guide = window.axiomOverlay.guide;
       const limits = await guide.voiceSessionStart(true);
