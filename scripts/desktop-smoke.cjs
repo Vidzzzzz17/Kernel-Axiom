@@ -9,12 +9,13 @@ const http = require('node:http');
   const app = await electron.launch({
     executablePath: path.resolve('release/win-unpacked/Kernel Axiom.exe'),
     timeout: 60000,
+    args: ['--use-fake-device-for-media-stream'],
   });
   let page;
   let fixture;
   let localModel;
   let command;
-  const watchdog = setTimeout(() => { console.error('Packaged smoke exceeded the 95 second deadline'); app.process().kill(); process.exit(1); }, 95000);
+  const watchdog = setTimeout(() => { console.error('Packaged smoke exceeded the 125 second deadline'); app.process().kill(); process.exit(1); }, 125000);
   try {
     page = await app.firstWindow();
     page.setDefaultTimeout(20000);
@@ -192,6 +193,30 @@ const http = require('node:http');
     if (await poster.evaluate(video => Boolean(video.srcObject) || window.testCaptureTrack.readyState !== 'ended')) throw new Error('Stop sharing did not end the track');
     await expectOverlayClose(command, () => command.getByRole('button', { name: 'Stop and close PC Command', exact: true }).click());
     console.log('Integrated session verified: selected-window video, Ask, watch sampling/stop, pointer preview, native desktop pointer, and sharing revocation.');
+    command = await openOverlay();
+    const unauthorized = await command.evaluate(async () => {
+      try { const stream = await navigator.mediaDevices.getUserMedia({video:true,audio:false});stream.getTracks().forEach(t=>t.stop());return true; }
+      catch { return false; }
+    });
+    if (unauthorized) throw new Error("Camera accessed without explicit selection");
+    await command.getByRole('button', { name: 'Camera Guide', exact: true }).click();
+    const beforeCamera = requests.length;
+    await command.getByRole('button', { name: 'Start camera', exact: true }).click();
+    await command.getByText('Camera on · Preview local, nothing sent yet', { exact: true }).waitFor();
+    const cameraPoster=command.getByLabel('Live local camera preview');
+    await command.waitForFunction(() => document.querySelector('#camera-preview')?.videoWidth > 0);
+    if (requests.length !== beforeCamera) throw new Error('Camera sent frames before Ask');
+    if (!await cameraPoster.evaluate(video=>video.srcObject.getVideoTracks().length===1 && video.srcObject.getAudioTracks().length===0)) throw new Error('Camera did not isolate video only');
+    await command.getByRole('textbox',{name:'Question about the camera'}).fill('Describe this camera frame');
+    await command.getByRole('button',{name:'Ask about camera frame',exact:true}).click();
+    await command.getByText('Camera on · Answer reflects one requested frame',{exact:true}).waitFor();
+    if(requests.length!==beforeCamera+2 || requests.at(-1).body.messages.at(-1).images.length!==1 || !requests.at(-1).body.messages.at(-1).images[0].startsWith('/9j/')) throw new Error('Camera did not send exactly one fresh JPEG to local model');
+    await cameraPoster.evaluate(video=>{window.testCameraTrack=video.srcObject.getVideoTracks()[0]});
+    await command.getByRole('button',{name:'Stop camera',exact:true}).click();
+    if(await cameraPoster.evaluate(video=>!!video.srcObject || window.testCameraTrack.readyState!=='ended')) throw new Error('Camera stop did not end video track');
+    await expectOverlayClose(command, () => command.getByRole('button', { name: 'Stop and close PC Command', exact: true }).click());
+    console.log('Camera Guide verified with Chromium fake video device and stub local model: denied before consent, no microphone, no premature requests, one JPEG on Ask, track ended on Stop.');
+
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('button', { name: 'Enable PC control' }).click();
     await page.getByRole("button", { name: "Disable PC control" }).waitFor();
@@ -211,6 +236,12 @@ const http = require('node:http');
     if (!target) throw new Error('Fixture was not found by native inspection: ' + JSON.stringify({ exitCode: fixture.exitCode, listing }));
     const inspect = () => act({ action: 'inspect', windowId: target.windowId });
     let snapshot = await inspect();
+    const stale = snapshot.snapshotId;
+    try { await act({action:'inspect',windowId:'1'}); } catch {}
+    let staleRejected=false;
+    try { await act({action:'type',snapshotId:stale,text:'Must not be typed'}); } catch { staleRejected=true; }
+    if(!staleRejected)throw new Error('Failed new inspection retained an old input snapshot');
+    snapshot=await inspect();
     const button = snapshot.controls.find(control => control.name === 'Fixture click');
     if (!button) throw new Error('Native accessibility controls were not returned');
     await act({ action: 'click', snapshotId: snapshot.snapshotId, x: button.x, y: button.y, button: 'left', count: 1 });

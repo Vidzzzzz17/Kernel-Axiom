@@ -1,5 +1,12 @@
-const ENDPOINT = "http://127.0.0.1:11434";
 export const LOCAL_SCREEN_MODEL = "qwen3.5:2b";
+const VISION_ROUTES = [
+  { port:11434, model:LOCAL_SCREEN_MODEL },
+  { port:11435, model:"qwen3.5:2b-q4_K_M" },
+  { port:11435, model:"qwen3.5:hermes-local" },
+  { port:11434, model:"qwen3.5:2b-q4_K_M" },
+  { port:11434, model:"qwen3.5:hermes-local" },
+  { port:11435, model:LOCAL_SCREEN_MODEL },
+] as const;
 const MAX_IMAGE = 800_000;
 const MAX_OUTPUT = 4000;
 const MAX_WIRE = 512_000;
@@ -40,25 +47,40 @@ export async function guideFromFrame(
     { role: "user", content: question.slice(0, 480) },
     { role: "assistant", content: answer.slice(0, 720) },
   ]);
-  const post = (path: "/api/show" | "/api/chat", body: object) => request(ENDPOINT + path, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body), redirect: "error", signal,
-  });
-  let model: Response;
-  try { model = await post("/api/show", { model: LOCAL_SCREEN_MODEL }); }
-  catch (error) {
-    if (signal.aborted) throw error;
-    throw new Error("Start Ollama on this PC before using Screen Guide.");
+  // Discover only known local model/port combinations. No frame is included in checks.
+  const post = (route:typeof VISION_ROUTES[number],path:"/api/show"|"/api/chat",body:object, abort:AbortSignal=signal) =>
+    request("http://127.0.0.1:"+route.port+path,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:abort,
+    });
+  let selected:typeof VISION_ROUTES[number]|undefined;
+  let reachable=false;
+  for (const route of VISION_ROUTES) {
+    signal.throwIfAborted();
+    let model:Response;
+    try {
+      model=await post(route,"/api/show",{model:route.model},AbortSignal.any([signal,AbortSignal.timeout(2500)]));
+    } catch(error) {
+      if (signal.aborted) throw error;
+      continue;
+    }
+    reachable=true;
+    if (!model.ok) {
+      if (model.status===404)continue;
+      throw new Error("Local Ollama could not confirm a vision model. Check its service.");
+    }
+    const info=await model.json();
+    if (!Array.isArray(info.capabilities) || !info.capabilities.includes("vision") ||
+        info.remote_host || info.remote_model || info.details?.remote_host || info.details?.remote_model) {
+      throw new Error("This model does not report local vision support.");
+    }
+    signal.throwIfAborted();selected=route;break;
   }
-  if (!model.ok) throw new Error("Install the local qwen3.5:2b model in Ollama.");
-  const info = await model.json();
-  if (!Array.isArray(info.capabilities) || !info.capabilities.includes("vision") ||
-      info.remote_host || info.remote_model || info.details?.remote_host || info.details?.remote_model) {
-    throw new Error("This model does not report local vision support.");
-  }
+  if (!selected) throw new Error(reachable
+    ? "Install a local vision model in Ollama (ollama pull qwen3.5:2b). Checked localhost ports 11434 and 11435."
+    : "Start Ollama on this PC before using Screen or Camera Guide (localhost port 11434 or 11435).");
   signal.throwIfAborted();
-  const response = await post("/api/chat", {
-    model: LOCAL_SCREEN_MODEL, stream: true, think: false,
+  const response = await post(selected,"/api/chat", {
+    model: selected.model, stream: true, think: false,
     ...(mode === "point" ? { format: {
       type: "object", required: ["text", "point"], additionalProperties: false,
       properties: { text: { type: "string" }, point: { anyOf: [{ type: "null" },
