@@ -92,9 +92,16 @@ PC control. You can toggle the panel with **Ctrl+Space**.
 In PC Command, with device control off, choose **Screen Guide → Window to share
 → Share window**. The preview shows the selected window only and captures no
 audio. Type a question and choose **Ask about this frame**. Axiom sends one
-downscaled image to the fixed loopback Ollama API and streams the text reply in
-the overlay. Install the image-capable local model with
-`ollama pull qwen3.5:2b` and use the default port (11434). Axiom does not save
+downscaled image to a compatible, fixed-loopback Ollama API and streams the text reply in
+the overlay. Before sharing or starting Camera Guide, choose **Check local vision**.
+This frame-free check tries only known Qwen aliases on ports 11434 and 11435,
+skips missing, text-only, remote, or failed aliases, and reports the first
+local model that advertises vision. It does not capture a frame, run inference,
+or guarantee answer quality. You can still open a local preview without a model.
+Each Ask independently checks capability again before sending one frame. For a
+missing model, install a compatible image-capable Ollama model with
+`ollama pull qwen3.5:2b`. The optional embedded text model is text-only: it
+cannot see your screen/webcam or use PC tools. Axiom does not save
 frames or guide replies to disk, does not send them to its chat provider, and
 does not give the vision model click or typing tools. **Stop sharing**, closing
 the overlay, or **Ctrl+Alt+Esc** ends the session.
