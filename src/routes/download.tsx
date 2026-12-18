@@ -6,16 +6,13 @@ import { Backdrop } from "@/components/kernel/Backdrop";
 import kernelLogo from "@/assets/kernel-logo.png";
 import { KButton, spring } from "@/components/kernel/ui";
 
-import windowsBuild from "@/assets/downloads/KernelAxiom-Setup-x64.exe.asset.json";
-
-const WINDOWS_URL = windowsBuild.url;
-const WINDOWS_SIZE_MB = Math.round(windowsBuild.size / 1_000_000);
+import { findWindowsRelease, RELEASES_API, RELEASES_URL, type WindowsRelease } from "@/lib/kernel/windows-release";
 
 export const Route = createFileRoute("/download")({
   head: () => ({
     meta: [
       { title: "Download Kernel Axiom for Windows, iPhone and Android" },
-      { name: "description", content: "Get Kernel Axiom on your computer and phone. Windows installer, plus install-to-home-screen for iPhone and Android." },
+      { name: "description", content: "Get Kernel Axiom on your computer and phone. Windows release availability, plus install-to-home-screen for iPhone and Android." },
       { property: "og:title", content: "Download Kernel Axiom" },
       { property: "og:description", content: "Windows desktop app and home-screen app for iPhone and Android." },
       { property: "og:type", content: "website" },
@@ -27,17 +24,39 @@ export const Route = createFileRoute("/download")({
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
-function DownloadPage() {
+export function DownloadPage() {
   const [installEvt, setInstallEvt] = useState<InstallEvent | null>(null);
   const [installed, setInstalled] = useState(false);
+  const [windowsRelease, setWindowsRelease] = useState<WindowsRelease | null>(null);
+  const [windowsStatus, setWindowsStatus] = useState<"loading" | "ready" | "unavailable">("loading");
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    fetch(RELEASES_API, { signal: controller.signal, headers: { Accept: "application/vnd.github+json" } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Release availability request failed");
+        const release = findWindowsRelease(await response.json());
+        if (!active) return;
+        setWindowsRelease(release);
+        setWindowsStatus("ready");
+      })
+      .catch(() => { if (active) setWindowsStatus("unavailable"); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
+  }, []);
   useEffect(() => {
     const onPrompt = (e: Event) => {
       e.preventDefault();
       setInstallEvt(e as InstallEvent);
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", () => setInstalled(true));
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+    const onInstalled = () => setInstalled(true);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
   }, []);
 
   const cards = [
@@ -47,11 +66,28 @@ function DownloadPage() {
       title: "Desktop app",
       body: "Free GPT-OSS chat, files, commands and approved Windows app control. Includes the latest notes, prompts and reply downloads.",
       action: (
-        <a href={WINDOWS_URL} download="KernelAxiom-Setup-x64.exe" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85">
-          Download for Windows ({WINDOWS_SIZE_MB} MB)
-        </a>
+        <div className="space-y-3">
+          {windowsRelease ? (
+            <>
+              <a href={windowsRelease.url} className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85">
+                Download {windowsRelease.prerelease ? "Windows preview" : "for Windows"} ({Math.ceil(windowsRelease.size / 1_000_000)} MB)
+              </a>
+              <p className="text-xs text-muted-foreground">{windowsRelease.version} · {windowsRelease.prerelease ? "Preview release" : "Published release"}</p>
+              <details className="break-all text-xs text-muted-foreground"><summary className="cursor-pointer">SHA-256 checksum</summary>{windowsRelease.sha256}</details>
+            </>
+          ) : (
+            <p role="status" className="text-xs text-muted-foreground">
+              {windowsStatus === "loading" ? "Checking published Windows releases…" : windowsStatus === "unavailable" ?
+                "Could not check release availability. Open GitHub releases below." :
+                "No verified public Windows installer is attached to a published release yet."}
+            </p>
+          )}
+          <a href={RELEASES_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm hover:bg-foreground/5">
+            View GitHub releases
+          </a>
+        </div>
       ),
-      note: "Windows 10 and 11, 64-bit. Open the setup file to install. No administrator access needed. Free chat needs internet; the free service may be busy. This installer is unsigned and Windows may warn you. Installation and PC control have not been tested on a real Windows computer.",
+      note: "Windows 10 and 11, 64-bit. Use a published installer only; previews are test builds and may be unsigned. Windows SmartScreen may warn. Real model and microphone behavior require separate validation.",
     },
     {
       icon: Smartphone,
