@@ -46,6 +46,7 @@ function CloudAccountWorkspace() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [signedIn, setSignedIn] = useState(false);
+  const [oauthProviders, setOAuthProviders] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -97,6 +98,7 @@ function CloudAccountWorkspace() {
   };
   useEffect(() => {
     let live = true;
+    api("session/oauth/providers").then(r => { if (live) setOAuthProviders((r.providers ?? []).filter((p: string) => p === "google" || p === "github")); }).catch(() => {});
     api("session")
       .then((session) => {
         if (live) {
@@ -172,6 +174,12 @@ function CloudAccountWorkspace() {
           <KButton type="submit" disabled={busy}>
             Sign in
           </KButton>
+          {oauthProviders.map(p => <KButton key={p} type="button" disabled={busy} onClick={() => void action(async () => {
+            const {url} = await api("session/oauth/start", "POST", {provider:p});
+            const target = new URL(url);
+            if (target.protocol !== "https:") throw new Error("Invalid OAuth destination.");
+            window.location.assign(target.href);
+          })}>Continue with {p === "google" ? "Google" : "GitHub"}</KButton>)}
           <p className="text-xs text-muted-foreground">
             Use an existing account in this deployment’s Supabase project. Cloud provider keys are
             configured on the server.
