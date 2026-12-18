@@ -66,3 +66,33 @@ jobs:
             adb shell "run-as dev.substrate.localmodel.preview mkdir -p files"
             adb shell -T "run-as dev.substrate.localmodel.preview sh -c 'cat > files/qwen.gguf'" < "$RUNNER_TEMP/qwen.gguf"
             python3 android/real_local_ask_smoke.py || { adb logcat -d -t 500; exit 1; }
+      - name: Verify exact Axiom APK that passed real inference
+        run: |
+          mkdir -p verified
+          cp android/app/build/outputs/apk/debug/app-debug.apk verified/Kernel-Axiom-Android-Local-Ask.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose verified/Kernel-Axiom-Android-Local-Ask.apk
+          cd verified
+          sha256sum *.apk > SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Axiom-verified-real-local-ask
+          path: verified/
+          if-no-files-found: error
+  owner:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Axiom-verified-real-local-ask
+      - run: |
+          sha256sum -c SHA256SUMS.txt
+          test "$(cat SOURCE-COMMIT.txt)" = "$GITHUB_SHA"
+      - name: Stage owner-only tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-real-local-ask-${GITHUB_SHA:0:12}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Axiom Android Local Ask 0.7 (owner debug preview)" --notes "Actual Android x86_64 emulator co-installed pinned verified Qwen runtime and model, generated arithmetic reply and returned it explicitly. Requires separate Substrate Local Model APK and verified Qwen import. No Ollama, paid service or cloud fallback in Local Ask. Existing online Send remains separate. Debug-signing and physical-phone compatibility not verified." *.apk SHA256SUMS.txt SOURCE-COMMIT.txt
