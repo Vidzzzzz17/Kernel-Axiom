@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-    branches: ["release/axiom-download-preview"]
+    branches: ["release/axiom-download-preview", "fix/axiom-installed-startup", "release/axiom-e2e-repair-preview"]
 
 permissions:
   contents: read
@@ -56,17 +56,33 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Install isolated desktop smoke-test driver
         run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
-      - name: Smoke-test packaged Windows app
-        run: node scripts/desktop-smoke.cjs
-      - name: Build installer from the tested Windows app
+      - name: Build installer from the packaged Windows app
         run: bunx electron-builder --win --x64 --prepackaged release/win-unpacked --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Install the actual Windows setup EXE in an isolated per-user CI directory
+        shell: pwsh
+        run: |
+          $installer = Get-Item -LiteralPath 'release/KernelAxiom-Setup-x64.exe'
+          $dest = Join-Path $env:RUNNER_TEMP 'AxiomInstalled'
+          if (Test-Path -LiteralPath $dest) { throw "Expected a fresh installation directory" }
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$dest") -PassThru -WindowStyle Hidden
+          if (!$process.WaitForExit(120000) -or $process.ExitCode -ne 0) { throw "Setup did not exit successfully" }
+          $exe = Join-Path $dest 'Kernel Axiom.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Installer did not create the installed executable" }
+          if (!(Test-Path -LiteralPath (Join-Path $dest 'resources\app.asar') -PathType Leaf)) { throw "Installer did not create the application archive" }
+          if (!(Get-ChildItem -LiteralPath $dest -Filter 'Uninstall*.exe' -File)) { throw "Installer did not create its uninstaller" }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "AXIOM_SMOKE_EXE=$exe"
+      - name: Drive the installed Windows app and cold relaunch through UI
+        run: node scripts/desktop-smoke.cjs
+      - name: Verify installed plain chat through local model bridge
+        run: node scripts/chat-smoke.cjs
       - name: Verify installer and update metadata
         shell: pwsh
         run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $metadataFile = 'release/latest.yml'
-          if ($env:GITHUB_REF_NAME -ceq 'release/axiom-download-preview' -and !(Test-Path -LiteralPath $metadataFile)) {
+          if ($version -match '-preview\.' -and !(Test-Path -LiteralPath $metadataFile)) {
             $metadataFile = 'release/preview.yml'
           }
           $files = @(
@@ -80,7 +96,6 @@ jobs:
             }
           }
           $installer = $files[0]
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $metadata = Get-Content -LiteralPath $files[2] -Raw
           $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -LiteralPath $installer -Algorithm SHA512).Hash))
           if (!$metadata.Contains("version: $version") -or !$metadata.Contains("KernelAxiom-Setup-x64.exe") -or !$metadata.Contains($sha512)) {
@@ -100,7 +115,7 @@ jobs:
             release/SHA256SUMS.txt
 
   draft_release:
-    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref_name == 'release/axiom-download-preview')
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref_name == 'release/axiom-download-preview' || github.ref_name == 'release/axiom-e2e-repair-preview')
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -126,11 +141,12 @@ jobs:
             release/KernelAxiom-Setup-x64.exe release/KernelAxiom-Setup-x64.exe.blockmap \
             release/latest.yml release/SHA256SUMS.txt
       - name: Stage owner-only Windows preview for review
-        if: github.ref_type == 'branch' && github.ref_name == 'release/axiom-download-preview'
+        if: github.ref_type == 'branch' && (github.ref_name == 'release/axiom-download-preview' || github.ref_name == 'release/axiom-e2e-repair-preview')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v0.1.1-preview.1"
+          if [ "$GITHUB_REF_NAME" = "release/axiom-e2e-repair-preview" ]; then tag="v0.1.1-preview.2"; fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; never replace existing assets."
             exit 1
@@ -138,5 +154,5 @@ jobs:
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --draft --prerelease \
             --title "Kernel Axiom $tag (unsigned Windows test preview)" \
-            --notes "Owner review only. Direct installer built from tested Screen Guide candidate; unsigned, SmartScreen may warn. Fixture tests do not establish real model quality or microphone recognition. Do not publish as stable until verified." \
+            --notes "Owner review only. Direct installer built from tested Axiom candidate; unsigned, SmartScreen may warn. Fixture tests do not establish real model quality or microphone recognition. Do not publish as stable until verified." \
             release/KernelAxiom-Setup-x64.exe release/SHA256SUMS.txt

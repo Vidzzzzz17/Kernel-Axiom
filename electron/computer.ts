@@ -22,6 +22,8 @@ export function computerApi(scriptPath: string, ownPid: number) {
       if (child) throw new Error("Another computer action is still running.");
       const action = validateComputerAction(value);
       const generation = session.generation;
+      // A fresh inspection supersedes any earlier observation, even if it fails or returns only a window list.
+      if (action.action === "inspect") session.invalidateObservation();
       const target = action.action === "inspect" ? undefined : session.consume(action.snapshotId);
       const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
       const result = await new Promise<Record<string, unknown>>((resolve, reject) => {

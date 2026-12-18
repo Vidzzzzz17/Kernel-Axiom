@@ -24,9 +24,9 @@ export const db = new KernelDB();
 export const DEFAULT_SETTINGS: Settings = {
   id: "settings",
   onboarded: false,
-  provider: "opensource",
-  baseUrl: PROVIDER_PRESETS.opensource.baseUrl,
-  model: PROVIDER_PRESETS.opensource.model,
+  provider: "ollama",
+  baseUrl: PROVIDER_PRESETS.ollama.baseUrl,
+  model: PROVIDER_PRESETS.ollama.model,
 };
 
 export async function getSettings(): Promise<Settings> {

@@ -28,3 +28,11 @@ test("stop, re-enable, mismatched IDs and expiration invalidate snapshots", () =
   assert.throws(() => session.consume("different"));
   assert.throws(() => session.consume(id));
 });
+
+test("empty foreground selection is valid and a new inspection invalidates any earlier token", () => {
+  assert.deepEqual(validateComputerAction({ action: "inspect", windowId: "" }), {action:"inspect"});
+  const session=new ComputerSession();
+  session.enable();session.observe(id,{windowId:"123"},100);
+  session.invalidateObservation();
+  assert.throws(()=>session.consume(id,101));
+});
