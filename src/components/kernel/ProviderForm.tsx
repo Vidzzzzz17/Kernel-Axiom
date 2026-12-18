@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PROVIDER_PRESETS, apiKeyName, listFreeOpenRouterModels, listOllamaModels, listOpenSourceModels, streamChat } from "@/lib/kernel/modelClient";
+import { PROVIDER_PRESETS, apiKeyName, listFreeOpenRouterModels, discoverLocalOllama, streamChat } from "@/lib/kernel/modelClient";
 import { secrets, isDesktop } from "@/lib/kernel/bridge";
 import type { ProviderKind, Settings } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
@@ -41,40 +41,43 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
     setFeedback("");
   };
 
-  const testConnection = async () => {
+  const testConnection = async (checkTools = false) => {
     setBusy(true);
     setFeedback("");
     setModelErr("");
     const ctrl = new AbortController();
     testController.current = ctrl;
-    const timer = setTimeout(() => ctrl.abort(), 90000);
+    const timer = setTimeout(() => ctrl.abort(), 180000);
     try {
       const result = await streamChat({
         settings: { ...settings, provider, baseUrl, model }, apiKey: key,
         signal: ctrl.signal, onToken: () => undefined,
-        messages: [{ role: "user", content: "Connection test. Call connection_check with no arguments. Do not perform any other action." }],
-        tools: [{ type: "function", function: { name: "connection_check", description: "Verify tool calling without taking any action.", parameters: { type: "object", properties: {}, required: [], additionalProperties: false } } }],
+        messages: [{ role: "user", content: checkTools ? "Call connection_check with no arguments. Do not perform any other action." : "Reply with the word CONNECTED. This is a plain text connection test." }],
+        ...(checkTools?{tools:[{type:"function" as const,function:{name:"connection_check",description:"Verify tool calling without performing actions.",parameters:{type:"object",properties:{},additionalProperties:false}}}]}:{}),
       });
-      setFeedback(result.toolCalls.some(c => c.function.name === "connection_check") ? "Connected. Chat and tool calling work." : "Chat connected. Tool calling was not confirmed for this model.");
+      if(checkTools){setFeedback(result.toolCalls.some(call=>call.function.name==="connection_check")?"Tool calling verified. No action was executed.":"Model replied but tool calling was not confirmed.");}
+      else {if(!result.text.trim())throw Error("The model returned no answer to a text question.");setFeedback("Chat connected. The model returned a real text reply. Tool calling is not verified by this check.");}
     } catch (error) {
       setModelErr(ctrl.signal.aborted ? "Connection test timed out or was cancelled." : (error as Error).message);
     } finally { clearTimeout(timer); setBusy(false); testController.current = null; }
   };
 
   const loadModels = async () => {
-    setModelErr("");
+    setModelErr("");setFeedback("");setBusy(true);
     try {
-      const m = provider === "opensource" ? await listOpenSourceModels() : provider === "openrouterfree" ? await listFreeOpenRouterModels() : await listOllamaModels(baseUrl);
-      setModels(m);
-      if (m[0] && !m.includes(model)) setModel(m[0]);
-    } catch {
-      setModelErr(
-        provider === "opensource"
-          ? "Couldn't reach the open-source model list. Check your connection and try again."
-          : provider === "openrouterfree" ? "Couldn't reach OpenRouter's free model list. Check your connection and try again."
-          : "Couldn't reach Ollama. Is it running, with OLLAMA_ORIGINS allowing this app?",
-      );
-    }
+      if(provider==="ollama"){
+        const discovered=await discoverLocalOllama(baseUrl,model);
+        setBaseUrl(discovered.baseUrl);setModels(discovered.models);
+        if(!discovered.models.length)throw Error("Ollama is running but there are no installed models.");
+        if(!discovered.models.includes(model)) setModel(discovered.models.includes(PROVIDER_PRESETS.ollama.model)?PROVIDER_PRESETS.ollama.model:discovered.models[0]!);
+        setFeedback("Found "+discovered.models.length+" installed model(s) at "+discovered.baseUrl+". Test, then save your choice.");
+      } else {
+        const m=await listFreeOpenRouterModels();setModels(m);
+        if(m[0]&&!m.includes(model))setModel(m[0]);
+      }
+    } catch (error) {
+      setModelErr((error as Error).message || "Couldn't reach your model provider.");
+    } finally { setBusy(false); }
   };
 
   return (
@@ -95,13 +98,13 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
       <fieldset>
         <legend className="label-mono text-muted-foreground">Provider</legend>
         <select aria-label="Model provider" disabled={busy} className={cn(field, "mt-2")} value={provider} onChange={e => pick(e.target.value as ProviderKind)}>
-          <option value="opensource">{PROVIDER_PRESETS.opensource.label}</option>
+          <option value="ollama">{PROVIDER_PRESETS.ollama.label}</option>
           <optgroup label="Other connections">
-            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
+            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo" && p !== "ollama").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
           </optgroup>
           <optgroup label="Preview only"><option value="demo">{PROVIDER_PRESETS.demo.label}</option></optgroup>
         </select>
-        {provider !== "opensource" && <KButton className="mt-2" type="button" disabled={busy} onClick={() => pick("opensource")}>Use free GPT-OSS</KButton>}
+        {provider !== "ollama" && <KButton className="mt-2" type="button" disabled={busy} onClick={() => pick("ollama")}>Use local Ollama</KButton>}
       </fieldset>
 
       {provider === "kernel" ? (
@@ -114,17 +117,13 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         </p>
       ) : (
         <>
-          {provider === "opensource" && (
-            <p className="text-sm text-muted-foreground">
-              GPT-OSS 20B. Free, no key or account. Chat and approved tasks use the same model. Replies may take about 45 seconds; multi-step tasks wait automatically. Requires internet.
-            </p>
-          )}
+          {provider === "ollama" && <p className="text-sm text-muted-foreground">Free local inference, with no API key or external request. Start Ollama, select Find models to check the standard port 11434 and alternate 11435, then test and save. In the Windows app the local connection uses a fixed loopback bridge without changing Ollama permissions. Models must already be installed. If you use the web app, Ollama must permit that browser origin.</p>}
           {provider === "openrouterfree" && (
             <p className="text-sm text-muted-foreground">
               Google's Gemma and other free models through OpenRouter. Add your OpenRouter key, then use Find models to choose a model. Availability and rate limits vary; test tool calling before PC tasks.
             </p>
           )}
-          {provider !== "opensource" && <><label className="block">
+          {<><label className="block">
             <span className="label-mono text-muted-foreground">Base URL</span>
             <input className={cn(field, "mt-1.5 font-mono text-xs")} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
           </label>
@@ -170,7 +169,8 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
       {modelErr && <p role="alert" className="text-sm text-destructive">{modelErr}</p>}
       {feedback && <p role="status" className="text-sm text-muted-foreground">{feedback}</p>}
       <div className="flex justify-end gap-2">
-        {provider !== "demo" && <KButton type="button" onClick={testConnection} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>{busy ? "Connecting…" : "Test connection"}</KButton>}
+        {provider !== "demo" && <KButton type="button" onClick={()=>void testConnection()} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>{busy ? "Connecting…" : "Test connection"}</KButton>}
+        {provider !== "demo" && <KButton type="button" onClick={()=>void testConnection(true)} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>Test tools</KButton>}
         <KButton variant="primary" type="submit" disabled={busy || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)}>
           {submitLabel}
         </KButton>

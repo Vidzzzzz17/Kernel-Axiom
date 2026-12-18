@@ -6,6 +6,7 @@ import { isDesktop } from "./bridge";
 export interface RunAgentInput {
   prompt: string;
   pcOnly?: boolean;
+  chatOnly?: boolean;
   history: ChatMessage[];
   settings: Settings;
   signal: AbortSignal;
@@ -24,8 +25,22 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   try {
     if (input.pcOnly && input.settings.provider === "demo") throw new Error("PC Command requires a real model.");
     if (input.settings.provider === "demo") return await runDemo(input);
+    if(input.chatOnly && !input.pcOnly) return await runPlainChat(input);
     return await runModel(input);
   } finally { input.signal.removeEventListener("abort", stopComputer); }
+}
+
+/** Plain chat does not advertise or execute tools; normal questions need a working model, not agent planning. */
+async function runPlainChat({prompt,history,settings,signal,emit}:RunAgentInput) {
+  emit({type:"status",orb:"thinking",label:"Waiting for model"});
+  let wrote=false;
+  const result=await streamChat({
+    settings,signal,
+    messages:[{role:"system",content:"You are Kernel Axiom. Answer the user directly and accurately. You are in plain Chat mode: no tools, browsing or PC actions are available."}, ...history.slice(-80).map(m=>({role:m.role,content:m.content}) as WireMessage),{role:"user",content:prompt}],
+    onToken:delta=>{if(!wrote)emit({type:"status",orb:"speaking",label:"Writing"});wrote=true;emit({type:"text",delta});},
+  });
+  if(!result.text.trim())throw Error("The model did not provide a text answer. Try another model or use Agent mode for tools.");
+  emit({type:"status",orb:"done",label:"Done"});
 }
 
 /* ------------------------------------------------------------------ */
@@ -373,10 +388,6 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   for (let turn = 0; turn < 24; turn++) {
     signal.throwIfAborted();
-    if (settings.provider === "opensource" && turn > 0) {
-      emit({ type: "status", orb: "thinking", label: "Waiting for free model · up to 45 seconds" });
-      await sleep(45000, signal);
-    }
     for (const note of takeSteer()) messages.push({ role: "user", content: `(Steering note from the user, mid-task) ${note}` });
     emit({ type: "status", orb: "thinking", label: "Thinking" });
     let wrote = false;

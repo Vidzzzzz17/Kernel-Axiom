@@ -1,16 +1,16 @@
 import type { ProviderKind, Settings } from "./types";
-import { secrets } from "./bridge";
-import { normalizeProviderSettings } from "./providerSettings";
+import { secrets, isDesktop } from "./bridge";
+import { normalizeProviderSettings, localOllamaPort, LOCAL_BASE, LOCAL_MODEL } from "./providerSettings";
 
 export const PROVIDER_PRESETS: Record<ProviderKind, { label: string; baseUrl: string; model: string; needsKey: boolean }> = {
-  opensource: { label: "GPT-OSS · Free, no key", baseUrl: "/api/opensource", model: "openai-fast", needsKey: false },
+  opensource: { label: "Retired anonymous service", baseUrl: "/api/opensource", model: "openai-fast", needsKey: false },
   openrouterfree: { label: "Gemma (free, free key)", baseUrl: "https://openrouter.ai/api/v1", model: "google/gemma-4-31b-it:free", needsKey: true },
   kernel: { label: "Kernel AI (built in)", baseUrl: "/api/kernel", model: "openai/gpt-6-astra", needsKey: false },
   demo: { label: "Demo (simulated)", baseUrl: "", model: "", needsKey: false },
   openai: { label: "OpenAI-compatible", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needsKey: true },
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", needsKey: true },
   together: { label: "Together", baseUrl: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", needsKey: true },
-  ollama: { label: "Local (Ollama)", baseUrl: "http://localhost:11434/v1", model: "llama3.1", needsKey: false },
+  ollama: { label: "Local Ollama (no API key)", baseUrl: LOCAL_BASE, model: LOCAL_MODEL, needsKey: false },
 };
 
 /** Built-in calls stay same-origin; Electron's app:// handler forwards them server-side. */
@@ -38,8 +38,12 @@ export interface ToolDef {
 
 /** Turn a raw provider failure into something the user can act on. */
 export function friendlyMessage(provider: ProviderKind, status: number | undefined, raw: string): string {
+  if (provider === "ollama") {
+    if (status === 404) return "The selected Ollama model is not installed. Open Settings → Model → Find models, choose an installed model, and save it.";
+    if (!status || status === 502 || status === 503) return "Cannot reach the local Ollama model. Start Ollama, check Settings → Model → Find models, and confirm the model is installed.";
+  }
   if (provider === "opensource" && (status === 402 || status === 429)) {
-    return "The free open-source model is rate limited. Wait about 45 seconds and try again. Availability depends on the free service.";
+    return "The old anonymous hosted model is no longer a dependable free connection. Choose Local Ollama or an explicitly configured provider."
   }
   if (status === 402) return "AI credits are used up for this workspace. Add credits to keep going.";
   if (status === 429) return "Too many requests right now. Wait a moment and try again.";
@@ -74,12 +78,33 @@ export async function listFreeOpenRouterModels(): Promise<string[]> {
 }
 
 /** List local Ollama models (uses the native /api/tags endpoint). */
-export async function listOllamaModels(baseUrl: string): Promise<string[]> {
+export async function listOllamaModels(baseUrl: string, signal?: AbortSignal): Promise<string[]> {
+  const port = isDesktop() ? localOllamaPort(baseUrl) : null;
   const root = baseUrl.replace(/\/v1\/?$/, "");
-  const res = await fetch(`${root}/api/tags`);
+  const res = await fetch(port ? `/api/local-ollama/${port}/tags` : `${root}/api/tags`, { signal: signal ?? AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`Ollama answered ${res.status}`);
   const json = (await res.json()) as { models?: { name: string }[] };
   return (json.models ?? []).map((m) => m.name);
+}
+
+/** Fixed local endpoints only; do not probe hosted or arbitrary configured addresses. */
+export async function discoverLocalOllama(baseUrl:string, preferredModel:string, signal?:AbortSignal):Promise<{baseUrl:string;models:string[]}> {
+  const port=localOllamaPort(baseUrl);
+  if (!port) return {baseUrl,models:await listOllamaModels(baseUrl,signal)};
+  const candidates=[baseUrl,`http://127.0.0.1:${port==="11434"?"11435":"11434"}/v1`];
+  let found:{baseUrl:string;models:string[]}|null=null, reachable=false;
+  for (const candidate of candidates) {
+    try {
+      const combined=signal?AbortSignal.any([signal,AbortSignal.timeout(8000)]):AbortSignal.timeout(8000);
+      const models=await listOllamaModels(candidate,combined);
+      reachable=true;
+      if (models.includes(preferredModel)) return {baseUrl:candidate,models};
+      if(models.length && !found) found={baseUrl:candidate,models};
+    } catch { if(signal?.aborted)throw signal.reason; }
+  }
+  if(found)return found;
+  if(reachable)throw new ModelError("Ollama is running but has no models on ports 11434 or 11435. Install a model or start its existing model-library service, then click Find models.");
+  throw new ModelError("Ollama is not reachable on ports 11434 or 11435. Start Ollama and try Find models. In a browser, only use a local origin that Ollama permits.");
 }
 
 /** One streaming chat-completions call against any OpenAI-compatible endpoint. */
@@ -92,43 +117,66 @@ export async function streamChat(opts: {
   onReasoning?: (delta: string) => void;
   apiKey?: string;
 }): Promise<StreamResult> {
-  const settings = normalizeProviderSettings(opts.settings);
+  let settings = normalizeProviderSettings(opts.settings);
+  if(settings.provider==="ollama" && localOllamaPort(settings.baseUrl || LOCAL_BASE)) {
+    const local=await discoverLocalOllama(settings.baseUrl || LOCAL_BASE,settings.model || LOCAL_MODEL,opts.signal);
+    if(!local.models.includes(settings.model || LOCAL_MODEL)) throw new ModelError("The selected local model is not installed. Open Settings → Model → Find models and choose one of: "+local.models.slice(0,8).join(", "));
+    settings={...settings,baseUrl:local.baseUrl};
+  }
   const preset = PROVIDER_PRESETS[settings.provider];
-  const key = opts.apiKey || await secrets.get(apiKeyName(settings.provider));
+  const key = preset.needsKey ? (opts.apiKey || await secrets.get(apiKeyName(settings.provider))) : undefined;
   if (preset.needsKey && !key) throw new Error("No API key set for this provider. Add it in Settings.");
 
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (key) headers["Authorization"] = `Bearer ${key}`;
   if (settings.provider === "openrouter" || settings.provider === "openrouterfree") headers["X-Title"] = "Kernel Axiom";
 
-  const res = await fetch(`${resolveBase(settings.baseUrl || preset.baseUrl)}/chat/completions`, {
+  const port = settings.provider === "ollama" && isDesktop() ? localOllamaPort(settings.baseUrl || preset.baseUrl) : null;
+  const base = port ? `/api/local-ollama/${port}` : resolveBase(settings.baseUrl || preset.baseUrl);
+  const deadline = AbortSignal.timeout(180000);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+  let res: Response;
+  try { res = await fetch(`${base}/chat/completions`, {
     method: "POST",
     headers,
-    signal: opts.signal ?? null,
+    signal,
     body: JSON.stringify({
       model: settings.model || preset.model,
       messages: opts.messages,
       tools: opts.tools?.length ? opts.tools : undefined,
       stream: true,
     }),
-  });
+  }); } catch (error) {
+    if(opts.signal?.aborted) throw opts.signal.reason;
+    if(deadline.aborted) throw new ModelError("Model connection timed out. Check Settings → Model and try a smaller installed model.");
+    throw new ModelError(friendlyMessage(settings.provider, undefined, "Could not reach the model. Check Settings → Model, then test the connection."));
+  }
   if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    throw new ModelError(friendlyMessage(settings.provider, res.status, `Provider error ${res.status}: ${body.slice(0, 200)}`), res.status);
+    await res.body?.cancel().catch(() => undefined);
+    throw new ModelError(friendlyMessage(settings.provider, res.status, `Model service returned HTTP ${res.status}. Check Settings → Model and test the connection.`), res.status);
   }
 
+  if (!res.headers.get("content-type")?.includes("text/event-stream")) {
+    const json = await res.json().catch(() => null);
+    const message = json?.choices?.[0]?.message;
+    if (!message || (typeof message.content !== "string" && !Array.isArray(message.tool_calls))) throw new ModelError("The provider did not return a valid chat reply. Check the model connection.");
+    const text = typeof message.content === "string" ? message.content : "";
+    const toolCalls: ToolCall[] = Array.isArray(message.tool_calls) ? message.tool_calls.filter((c: ToolCall) => c?.type === "function" && !!c.function?.name && typeof c.function.arguments === "string") : [];
+    if (!text.trim() && !toolCalls.length) throw new ModelError("The model returned an empty reply. Try another model.");
+    if (text) opts.onToken(text);
+    return { text, toolCalls };
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
   const calls: ToolCall[] = [];
 
-  for (;;) {
+  try { for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
+    buffer = done ? "" : lines.pop() ?? "";
     for (const raw of lines) {
       const line = raw.trim();
       if (!line.startsWith("data:")) continue;
@@ -138,8 +186,9 @@ export async function streamChat(opts: {
         const json = JSON.parse(data);
         if (json.error) throw new ModelError(friendlyMessage(settings.provider, json.error.status, json.error.message ?? "Model error"), json.error.status);
         const delta = json.choices?.[0]?.delta ?? {};
-        if (delta.reasoning) opts.onReasoning?.(delta.reasoning);
-        if (delta.content) {
+        if (typeof delta.reasoning === "string") opts.onReasoning?.(delta.reasoning);
+        else if (typeof delta.reasoning_content === "string") opts.onReasoning?.(delta.reasoning_content);
+        if (typeof delta.content === "string" && delta.content) {
           text += delta.content;
           opts.onToken(delta.content);
         }
@@ -155,7 +204,12 @@ export async function streamChat(opts: {
         /* partial frame; ignore */
       }
     }
-  }
+    if (done) break;
+  } } catch(error) {
+    if(opts.signal?.aborted) throw opts.signal.reason;
+    if(deadline.aborted) throw new ModelError("Model response timed out. Try a smaller local model or test your connection.");
+    throw error;
+  } finally { reader.releaseLock(); }
   if (!text.trim() && !calls.some(c => c.function.name)) throw new ModelError("The model returned an empty reply. Try again or check your model connection.");
   return { text, toolCalls: calls.filter(Boolean) };
 }

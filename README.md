@@ -20,7 +20,7 @@ Complete onboarding, then open **PC setup** in the top bar:
 3. Click **Enable PC control** and accept the native session permission dialog.
 4. Open Notepad, then ask: "Inspect Notepad and type Hello from Axiom." Approve each action and review its result.
 
-The free model and Kernel AI need a working hosted backend and available provider quota; they are not bundled offline models. For local inference, select Ollama and an installed tool-capable model. Configure Ollama origins for `app://kernel` and `http://localhost:8080`. OpenAI-compatible endpoints are configurable. Demo mode cannot enable PC control.
+Normal Chat mode uses text inference only; select Agent mode when you need tools. The retired anonymous hosted provider migrates to local Ollama, with the CPU-friendly `qwen3.5:2b-q4_K_M` model selected by default. Models are not bundled. Use Settings → Model → Find models to discover installed models on ports 11434 and 11435, then Test connection and Save. If Ollama has no models, start the service pointing at the existing model library or install a compatible small model. The packaged desktop uses a fixed loopback-only native bridge without changing Ollama origin permissions; the web app needs its browser origin explicitly permitted by the local Ollama service. Kernel AI needs an explicitly configured hosted backend and provider quota; no paid fallback or automatic model download occurs. Demo mode cannot enable PC control. Test tools separately before using Agent and PC Command.
 
 ## PC control
 
