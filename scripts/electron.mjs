@@ -32,6 +32,6 @@ for (const name of ["overlay.html", "overlay.js"]) copyFileSync("electron/" + na
 if (mode === "dev") run("npx", ["electron", "."]);
 if (mode === "build") {
   run("npx", ["vite", "build"], { KERNEL_ELECTRON: "1" });
-  run("npx", ["electron-builder", "--win", "--x64", "--publish", process.env.CI ? "always" : "never"]);
+  run("npx", ["electron-builder", "--win", "--x64", "--publish", "never"]);
 }
 
