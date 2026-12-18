@@ -36,6 +36,7 @@ def find(label, seconds=45, tap=False):
                 return True
         time.sleep(1)
     screen("timeout")
+    print("Timeout looking for", label, "visible labels:", [(n.get("text"), n.get("content-desc")) for n in tree.iter("node") if n.get("text") or n.get("content-desc")])
     return False
 
 
@@ -50,7 +51,7 @@ adb("shell", "pm", "grant", "app.kernel.axiom.routines.widgets", "android.permis
 assert find("Open daily brief", tap=True), "Missing companion"
 assert find("New check-in"), "Missing check-ins"
 assert find("Open routines", tap=True), "Missing routine shortcut"
-assert find("Coding warm-up", tap=True), "Missing template"
+assert find("New routine", tap=True), "Missing routine editor"
 assert find("Approve schedule"), "Missing approval"
 screen("approval")
 # Back out of template without triggering network.
