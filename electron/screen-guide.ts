@@ -37,6 +37,54 @@ export function screenQuestion(value: unknown, jpeg: unknown) {
   return { question: value.trim(), jpeg };
 }
 
+type VisionRoute = typeof VISION_ROUTES[number];
+
+function localPost(route: VisionRoute, endpoint: "/api/show" | "/api/chat", body: object,
+  signal: AbortSignal, request: typeof fetch) {
+  return request("http://127.0.0.1:" + route.port + endpoint, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body), redirect: "error", signal,
+  });
+}
+
+/** Confirm advertised local vision capability without capturing media or running inference.
+ * A failed, text-only or remotely hosted alias must not hide another valid local alias.
+ */
+export async function findLocalVision(signal: AbortSignal, request: typeof fetch = globalThis.fetch) {
+  let reachable = false, incompatible = false, serviceError = false;
+  for (const route of VISION_ROUTES) {
+    signal.throwIfAborted();
+    try {
+      const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(2500)]);
+      const reply = await localPost(route, "/api/show", { model: route.model }, probeSignal, request);
+      reachable = true;
+      if (!reply.ok) {
+        if (reply.status !== 404) serviceError = true;
+        void reply.body?.cancel().catch(() => undefined);
+        continue;
+      }
+      const info = await reply.json();
+      signal.throwIfAborted();
+      if (!Array.isArray(info?.capabilities) || !info.capabilities.includes("vision") ||
+          info.remote_host || info.remote_model || info.details?.remote_host || info.details?.remote_model) {
+        incompatible = true;
+        continue;
+      }
+      return route;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // Malformed or unavailable probes cannot establish readiness. Try the next fixed alias.
+      if (reachable) serviceError = true;
+    }
+  }
+  signal.throwIfAborted();
+  if (incompatible) throw new Error("No compatible local vision alias was confirmed. Text-only and remote models cannot analyze frames.");
+  if (serviceError) throw new Error("Local Ollama could not confirm a vision model. Check its service and retry.");
+  throw new Error(reachable
+    ? "Install a local vision model in Ollama (ollama pull qwen3.5:2b). Checked localhost ports 11434 and 11435."
+    : "Start Ollama on this PC before using Screen or Camera Guide (localhost port 11434 or 11435).");
+}
+
 export async function guideFromFrame(
   question: string, jpeg: string, signal: AbortSignal, emit: (text: string) => void,
   request: typeof fetch = globalThis.fetch, mode: "ask" | "watch" | "watch-until" | "point" = "ask",
@@ -47,39 +95,9 @@ export async function guideFromFrame(
     { role: "user", content: question.slice(0, 480) },
     { role: "assistant", content: answer.slice(0, 720) },
   ]);
-  // Discover only known local model/port combinations. No frame is included in checks.
-  const post = (route:typeof VISION_ROUTES[number],path:"/api/show"|"/api/chat",body:object, abort:AbortSignal=signal) =>
-    request("http://127.0.0.1:"+route.port+path,{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),redirect:"error",signal:abort,
-    });
-  let selected:typeof VISION_ROUTES[number]|undefined;
-  let reachable=false;
-  for (const route of VISION_ROUTES) {
-    signal.throwIfAborted();
-    let model:Response;
-    try {
-      model=await post(route,"/api/show",{model:route.model},AbortSignal.any([signal,AbortSignal.timeout(2500)]));
-    } catch(error) {
-      if (signal.aborted) throw error;
-      continue;
-    }
-    reachable=true;
-    if (!model.ok) {
-      if (model.status===404)continue;
-      throw new Error("Local Ollama could not confirm a vision model. Check its service.");
-    }
-    const info=await model.json();
-    if (!Array.isArray(info.capabilities) || !info.capabilities.includes("vision") ||
-        info.remote_host || info.remote_model || info.details?.remote_host || info.details?.remote_model) {
-      throw new Error("This model does not report local vision support.");
-    }
-    signal.throwIfAborted();selected=route;break;
-  }
-  if (!selected) throw new Error(reachable
-    ? "Install a local vision model in Ollama (ollama pull qwen3.5:2b). Checked localhost ports 11434 and 11435."
-    : "Start Ollama on this PC before using Screen or Camera Guide (localhost port 11434 or 11435).");
+  const selected = await findLocalVision(signal, request);
   signal.throwIfAborted();
-  const response = await post(selected,"/api/chat", {
+  const response = await localPost(selected,"/api/chat", {
     model: selected.model, stream: true, think: false,
     ...(mode === "point" ? { format: {
       type: "object", required: ["text", "point"], additionalProperties: false,
@@ -98,7 +116,7 @@ export async function guideFromFrame(
       ...context,
       { role: "user", content: input.question, images: [input.jpeg] },
     ],
-  });
+  }, signal, request);
   if (!response.ok || !response.body) throw new Error("The local model could not analyze that frame.");
   const stream = response.body.getReader();
   const decode = new TextDecoder();

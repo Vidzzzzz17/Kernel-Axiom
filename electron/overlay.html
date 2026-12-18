@@ -17,7 +17,7 @@ textarea{font:inherit;margin-top:8px;width:100%;background:#292927;border:1px so
 button{font:inherit;color:inherit;border:1px solid #55524e;border-radius:8px;padding:5px 8px;background:#30302f;cursor:pointer;-webkit-app-region:no-drag}
 button:hover{background:#45443f}button:focus-visible,textarea:focus-visible{outline:2px solid #a8d8bb;outline-offset:2px}
 button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}.send{margin-left:auto;color:#232323;background:#eeebe5}.send:hover{background:#fff}
-.guide-preview{display:block;width:100%;height:122px;background:#121211;object-fit:contain;border-radius:9px;margin:8px 0}
+#guide-controls,#camera-controls{max-height:calc(100vh - 47px);overflow-y:auto}.vision-check{display:flex;align-items:flex-start;gap:8px;margin-top:6px}.vision-check button{flex:none;font-size:11px}.vision-check .hint{margin:0;white-space:normal;overflow-wrap:anywhere}.guide-preview{display:block;width:100%;height:122px;background:#121211;object-fit:contain;border-radius:9px;margin:8px 0}
 .guide-label{font-size:11px;color:#d3cfc7;display:block;margin-top:8px}
 select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;padding:7px;border:1px solid #52504d;border-radius:8px}
 .guide-frame{display:block;max-width:100%;max-height:128px;border-radius:8px;margin:8px auto}.guide-result{white-space:pre-wrap;overflow:auto;max-height:89px;padding:7px;margin-top:8px;background:#292927;border-radius:8px;color:#e7e4de}
@@ -40,6 +40,7 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
 </main>
 <main id="guide-controls" hidden>
   <p class="status" role="status" id="guide-status">Choose a window. Nothing is sent until you ask.</p>
+  <div class="vision-check"><button id="guide-vision-check">Check local vision</button><p class="hint" role="status" id="guide-vision-status">Not checked. Local preview does not require a model.</p></div>
   <label class="guide-label" id="guide-picker">Window to share<select id="guide-sources"><option value="">Choose a window</option></select></label>
   <video id="guide-preview" class="guide-preview" muted playsinline aria-label="Shared window preview" hidden></video>
   <canvas id="guide-frame" class="guide-frame" aria-label="Approximate pointer on captured frame" hidden></canvas>
@@ -68,6 +69,7 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
 </main>
 <main id="camera-controls" hidden>
   <p class="status" role="status" id="camera-status">Camera off · Nothing captured</p>
+  <div class="vision-check"><button id="camera-vision-check">Check local vision</button><p class="hint" role="status" id="camera-vision-status">Not checked. Local preview does not require a model.</p></div>
   <p class="hint">Camera Guide uses your webcam only after Start camera. No microphone, no continuous upload. Each Ask sends one still frame to local Ollama on port 11434 or 11435 (compatible Qwen vision model). Camera stops when this panel loses focus.</p>
   <video id="camera-preview" class="guide-preview" muted playsinline aria-label="Live local camera preview" hidden></video>
   <textarea rows="2" maxlength="1200" id="camera-question" aria-label="Question about the camera" placeholder="What can you see?" hidden></textarea>

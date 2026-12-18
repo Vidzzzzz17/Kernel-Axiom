@@ -13,6 +13,7 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
   let page;
   let fixture;
   let localModel;
+  let alternateModel;
   let command;
   const watchdog = setTimeout(() => { console.error('Packaged/installed smoke exceeded the 170 second deadline'); app.process().kill(); process.exit(1); }, 170000);
   try {
@@ -92,14 +93,24 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
     // Exercise the real app-window capture. Stub only the loopback model
     // to keep CI offline and deterministic, never the video frames.
     const requests = [];
-    localModel = http.createServer(async (req, res) => {
+    let visionAvailable = false;
+    const stub = port => async (req, res) => {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-      requests.push({ path: req.url, body });
-      if (req.method !== 'POST' || body.model !== 'qwen3.5:2b') { res.writeHead(400).end(); return; }
-      if (req.url === '/api/show') { res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"capabilities":["vision"]}'); return; }
-      if (req.url === '/api/chat') {
+      requests.push({ port, path: req.url, body });
+      if (req.method !== 'POST') { res.writeHead(404).end(); return; }
+      if (req.url === '/api/show') {
+        if (port === 11434 && body.model === 'qwen3.5:2b') {
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"capabilities":["completion"]}'); return;
+        }
+        if (port === 11435 && body.model === 'qwen3.5:2b-q4_K_M') {
+          res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(visionAvailable
+            ? { capabilities: ['vision'] } : { capabilities: ['vision'], remote_model: 'cloud' })); return;
+        }
+        res.writeHead(404).end(); return;
+      }
+      if (req.url === '/api/chat' && port === 11435 && visionAvailable && body.model === 'qwen3.5:2b-q4_K_M') {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
         const content = body.format?.properties?.matched
           ? '{"text":"Fixture condition visible","matched":true}'
@@ -108,10 +119,25 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
         return;
       }
       res.writeHead(404).end();
-    });
-    await new Promise((resolve, reject) => localModel.once('error', reject).listen(11434, '127.0.0.1', resolve));
+    };
+    localModel = http.createServer(stub(11434));
+    alternateModel = http.createServer(stub(11435));
+    await Promise.all([
+      new Promise((resolve, reject) => localModel.once('error', reject).listen(11434, '127.0.0.1', resolve)),
+      new Promise((resolve, reject) => alternateModel.once('error', reject).listen(11435, '127.0.0.1', resolve)),
+    ]);
     command = await openOverlay();
     await command.getByRole('button', { name: 'Screen Guide', exact: true }).click();
+    await command.getByRole('button', { name: 'Check local vision', exact: true }).click();
+    await command.getByText('No compatible local vision alias was confirmed.', { exact: false }).waitFor();
+    if (requests.length !== 6 || requests.some(row => row.path !== '/api/show' || Object.keys(row.body).join(',') !== 'model')) throw new Error('Unready vision check sent something other than metadata');
+    if (await command.getByLabel('Shared window preview', { exact: true }).evaluate(video => !!video.srcObject)) throw new Error('Readiness check started screen capture');
+    visionAvailable = true;
+    requests.length = 0;
+    await command.getByRole('button', { name: 'Check local vision', exact: true }).click();
+    await command.getByText('Local vision capability advertised: qwen3.5:2b-q4_K_M (port 11435). Answer quality not tested.', { exact: true }).waitFor();
+    if (requests.length !== 2 || requests[0].port !== 11434 || requests[1].port !== 11435 || requests.some(row => row.path !== '/api/show')) throw new Error('Local vision check did not skip wrong alias');
+    requests.length = 0;
     if (await command.evaluate(async () => {
       try { await window.axiomOverlay.guide.voiceSessionStart(); return true; } catch { return false; }
     })) throw new Error('Voice session started without an explicit share');
@@ -138,8 +164,8 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
     await command.getByRole('textbox', { name: 'Question about the window' }).fill('What is open?');
     await command.getByRole('button', { name: 'Ask about this frame', exact: true }).click();
     await command.getByText('Fixture visual reply', { exact: true }).waitFor();
-    if (requests.map(row => row.path).join(',') !== '/api/show,/api/chat') throw new Error('Unexpected local requests');
-    const data = requests[1].body.messages.at(-1).images;
+    if (requests.map(row => row.port+row.path).join(',') !== '11434/api/show,11435/api/show,11435/api/chat') throw new Error('Unexpected local requests');
+    const data = requests[2].body.messages.at(-1).images;
     if (data.length !== 1 || !data[0].startsWith('/9j/')) throw new Error('No real JPEG frame reached the model');
     const dimensions = await app.evaluate(({ nativeImage }, frame) => nativeImage.createFromBuffer(Buffer.from(frame, 'base64')).getSize(), data[0]);
     if (dimensions.width < 100 || dimensions.height < 100) throw new Error('Frame could not be decoded');
@@ -200,6 +226,11 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
     });
     if (unauthorized) throw new Error("Camera accessed without explicit selection");
     await command.getByRole('button', { name: 'Camera Guide', exact: true }).click();
+    const beforeCheck = requests.length;
+    await command.getByRole('button', { name: 'Check local vision', exact: true }).click();
+    await command.getByText('Local vision capability advertised: qwen3.5:2b-q4_K_M (port 11435). Answer quality not tested.', { exact: true }).waitFor();
+    if (requests.length !== beforeCheck + 2 || requests.slice(beforeCheck).some(row => row.path !== '/api/show')) throw new Error('Camera readiness check sent a frame');
+    if (await command.getByLabel('Live local camera preview').evaluate(video => !!video.srcObject)) throw new Error('Readiness check started camera capture');
     const beforeCamera = requests.length;
     await command.getByRole('button', { name: 'Start camera', exact: true }).click();
     await command.getByText('Camera on · Preview local, nothing sent yet', { exact: true }).waitFor();
@@ -210,7 +241,7 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
     await command.getByRole('textbox',{name:'Question about the camera'}).fill('Describe this camera frame');
     await command.getByRole('button',{name:'Ask about camera frame',exact:true}).click();
     await command.getByText('Camera on · Answer reflects one requested frame',{exact:true}).waitFor();
-    if(requests.length!==beforeCamera+2 || requests.at(-1).body.messages.at(-1).images.length!==1 || !requests.at(-1).body.messages.at(-1).images[0].startsWith('/9j/')) throw new Error('Camera did not send exactly one fresh JPEG to local model');
+    if(requests.length!==beforeCamera+3 || requests.at(-1).body.messages.at(-1).images.length!==1 || !requests.at(-1).body.messages.at(-1).images[0].startsWith('/9j/')) throw new Error('Camera did not send exactly one fresh JPEG to local model');
     await cameraPoster.evaluate(video=>{window.testCameraTrack=video.srcObject.getVideoTracks()[0]});
     await command.getByRole('button',{name:'Stop camera',exact:true}).click();
     if(await cameraPoster.evaluate(video=>!!video.srcObject || window.testCameraTrack.readyState!=='ended')) throw new Error('Camera stop did not end video track');
@@ -309,7 +340,7 @@ const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_E
     }
     throw error;
   } finally {
-    localModel?.close(); localModel?.closeAllConnections(); fixture?.kill();
+    localModel?.close(); localModel?.closeAllConnections(); alternateModel?.close(); alternateModel?.closeAllConnections(); fixture?.kill();
     let timeout;
     try { await Promise.race([app.close(), new Promise(resolve => { timeout = setTimeout(() => { app.process().kill(); resolve(); }, 6000); })]); }
     finally { clearTimeout(timeout); clearTimeout(watchdog); }

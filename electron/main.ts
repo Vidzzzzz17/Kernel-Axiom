@@ -10,7 +10,7 @@ import { proxyApi } from "./api-proxy";
 import { EmbeddedEngine } from "./embedded-engine.mjs";
 import { embeddedProxy } from "./embedded-proxy.mjs";
 const embedded = new EmbeddedEngine(process.env.LOCALAPPDATA || app.getPath("userData"));
-import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
+import { findLocalVision, guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 import { CameraGrant } from "./camera-policy";
 import { ScreenWatch, parsePointer, parseWatchCondition } from "./screen-watch";
 import { safeReadback, waitForMicrophone, windowsVoice } from "./windows-voice";
@@ -83,7 +83,9 @@ const cameraGrant = new CameraGrant();
 let cameraConversation: ScreenConversation | undefined;
 let cameraTask: AbortController | undefined;
 let cameraExpiry: ReturnType<typeof setTimeout> | undefined;
+let visionCheckTask: AbortController | undefined;
 function stopCamera(message = "Camera stopped. Start it again when you are ready.") {
+  visionCheckTask?.abort(); visionCheckTask = undefined;
   const wasGranted = cameraGrant.pendingOrActive;
   cameraGrant.stop(); cameraConversation = undefined; cameraTask?.abort(); cameraTask = undefined;
   if (cameraExpiry) clearTimeout(cameraExpiry); cameraExpiry = undefined;
@@ -397,6 +399,29 @@ handle("computer:overlay-state", (_event, value: typeof overlayState) => {
   };
   publishOverlay();
 });
+ipcMain.handle("vision:check", async event => {
+  assertOverlay(event);
+  const panel = overlay;
+  if (!panel?.isFocused() || computer.status().enabled || computer.status().busy ||
+      cameraTask || guideTask || voiceTask || voiceSession || watch.active || visionCheckTask) {
+    throw new Error("Finish the current task or stop PC control before checking local vision.");
+  }
+  const task = new AbortController();
+  visionCheckTask = task;
+  const timer = setTimeout(() => task.abort(), 17_000);
+  try {
+    const route = await findLocalVision(task.signal);
+    if (visionCheckTask !== task || overlay !== panel || !panel.isFocused()) throw new Error("Local vision check stopped.");
+    return route;
+  } catch (error) {
+    if (task.signal.aborted) throw new Error("Local vision check stopped or timed out. Try again.");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    if (visionCheckTask === task) visionCheckTask = undefined;
+  }
+});
+ipcMain.on("vision:cancel-check", event => { assertOverlay(event); visionCheckTask?.abort(); visionCheckTask = undefined; });
 ipcMain.handle("camera:open", event => {
   assertOverlay(event);
   if (!overlay?.isFocused() || sharingWindow || selectedWindow || cameraGrant.pendingOrActive ||
