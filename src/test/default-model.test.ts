@@ -55,5 +55,14 @@ describe("Default model", () => {
     vi.stubGlobal("fetch",vi.fn(async()=>Response.json({models:[{name:"different"}]})));
     await expect(streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"Question"}],onToken:()=>undefined})).rejects.toThrow("not installed");
   });
+  it("uses a fixed native-only local text route and refuses tool requests",async()=>{
+    vi.stubGlobal("kernel",{embedded:{}});
+    const fetcher=vi.fn(async (url:string,init?:RequestInit)=>{expect(url).toBe("/api/local-embedded/chat/completions");expect(JSON.parse(String(init?.body)).model).toBe(PROVIDER_PRESETS.embedded.model);expect(new Headers(init?.headers).has("Authorization")).toBe(false);return new Response('data: {"choices":[{"delta":{"content":"4"}}]}',{headers:{"Content-Type":"text/event-stream"}});});
+    vi.stubGlobal("fetch",fetcher);
+    const opts={settings:{...DEFAULT_SETTINGS,provider:"embedded" as const,baseUrl:"https://example.com",model:"wrong"},messages:[{role:"user" as const,content:"2+2"}],onToken:()=>undefined};
+    expect((await streamChat(opts)).text).toBe("4");
+    await expect(streamChat({...opts,tools:[{type:"function",function:{name:"test",description:"test",parameters:{}}}]})).rejects.toThrow("cannot use tools");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("offers an explicit free-model OpenRouter connection",()=>expect(PROVIDER_PRESETS.openrouterfree.model.endsWith(":free")).toBe(true));
 });

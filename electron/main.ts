@@ -7,6 +7,9 @@ import { workspaceApi } from "./workspace";
 import { recoverWindowBounds } from "./window-bounds";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
+import { EmbeddedEngine } from "./embedded-engine.mjs";
+import { embeddedProxy } from "./embedded-proxy.mjs";
+const embedded = new EmbeddedEngine(process.env.LOCALAPPDATA || app.getPath("userData"));
 import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 import { CameraGrant } from "./camera-policy";
 import { ScreenWatch, parsePointer, parseWatchCondition } from "./screen-watch";
@@ -324,6 +327,7 @@ app.whenReady().then(() => {
   protocol.handle("app", (req) => {
     const url = new URL(req.url);
     if (url.host !== "kernel") return new Response("Not found", { status: 404 });
+    if (url.pathname.startsWith("/api/local-embedded/")) return embeddedProxy(req, embedded);
     if (url.pathname.startsWith("/api/")) return proxyApi(req, process.env.KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app", net.fetch);
     const rel = decodeURIComponent(new URL(req.url).pathname);
     let file = path.join(root, rel);
@@ -368,7 +372,7 @@ app.whenReady().then(() => {
   app.quit();
 });
 
-app.on("before-quit", () => { quitting = true; dismissPcCommand(); });
+app.on("before-quit", () => { quitting = true; embedded.stop(); dismissPcCommand(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   if (!tray && !quitting) app.quit(); // Only stay resident when a tray is actually available.
@@ -377,6 +381,13 @@ app.on("window-all-closed", () => {
 /* ---------- IPC ---------- */
 const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
   ipcMain.handle(channel, (event, ...args) => { assertSender(event); return listener(event, ...args); });
+handle("embedded:status", () => embedded.status());
+handle("embedded:install", async () => {
+  const answer = await dialog.showMessageBox(win!, {type:"question",title:"Optional local model",message:"Download the free local text model?",detail:"Downloads around 1.12 GB from GitHub and Hugging Face; uses local disk and CPU. No Ollama or API key. Vision and PC tools are not supported.",buttons:["Download","Cancel"],defaultId:1,cancelId:1});
+  if(answer.response!==0) return embedded.status();
+  return embedded.install();
+});
+handle("embedded:stop", () => { embedded.stop(); return embedded.status(); });
 handle("computer:overlay", () => { openPcCommand(); });
 handle("computer:overlay-state", (_event, value: typeof overlayState) => {
   overlayState = {

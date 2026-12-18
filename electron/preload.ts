@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("kernel", {
+  embedded: { status: () => ipcRenderer.invoke("embedded:status"), install: () => ipcRenderer.invoke("embedded:install"), stop: () => ipcRenderer.invoke("embedded:stop") },
   computer: {
     openOverlay: () => ipcRenderer.invoke("computer:overlay"),
     setOverlayState: (state: unknown) => ipcRenderer.invoke("computer:overlay-state", state),

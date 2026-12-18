@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PROVIDER_PRESETS, apiKeyName, listFreeOpenRouterModels, discoverLocalOllama, streamChat } from "@/lib/kernel/modelClient";
-import { secrets, isDesktop } from "@/lib/kernel/bridge";
+import { secrets, isDesktop, type EmbeddedStatus } from "@/lib/kernel/bridge";
 import type { ProviderKind, Settings } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
 import { KButton } from "./ui";
@@ -19,6 +19,13 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
   const [models, setModels] = useState<string[]>([]);
   const [modelErr, setModelErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [embeddedStatus, setEmbeddedStatus] = useState<EmbeddedStatus | null>(null);
+  useEffect(()=>{ if(provider==="embedded") void window.kernel?.embedded?.status().then(setEmbeddedStatus).catch(()=>setEmbeddedStatus(null)); }, [provider]);
+  const installEmbedded = async () => {
+    setBusy(true);setModelErr("");setFeedback("");
+    try { const state=await window.kernel?.embedded?.install(); if(state){setEmbeddedStatus(state);setFeedback(state.downloaded?"Local files downloaded and verified. Test connection, then Save.":"Download cancelled.");} }
+    catch(error){setModelErr((error as Error).message);} finally {setBusy(false);}
+  };
   const [feedback, setFeedback] = useState("");
   const testController = useRef<AbortController | null>(null);
   const preset = PROVIDER_PRESETS[provider];
@@ -99,8 +106,9 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         <legend className="label-mono text-muted-foreground">Provider</legend>
         <select aria-label="Model provider" disabled={busy} className={cn(field, "mt-2")} value={provider} onChange={e => pick(e.target.value as ProviderKind)}>
           <option value="ollama">{PROVIDER_PRESETS.ollama.label}</option>
+          {isDesktop() && window.kernel?.embedded && <option value="embedded">{PROVIDER_PRESETS.embedded.label}</option>}
           <optgroup label="Other connections">
-            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo" && p !== "ollama").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
+            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo" && p !== "ollama" && p !== "embedded").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
           </optgroup>
           <optgroup label="Preview only"><option value="demo">{PROVIDER_PRESETS.demo.label}</option></optgroup>
         </select>
@@ -111,6 +119,9 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         <p className="text-sm text-muted-foreground">
           Uses Kernel Axiom's hosted connection. Test it below to check availability and tool calling.
         </p>
+      ) : provider === "embedded" ? (
+        <div className="space-y-3"><p className="text-sm text-muted-foreground">Qwen2.5-Coder 1.5B with llama.cpp (Windows x64 CPU). Optional ~1.12 GB download, no API key or account, no Ollama. Chat only: no images, camera, Screen Guide, browser or PC actions. Small model, so complex questions may be unreliable. Reuses the shared Substrate model files.</p>
+        <KButton type="button" disabled={busy || !embeddedStatus?.supported} onClick={()=>void installEmbedded()}>{busy?"Working…":embeddedStatus?.downloaded?"Verify local model":"Download free model"}</KButton></div>
       ) : provider === "demo" ? (
         <p className="text-sm text-muted-foreground">
           Runs a simulated agent so you can see every step, approval and orb state. No key needed.
@@ -170,8 +181,8 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
       {feedback && <p role="status" className="text-sm text-muted-foreground">{feedback}</p>}
       <div className="flex justify-end gap-2">
         {provider !== "demo" && <KButton type="button" onClick={()=>void testConnection()} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>{busy ? "Connecting…" : "Test connection"}</KButton>}
-        {provider !== "demo" && <KButton type="button" onClick={()=>void testConnection(true)} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>Test tools</KButton>}
-        <KButton variant="primary" type="submit" disabled={busy || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)}>
+        {provider !== "demo" && provider !== "embedded" && <KButton type="button" onClick={()=>void testConnection(true)} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>Test tools</KButton>}
+        <KButton variant="primary" type="submit" disabled={busy || (provider === "embedded" && !embeddedStatus?.downloaded) || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)}>
           {submitLabel}
         </KButton>
       </div>
