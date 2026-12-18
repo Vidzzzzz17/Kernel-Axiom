@@ -142,7 +142,7 @@ function MainApp() {
   const [view, setView] = useState<WorkspaceView>(EMPTY_VIEW);
   const [wsOpen, setWsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState<false | "Model" | "Memory" | "Data">(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | "Model" | "Memory" | "Data" | "Cloud">(() => typeof window !== "undefined" && /^(success|failed)$/.test(new URLSearchParams(window.location.search).get("cloud_signin") ?? "") ? "Cloud" : false);
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
   const [planner, setPlanner] = useState<PlannerStart | null>(null);
   const [target, setTarget] = useState<{ taskId: string; id: string } | null>(null);
