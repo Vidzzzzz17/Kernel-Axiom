@@ -22,6 +22,26 @@ Complete onboarding, then open **PC setup** in the top bar:
 
 Normal Chat mode uses text inference only; select Agent mode when you need tools. The retired anonymous hosted provider migrates to local Ollama, with the CPU-friendly `qwen3.5:2b-q4_K_M` model selected by default. Models are not bundled. Use Settings → Model → Find models to discover installed models on ports 11434 and 11435, then Test connection and Save. If Ollama has no models, start the service pointing at the existing model library or install a compatible small model. The packaged desktop uses a fixed loopback-only native bridge without changing Ollama origin permissions; the web app needs its browser origin explicitly permitted by the local Ollama service. Kernel AI needs an explicitly configured hosted backend and provider quota; no paid fallback or automatic model download occurs. Demo mode cannot enable PC control. Test tools separately before using Agent and PC Command.
 
+### Reconnect an existing local model library on Windows
+
+If Find models shows no models but the model weights already exist in a different
+local directory, a separate Ollama server can use that directory without
+overwriting the active service's model store. In a new PowerShell window, choose
+your actual existing model directory and run the installed executable:
+
+```powershell
+$env:OLLAMA_MODELS = "D:\ollama\models"  # example: existing model directory
+$env:OLLAMA_HOST = "127.0.0.1:11435"
+& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" serve
+```
+
+These environment settings affect only this PowerShell session. Keep that
+window open, then use Settings → Model → Find models and choose the exact
+installed model. Close that server window to stop it. If port 11435 is already
+occupied, do not start a second server; use Find models to inspect the
+existing service. This neither downloads models nor changes the default
+11434 service.
+
 ## PC control
 
 Windows Electron app only. The website cannot control your PC. Supported actions: inspect Windows accessibility labels and controls, click, type Unicode text, use keyboard shortcuts, and scroll. This is accessibility-based, not screenshot vision. Canvas apps and some browser content may not expose controls. The agent inspects again after each action to verify the result.

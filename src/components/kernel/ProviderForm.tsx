@@ -117,7 +117,7 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         </p>
       ) : (
         <>
-          {provider === "ollama" && <p className="text-sm text-muted-foreground">Free local inference, with no API key or external request. Start Ollama, select Find models to check the standard port 11434 and alternate 11435, then test and save. In the Windows app the local connection uses a fixed loopback bridge without changing Ollama permissions. Models must already be installed. If you use the web app, Ollama must permit that browser origin.</p>}
+          {provider === "ollama" && <p className="text-sm text-muted-foreground">Free local inference, with no API key or external request. Start Ollama, select Find models to check the standard port 11434 and alternate 11435, then test and save. In the Windows app the local connection uses a fixed loopback bridge without changing Ollama permissions. Models must already be installed. If the service is running but lists no models, start Ollama pointed at the existing OLLAMA_MODELS directory (see the README reconnect steps). If you use the web app, Ollama must permit that browser origin.</p>}
           {provider === "openrouterfree" && (
             <p className="text-sm text-muted-foreground">
               Google's Gemma and other free models through OpenRouter. Add your OpenRouter key, then use Find models to choose a model. Availability and rate limits vary; test tool calling before PC tasks.
@@ -140,7 +140,7 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
                 <input className={cn(field, "font-mono text-xs")} value={model} onChange={(e) => setModel(e.target.value)} />
               )}
               {(provider === "ollama" || provider === "openrouterfree") && (
-                <KButton type="button" className="shrink-0 rounded-xl" onClick={loadModels}>
+                <KButton type="button" className="shrink-0 rounded-xl" disabled={busy} onClick={loadModels}>
                   Find models
                 </KButton>
               )}
