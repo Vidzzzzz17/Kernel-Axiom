@@ -1,6 +1,9 @@
 package app.kernel.axiom;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.text.InputFilter;
 import android.content.Intent;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -20,7 +23,8 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
-    private static final int DICTATE = 1, OPEN = 2, SAVE = 3;
+    private static final int DICTATE = 1, OPEN = 2, SAVE = 3, LOCAL_ASK = 4;
+    private boolean localAskPending, localAskDialog;
     private final FreeChat chat = new FreeChat();
     private WebView web;
     private TextToSpeech speech;
@@ -183,6 +187,7 @@ public final class MainActivity extends Activity {
                             reply.send("ok", AxiomWidget.alerts(this, "on".equals(text)), 0);
                         }
                     }
+                    case "localAsk" -> { showLocalAsk(); reply.send("ok", "", 0); }
                     case "chat" -> chat.start(id, text, reply);
                     case "cancel" -> chat.cancel(id);
                     case "dictate" -> {
@@ -216,6 +221,41 @@ public final class MainActivity extends Activity {
                 reply.send("error", "This action is unavailable on this device.", 0);
             }
         } catch (JSONException ignored) {}
+    }
+
+    // Separate, explicit local-only path. Do not forward chat history, memory, or drafts.
+    private void showLocalAsk() {
+        if (localAskPending || localAskDialog) return;
+        EditText input = new EditText(this);
+        input.setHint("Type a local question");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
+        input.setMaxLines(6);
+        localAskDialog = true;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Local Ask")
+            .setMessage("Only this question goes to the separate Substrate Local Model app. No online fallback, history, or tools.")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Review in local model", null).create();
+        dialog.setOnDismissListener(d -> localAskDialog = false);
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String prompt = input.getText().toString().trim();
+            if (prompt.isEmpty() || prompt.length() > 1000) { input.setError("Enter a question (up to 1000 characters)."); return; }
+            Intent ask = new Intent("dev.substrate.localmodel.ASK")
+                .setClassName("dev.substrate.localmodel.preview", "dev.substrate.localmodel.preview.AskActivity")
+                .putExtra("prompt", prompt);
+            localAskPending = true;
+            try {
+                startActivityForResult(ask, LOCAL_ASK);
+                dialog.dismiss();
+            } catch (ActivityNotFoundException | SecurityException ex) {
+                localAskPending = false;
+                new AlertDialog.Builder(this).setTitle("Local model not installed")
+                    .setMessage("Install the Substrate Local Model private Android preview and import its verified Qwen model. No Ollama or paid key required. Your question was not sent online.")
+                    .setPositiveButton("OK", null).show();
+            }
+        }));
+        dialog.show();
     }
 
     private void read(String id, String text, FreeChat.Output reply) {
@@ -305,6 +345,24 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == LOCAL_ASK) {
+            boolean expected = localAskPending;
+            localAskPending = false;
+            if (!expected || result != RESULT_OK || data == null) return;
+            String answer;
+            try { answer = data.getStringExtra("answer"); } catch (RuntimeException ex) { return; }
+            if (answer == null || answer.trim().isEmpty() || answer.length() > 16000) return;
+            TextView body = new TextView(this);
+            body.setTextIsSelectable(true);
+            body.setText(answer);
+            int pad = (int)(20 * getResources().getDisplayMetrics().density);
+            body.setPadding(pad, pad, pad, pad);
+            ScrollView scroller = new ScrollView(this);
+            scroller.addView(body);
+            new AlertDialog.Builder(this).setTitle("Local model answer")
+                .setView(scroller).setPositiveButton("Close", null).show();
+            return;
+        }
         Intent ok = result == RESULT_OK ? data : null;
         Uri uri = ok == null ? null : ok.getData();
         if (uri != null && !"content".equals(uri.getScheme())) uri = null;

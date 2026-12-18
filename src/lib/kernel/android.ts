@@ -44,7 +44,7 @@ type SpeechAction = "dictate" | "speak" | "quiet";
 type WidgetAction = "peek" | "pinWidget" | "alerts" | "brief";
 
 export function nativeAction(
-  type: SpeechAction | WidgetAction | "share" | "save",
+  type: SpeechAction | WidgetAction | "share" | "save" | "localAsk",
   text = "",
 ): Promise<string> {
   return new Promise((resolve, reject) => {
