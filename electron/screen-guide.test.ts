@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
+import { findLocalVision, guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
 const jpeg = "/9j/" + "A".repeat(32);
 const response = (data: object) => new Response(JSON.stringify(data));
 
@@ -29,9 +29,10 @@ it("sends the image only to fixed loopback Ollama, with no tools or redirect", a
 });
 
 it.each([{ capabilities: [] }, { capabilities: ["vision"], remote_host: "example.org" }])("does not send frames to nonlocal or nonvision models", async data => {
-  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(response(data));
+  const request = vi.fn<typeof fetch>().mockImplementation(async () => response(data));
   await expect(guideFromFrame("where?", jpeg, new AbortController().signal, vi.fn(), request)).rejects.toThrow("local vision");
-  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledTimes(6);
+  expect(request.mock.calls.every(([url, opts]) => String(url).endsWith("/api/show") && !String(opts?.body).includes(jpeg))).toBe(true);
 });
 
 it("never sends the image after an in-flight stop", async () => {
@@ -95,4 +96,29 @@ it("discovers installed local 11435 Qwen vision tag after empty default service"
  expect(request.mock.calls.map(([url])=>url)).toEqual(["http://127.0.0.1:11434/api/show","http://127.0.0.1:11435/api/show","http://127.0.0.1:11435/api/chat"]);
  expect(request.mock.calls.slice(0,2).every(([,opt])=>!String(opt?.body).includes(jpeg))).toBe(true);
  expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body)).model).toBe("qwen3.5:2b-q4_K_M");
+});
+
+it.each([{ capabilities: ["completion"] }, { capabilities: ["vision"], details: { remote_model: "cloud" } }, { serviceError: true }])("skips incompatible or unavailable earlier aliases to reach a confirmed local model: %j", async wrong => {
+  const bad = "serviceError" in wrong ? new Response("", { status: 503 }) : response(wrong);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(bad)
+    .mockResolvedValueOnce(response({ capabilities: ["vision"] }));
+  await expect(findLocalVision(new AbortController().signal, request)).resolves.toEqual({ port: 11435, model: "qwen3.5:2b-q4_K_M" });
+  expect(request.mock.calls.map(([url]) => url)).toEqual(["http://127.0.0.1:11434/api/show", "http://127.0.0.1:11435/api/show"]);
+  expect(request.mock.calls.every(([, opts]) => opts?.redirect === "error" && Object.keys(JSON.parse(String(opts.body))).join(",") === "model")).toBe(true);
+});
+it("rechecks capability before sending a frame and avoids every incompatible alias", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({ capabilities: ["completion"] }))
+    .mockResolvedValueOnce(response({ capabilities: ["vision"] }))
+    .mockResolvedValueOnce(new Response('{"message":{"content":"One local frame"},"done":true}\n'));
+  await expect(guideFromFrame("where?", jpeg, new AbortController().signal, vi.fn(), request)).resolves.toBe("One local frame");
+  expect(request.mock.calls.map(([url]) => url)).toEqual(["http://127.0.0.1:11434/api/show", "http://127.0.0.1:11435/api/show", "http://127.0.0.1:11435/api/chat"]);
+  expect(request.mock.calls.slice(0,2).every(([,opts])=>!String(opts?.body).includes(jpeg))).toBe(true);
+  expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body)).messages.at(-1).images).toEqual([jpeg]);
+});
+it("readiness check rejects unavailable local services without capturing a frame", async () => {
+  const request = vi.fn<typeof fetch>().mockRejectedValue(new Error("unavailable"));
+  await expect(findLocalVision(new AbortController().signal, request)).rejects.toThrow("Start Ollama");
+  expect(request.mock.calls.every(([url]) => String(url).endsWith("/api/show"))).toBe(true);
 });
