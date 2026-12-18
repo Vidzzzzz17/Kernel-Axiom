@@ -98,6 +98,9 @@ function CloudAccountWorkspace() {
   };
   useEffect(() => {
     let live = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("cloud_signin") === "failed") setError("OAuth sign-in did not complete. Try again or use your existing account.");
+    if (url.searchParams.has("cloud_signin")) { url.searchParams.delete("cloud_signin"); window.history.replaceState(window.history.state, "", url); }
     api("session/oauth/providers").then(r => { if (live) setOAuthProviders((r.providers ?? []).filter((p: string) => p === "google" || p === "github")); }).catch(() => {});
     api("session")
       .then((session) => {
