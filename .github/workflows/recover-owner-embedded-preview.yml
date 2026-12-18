@@ -1,0 +1,58 @@
+name: Recover tested Axiom embedded text owner draft
+on:
+  push:
+    branches: [release/recover-embedded-text-owner-draft]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: '50239987772'
+      SOURCE_SHA: '45436cd458dcde82e57d9feb2415d38c8f742113'
+      SOURCE_ARTIFACT_ID: '17201183881'
+      SOURCE_ARTIFACT: 'axiom-windows-release-candidate'
+      SOURCE_ARTIFACT_DIGEST: 'sha256:8c7311a2312c43e5c632afa362edd9698ded071635c28f420212fe08ffe0002e'
+      TAG: 'v0.1.1-preview.2-embedded-text-test'
+    steps:
+      - name: Verify successful installed-inference provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > run.json
+          jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success"' run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" > jobs.json
+          jq -e 'any(.jobs[]; .conclusion == "success" and any(.steps[]; .name == "Verify real embedded text model in installed app (feature branch only)" and .conclusion == "success"))' jobs.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT_ID" > artifact.json
+          jq -e --arg name "$SOURCE_ARTIFACT" --argjson run "$SOURCE_RUN" --arg digest "$SOURCE_ARTIFACT_DIGEST" '.name == $name and .expired == false and .workflow_run.id == $run and .digest == $digest' artifact.json
+      - name: Recover exact tested installer, never rebuild
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "$SOURCE_ARTIFACT" --dir recovered
+          cd recovered
+          test "$(wc -l < SHA256SUMS.txt)" = 1
+          grep -E '^[0-9a-f]{64}  KernelAxiom-Setup-x64[.]exe$' SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          test -s KernelAxiom-Setup-x64.exe
+          hash="$(sha256sum KernelAxiom-Setup-x64.exe | cut -d ' ' -f1)"
+          size="$(stat -c %s KernelAxiom-Setup-x64.exe)"
+          jq -n --arg sha "$SOURCE_SHA" --arg run "$SOURCE_RUN" --arg hash "$hash" --argjson size "$size" --arg artifact "$SOURCE_ARTIFACT_ID" '{source_commit:$sha,source_run:$run,source_artifact:$artifact,sha256:$hash,size_bytes:$size,publication:"owner-only draft",signature:"unsigned",model:"Qwen2.5-Coder 1.5B text only"}' > BUILD-PROVENANCE.json
+          printf 'INSTALLER_SHA=%s\nINSTALLER_SIZE=%s\n' "$hash" "$size" >> "$GITHUB_ENV"
+      - name: Stage direct owner-only EXE (draft only, no overwrite)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace assets."
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --draft --prerelease --title "Axiom 0.1.1-preview.2 Embedded Text — unsigned owner test" \
+            --notes "Recovered exact Windows installer from successful real installed inference run 50239987772. No rebuild. SHA-256 verified against original manifest. Optional ~1.12 GB download, free local CPU-only Qwen2.5-Coder 1.5B text model; no Ollama or API key. Text only, not camera/screen or PC control. Existing Ollama/vision workflows remain separate. Unsigned: SmartScreen may warn. Owner test only, not public, no update promotion; previous Preview 2 untouched." \
+            recovered/KernelAxiom-Setup-x64.exe recovered/BUILD-PROVENANCE.json recovered/SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases" > releases.json
+          jq -e --arg tag "$TAG" --arg digest "sha256:$INSTALLER_SHA" --argjson size "$INSTALLER_SIZE" --arg sha "$SOURCE_SHA" 'any(.[]; .tag_name == $tag and .draft == true and .prerelease == true and .target_commitish == $sha and any(.assets[]; .name == "KernelAxiom-Setup-x64.exe" and .state == "uploaded" and .digest == $digest and .size == $size))' releases.json
