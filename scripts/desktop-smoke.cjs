@@ -4,19 +4,20 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { spawn, execFileSync } = require('node:child_process');
 const http = require('node:http');
+const exe = process.env.AXIOM_SMOKE_EXE ? path.resolve(process.env.AXIOM_SMOKE_EXE) : path.resolve('release/win-unpacked/Kernel Axiom.exe');
 
 (async () => {
-  const app = await electron.launch({
-    executablePath: path.resolve('release/win-unpacked/Kernel Axiom.exe'),
-    timeout: 60000,
-  });
+  let app = await electron.launch({ executablePath: exe, timeout: 60000 });
+  const installed = !!process.env.AXIOM_SMOKE_EXE;
+  let dataDir;
   let page;
   let fixture;
   let localModel;
   let command;
-  const watchdog = setTimeout(() => { console.error('Packaged smoke exceeded the 95 second deadline'); app.process().kill(); process.exit(1); }, 95000);
+  const watchdog = setTimeout(() => { console.error('Packaged/installed smoke exceeded the 170 second deadline'); app.process().kill(); process.exit(1); }, 170000);
   try {
     page = await app.firstWindow();
+    dataDir = await app.evaluate(({ app }) => app.getPath('userData'));
     page.setDefaultTimeout(20000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -175,7 +176,7 @@ const http = require('node:http');
     await command.getByText('Fixture pointer', { exact: true }).waitFor();
     if (!(await command.locator('#guide-frame').isVisible())) throw new Error('Pointer was not shown on the captured frame');
     const actualSize = await poster.evaluate(video => ({ width: video.videoWidth, height: video.videoHeight }));
-    const geometryScript = path.resolve('release/win-unpacked/resources/app.asar.unpacked/dist-electron/window-geometry.ps1');
+    const geometryScript = path.join(path.dirname(exe), 'resources/app.asar.unpacked/dist-electron/window-geometry.ps1');
     const geometry = JSON.parse(execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive',
       '-ExecutionPolicy', 'Bypass', '-File', geometryScript, '-Handle', fixtureWindowId], { encoding: 'utf8', timeout: 7000 }));
     console.log('Desktop pointer fixture: ' + JSON.stringify({ actualSize, geometry }));
@@ -236,6 +237,39 @@ const http = require('node:http');
     if (!rejected) throw new Error('Input was allowed after stop');
     if (errors.length) throw new Error('Renderer errors: ' + errors.join('; '));
     console.log('Packaged desktop smoke test passed: onboarding, branding, setup, persistence, native inspection, clicking, typing, Unicode, shortcuts and stop.');
+    if (installed) {
+      // Test the installed application under the isolated CI runner's own user profile;
+      // quit it normally, simulate a disconnected monitor, and launch again.
+      await app.evaluate(({ app }) => app.quit()).catch(error => {
+        if (!/closed|Target|Session/i.test(String(error))) throw error;
+      });
+      await new Promise((resolve, reject) => {
+        if (app.process().exitCode !== null) return resolve();
+        const timer = setTimeout(() => reject(new Error('Installed app would not quit')), 15000);
+        app.process().once('exit', () => { clearTimeout(timer); resolve(); });
+      });
+      fs.writeFileSync(path.join(dataDir,'window-state.json'), JSON.stringify({x:90000,y:90000,width:2000,height:1200}));
+      app = await electron.launch({ executablePath: exe, timeout: 60000 });
+      page = await app.firstWindow();
+      await page.getByRole('heading', { name: 'What should we work on?' }).waitFor();
+      const reopened = await app.evaluate(({ BrowserWindow, screen, app }) => {
+        const main = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('app://kernel/'));
+        if (!main) return null;
+        const b = main.getBounds();
+        const areas = screen.getAllDisplays().map(d => d.workArea);
+        const visible = main.isVisible() && areas.some(a => b.x >= a.x && b.y >= a.y && b.x+b.width <= a.x+a.width+2 && b.y+b.height <= a.y+a.height+2);
+        return { visible, location: app.getPath('exe') };
+      });
+      if (!reopened?.visible || path.normalize(reopened.location).toLowerCase() !== path.normalize(exe).toLowerCase()) {
+        throw new Error('Installed app did not cold-relaunch visibly from the verified installation path: ' + JSON.stringify(reopened));
+      }
+      if ((await page.evaluate(() => window.kernel.computer.status())).enabled) throw new Error('PC access survived an app restart');
+      await page.getByRole('button', { name: 'PC setup', exact: true }).click();
+      const reopenedSetup = page.getByRole('dialog', { name: 'Set up your assistant' });
+      await reopenedSetup.waitFor();
+      if ((await reopenedSetup.getByRole('combobox', { name: 'Model provider' }).inputValue()) !== 'ollama') throw new Error('Installed profile did not retain its model across restart');
+      console.log('INSTALLED EXE cold launch, quit, visible off-screen recovery, saved model persistence and PC permission reset verified.');
+    }
   } catch (error) {
     fs.mkdirSync('release/smoke', { recursive: true });
     if (command && !command.isClosed()) console.error('Overlay: ' + (await command.locator('body').innerText({ timeout: 2000 }).catch(() => '')).slice(0, 1500));

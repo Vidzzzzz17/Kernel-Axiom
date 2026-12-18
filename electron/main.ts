@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
+import { recoverWindowBounds } from "./window-bounds";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
@@ -146,21 +147,22 @@ function openExternal(url: string) {
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on("second-instance", () => showWindow());
+app.on("second-instance", () => { if (app.isReady() && !quitting) showWindow(); });
 
 /* ---------- window state ---------- */
-type Bounds = { x?: number; y?: number; width: number; height: number; maximized?: boolean };
 const stateFile = () => path.join(userData(), "window-state.json");
-const loadBounds = (): Bounds => {
-  try {
-    return JSON.parse(fs.readFileSync(stateFile(), "utf8"));
-  } catch {
-    return { width: 1280, height: 820 };
-  }
+const loadBounds = () => {
+  let saved: unknown;
+  try { saved = JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch { /* use connected display */ }
+  return recoverWindowBounds(saved, screen.getPrimaryDisplay().workArea, screen.getAllDisplays().map(display => display.workArea));
 };
 const saveBounds = () => {
-  if (!win) return;
-  fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
+  if (!win || win.isDestroyed() || win.isMinimized()) return;
+  try {
+    fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
+  } catch (error) {
+    console.warn("Could not save main window position:", error instanceof Error ? error.message : "Unknown error");
+  }
 };
 
 /* ---------- secrets (safeStorage) ---------- */
@@ -174,11 +176,11 @@ const readSecrets = (): Record<string, string> => {
 };
 
 function createWindow() {
-  const b = loadBounds();
-  win = new BrowserWindow({
+  const { maximized, ...b } = loadBounds();
+  const current = new BrowserWindow({
     ...b,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: Math.min(960, b.width),
+    minHeight: Math.min(640, b.height),
     frame: false,
     show: false,
     backgroundColor: "#FFFFFF",
@@ -190,15 +192,21 @@ function createWindow() {
       sandbox: true,
     },
   });
-  if (b.maximized) win.maximize();
-  win.once("ready-to-show", () => win?.show());
+  win = current;
+  if (maximized) current.maximize();
+  const reveal = () => { if (!quitting && win === current && !current.isDestroyed() && !current.isVisible()) current.show(); };
+  current.once("ready-to-show", reveal);
+  current.on("closed", () => { if (win === current) win = null; });
   win.on("resize", saveBounds);
   win.on("move", saveBounds);
   win.on("close", (e) => {
     stopComputer();
-    if (!quitting) {
+    if (!quitting && tray) {
       e.preventDefault();
-      win?.hide();
+      current.hide();
+    } else if (!quitting) {
+      quitting = true;
+      app.quit();
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -213,7 +221,13 @@ function createWindow() {
   });
   win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) stopComputer(); });
   win.webContents.on("render-process-gone", stopComputer);
-  win.loadURL(isDev ? DEV_URL : "app://kernel/");
+  void current.loadURL(isDev ? DEV_URL : "app://kernel/").then(reveal).catch((error: unknown) => {
+    if (quitting || win !== current || current.isDestroyed()) return;
+    console.error("Kernel Axiom could not start:", error instanceof Error ? error.message : error);
+    dialog.showErrorBox("Kernel Axiom could not start", "The application could not open its interface. Close Kernel Axiom completely, then reopen it. If this persists, reinstall the official Windows installer.");
+    quitting = true;
+    app.quit();
+  });
 }
 
 function openPcCommand() {
@@ -275,7 +289,9 @@ function dismissPcCommand() {
 }
 
 function showWindow(focusBar = false) {
-  if (!win) return createWindow();
+  if (quitting || !app.isReady()) return;
+  if (!win || win.isDestroyed()) return createWindow();
+  if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
   if (focusBar) win.webContents.send("kernel:focus-command-bar");
@@ -296,8 +312,9 @@ app.whenReady().then(() => {
 
   createWindow();
 
-  tray = new Tray(nativeImage.createFromPath(resource("build", "tray.png")));
-  tray.setToolTip("Kernel Axiom");
+  try {
+    tray = new Tray(nativeImage.createFromPath(resource("build", "tray.png")));
+    tray.setToolTip("Kernel Axiom");
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Kernel Axiom", click: () => showWindow() },
@@ -307,7 +324,12 @@ app.whenReady().then(() => {
       { label: "Quit", click: () => { quitting = true; app.quit(); } },
     ]),
   );
-  tray.on("click", () => showWindow());
+    tray.on("click", () => showWindow());
+  } catch (error) {
+    if (tray && !tray.isDestroyed()) tray.destroy();
+    tray = null;
+    console.warn("System tray unavailable:", error instanceof Error ? error.message : "Unknown error");
+  }
 
   globalShortcut.register("Control+Space", () => {
     if (process.platform === "win32") return openPcCommand();
@@ -316,13 +338,19 @@ app.whenReady().then(() => {
   });
 
   globalShortcut.register("Control+Alt+Escape", dismissPcCommand);
-  if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
+  // Draft/unsigned previews should not download stable or older update packages.
+  if (!isDev && !app.getVersion().includes("-")) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
+}).catch((error: unknown) => {
+  console.error("Kernel Axiom startup failed:", error instanceof Error ? error.message : error);
+  dialog.showErrorBox("Kernel Axiom could not start", "The desktop application could not finish startup. Close the app, reopen it, or reinstall the official Windows installer.");
+  quitting = true;
+  app.quit();
 });
 
 app.on("before-quit", () => { quitting = true; dismissPcCommand(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
-  /* stay in tray */
+  if (!tray && !quitting) app.quit(); // Only stay resident when a tray is actually available.
 });
 
 /* ---------- IPC ---------- */
