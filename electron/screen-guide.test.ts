@@ -122,3 +122,39 @@ it("readiness check rejects unavailable local services without capturing a frame
   await expect(findLocalVision(new AbortController().signal, request)).rejects.toThrow("Start Ollama");
   expect(request.mock.calls.every(([url]) => String(url).endsWith("/api/show"))).toBe(true);
 });
+
+it("requires terminal completion even at the exact text limit; no truncated answer is accepted", async () => {
+  for (const tail of ["", '\n{"done":true}\n']) {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(response({capabilities:["vision"]}))
+      .mockResolvedValueOnce(new Response(JSON.stringify({message:{content:"x".repeat(4000)}})+tail));
+    const answer = guideFromFrame("where?", jpeg, new AbortController().signal, vi.fn(), request);
+    if (tail) await expect(answer).resolves.toHaveLength(4000);
+    else await expect(answer).rejects.toThrow("did not finish");
+  }
+});
+it("rejects oversized model output even if a terminal marker follows", async () => {
+  const request=vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({capabilities:["vision"]}))
+    .mockResolvedValueOnce(new Response(JSON.stringify({message:{content:"x".repeat(4001)},done:true})));
+  const emit=vi.fn();
+  await expect(guideFromFrame("where?",jpeg,new AbortController().signal,emit,request)).rejects.toThrow("text limit");
+  expect(emit).not.toHaveBeenCalled();
+});
+it("does not stream partial pointer JSON while a response is incomplete",async()=>{
+  const request=vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({capabilities:["vision"]}))
+    .mockResolvedValueOnce(new Response('{"message":{"content":"{partial"}}\n'));
+  const emit=vi.fn();
+  await expect(guideFromFrame("where?",jpeg,new AbortController().signal,emit,request,"point")).rejects.toThrow("did not finish");
+  expect(emit).not.toHaveBeenCalled();
+});
+it("bounds capability metadata and never uploads a frame to an oversized probe response", async () => {
+  const request=vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(response({capabilities:["vision"],junk:"x".repeat(512001)}))
+    .mockResolvedValueOnce(response({capabilities:["vision"]}))
+    .mockResolvedValueOnce(new Response('{"message":{"content":"Local frame"},"done":true}\n'));
+  await expect(guideFromFrame("where?",jpeg,new AbortController().signal,vi.fn(),request)).resolves.toBe("Local frame");
+  expect(request.mock.calls.slice(0,2).every(([,options])=>!String(options?.body).includes(jpeg))).toBe(true);
+  expect(request.mock.calls[2][0]).toBe("http://127.0.0.1:11435/api/chat");
+});
