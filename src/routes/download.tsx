@@ -24,7 +24,7 @@ export const Route = createFileRoute("/download")({
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
-function DownloadPage() {
+export function DownloadPage() {
   const [installEvt, setInstallEvt] = useState<InstallEvent | null>(null);
   const [installed, setInstalled] = useState(false);
   const [windowsRelease, setWindowsRelease] = useState<WindowsRelease | null>(null);
