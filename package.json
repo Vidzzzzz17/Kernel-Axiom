@@ -109,7 +109,7 @@
     "vitest": "^4.1.10"
   },
   "productName": "Kernel Axiom",
-  "version": "0.1.1-preview.2",
+  "version": "0.1.1-preview.3",
   "description": "Kernel Axiom desktop agent",
   "author": "Kernel Axiom"
 }
