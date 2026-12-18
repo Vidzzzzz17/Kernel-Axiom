@@ -39,11 +39,26 @@ jobs:
       - run: bun run test
       - run: bunx tsc --noEmit
       - run: bunx tsc -p tsconfig.electron.json
-      - name: Build Windows installer without publishing
-        run: bun run electron:build
+      - run: bun run electron:compile
+        env:
+          VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
+      - name: Build desktop shell
+        run: bun run build
+        env:
+          KERNEL_ELECTRON: "1"
+          VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
+      - name: Package Windows app without publishing
+        run: bunx electron-builder --win --x64 --dir --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
+      - name: Install isolated desktop smoke-test driver
+        run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
+      - name: Smoke-test packaged Windows app
+        run: node scripts/desktop-smoke.cjs
+      - name: Build installer from the tested Windows app
+        run: bunx electron-builder --win --x64 --prepackaged release/win-unpacked --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Verify installer and update metadata
         shell: pwsh
         run: |
