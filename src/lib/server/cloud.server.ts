@@ -18,6 +18,18 @@ import { recallMemory, indexMemory, embeddingConfig } from "./semantic-memory.se
 import { serviceDatabase } from "./service-database.server.ts";
 
 const COOKIE = "kernel_session";
+const OAUTH_COOKIE = "__Host-kernel_oauth";
+const oauthCookie = (value = "", age = 0) => `${OAUTH_COOKIE}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${age}`;
+const oauthValue = (request: Request) => request.headers.get("cookie")?.split(";").map(x => x.trim()).find(x => x.startsWith(OAUTH_COOKIE+"="))?.slice(OAUTH_COOKIE.length+1) ?? "";
+function oauthOrigin(request: Request, env: Environment) {
+  const configured = env["AXIOM_OAUTH_ORIGIN"];
+  if (!configured) throw new GatewayError("OAuth is not configured for this deployment.", 503);
+  const url = new URL(configured);
+  if (url.protocol !== "https:" || url.origin !== configured || url.origin !== new URL(request.url).origin) throw new GatewayError("OAuth requires the configured HTTPS origin.", 403);
+  return url.origin;
+}
+const oauthProviders = (env: Environment) => ["google", "github"].filter(p => (env["AXIOM_OAUTH_PROVIDERS"] ?? "").split(",").map(s => s.trim()).includes(p));
+const urlSafe = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function cloudConfig(env: Environment) {
   const url = env["SUPABASE_URL"],
@@ -150,6 +162,43 @@ export async function cloudHandler(
       return reply({ email: session.user.email }, 200, {
         "Set-Cookie": cookie(request, session.access_token, Number(session.expires_in) || 3600),
       });
+    }
+    if (path === "session/oauth/providers" && request.method === "GET") {
+      try { oauthOrigin(request, env); cloudConfig(env); return reply({providers:oauthProviders(env)}); }
+      catch { return reply({providers:[]}); }
+    }
+    if (path === "session/oauth/start" && request.method === "POST") {
+      const origin = oauthOrigin(request, env), config = cloudConfig(env);
+      const {provider} = await readJSON(request, 1024);
+      if (typeof provider !== "string" || !oauthProviders(env).includes(provider)) throw new GatewayError("OAuth provider is not enabled.", 400);
+      const verifier = urlSafe(crypto.getRandomValues(new Uint8Array(32)));
+      const challenge = urlSafe(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+      const endpoint = new URL(config.url + "/auth/v1/authorize");
+      endpoint.search = new URLSearchParams({provider, redirect_to:origin + "/api/cloud/session/oauth/callback", code_challenge:challenge, code_challenge_method:"s256"}).toString();
+      return reply({url:endpoint.href}, 200, {"Set-Cookie":oauthCookie(verifier,600)});
+    }
+    if (path === "session/oauth/callback" && request.method === "GET") {
+      const origin = oauthOrigin(request, env);
+      const headers = new Headers({"Cache-Control":"no-store", "Referrer-Policy":"no-referrer"});
+      headers.append("Set-Cookie", oauthCookie());
+      let success = false;
+      try {
+        const config = cloudConfig(env);
+        const params = new URL(request.url).searchParams, code = params.get("code"), verifier = oauthValue(request);
+        if (params.has("error") || !code || code.length > 2048 || !/^[A-Za-z0-9_-]{43}$/.test(verifier)) throw new Error("Invalid or expired OAuth attempt");
+        const result = await fetcher(config.url + "/auth/v1/token?grant_type=pkce", {
+          method:"POST", headers:{apikey:config.key,"Content-Type":"application/json"},
+          body:JSON.stringify({auth_code:code,code_verifier:verifier}),signal:AbortSignal.timeout(10000),redirect:"error"
+        });
+        if (!result.ok) throw new Error("OAuth exchange failed");
+        const session=await result.json();
+        if(typeof session.access_token!=="string" || session.access_token.length>8192 || !uuid.test(session.user?.id ?? "")) throw new Error("Invalid account session");
+        const checked=await fetcher(config.url+"/auth/v1/user",{headers:{apikey:config.key,Authorization:"Bearer "+session.access_token},signal:AbortSignal.timeout(8000),redirect:"error"});
+        if(!checked.ok || (await checked.json()).id!==session.user.id) throw new Error("Account validation failed");
+        headers.append("Set-Cookie",cookie(request,session.access_token,Number(session.expires_in)||3600));success=true;
+      } catch { /* no provider codes, tokens or sensitive errors returned to browser */ }
+      headers.set("Location",origin+"/?cloud_signin="+(success?"success":"failed"));
+      return new Response(null,{status:303,headers});
     }
     const user = await authenticate(request, env, fetcher);
     const database = async (path: string, method = "GET", body?: unknown) => {
