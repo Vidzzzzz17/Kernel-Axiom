@@ -7,6 +7,7 @@ import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 import { guideFromFrame, screenQuestion, ScreenConversation } from "./screen-guide";
+import { CameraGrant } from "./camera-policy";
 import { ScreenWatch, parsePointer, parseWatchCondition } from "./screen-watch";
 import { safeReadback, waitForMicrophone, windowsVoice } from "./windows-voice";
 import { canShowPin, getWindowGeometry, matchingFrame, pinPoint, type PhysicalPoint, type PointerAnchor } from "./desktop-pointer";
@@ -74,6 +75,16 @@ let selectedWindow: { id: string; panel: BrowserWindow; expires: number } | unde
 let sharingWindow: string | undefined;
 let screenConversation: ScreenConversation | undefined;
 let guideTask: AbortController | undefined;
+const cameraGrant = new CameraGrant();
+let cameraConversation: ScreenConversation | undefined;
+let cameraTask: AbortController | undefined;
+let cameraExpiry: ReturnType<typeof setTimeout> | undefined;
+function stopCamera(message = "Camera stopped. Start it again when you are ready.") {
+  const wasGranted = cameraGrant.pendingOrActive;
+  cameraGrant.stop(); cameraConversation = undefined; cameraTask?.abort(); cameraTask = undefined;
+  if (cameraExpiry) clearTimeout(cameraExpiry); cameraExpiry = undefined;
+  if (wasGranted && overlay && !overlay.isDestroyed()) overlay.webContents.send("camera:stopped", message);
+}
 let voiceTask: AbortController | undefined;
 let voiceSession: { timer: ReturnType<typeof setTimeout>; remaining: number; spokenSkip: boolean } | undefined;
 let sessionReadback: AbortController | undefined;
@@ -103,6 +114,7 @@ const windowSources = async () => (await desktopCapturer.getSources({
 })).filter(source => source.id.startsWith("window:") && source.name.trim() &&
   !/^(Kernel Axiom|Axiom PC Command)$/i.test(source.name.trim()));
 function stopScreenGuide() {
+  stopCamera();
   clearDesktopPointer();
   selectedWindow = undefined;
   sharingWindow = undefined;
@@ -224,7 +236,7 @@ function openPcCommand() {
   isolated.setDisplayMediaRequestHandler((request, callback) => {
     const selection = selectedWindow;
     selectedWindow = undefined;
-    if (!selection || selection.panel !== overlay || Date.now() > selection.expires ||
+    if (cameraGrant.pendingOrActive || !selection || selection.panel !== overlay || Date.now() > selection.expires ||
         request.frame !== selection.panel.webContents.mainFrame || request.frame?.url !== overlayUrl ||
         !request.userGesture || !request.videoRequested || request.audioRequested || computer.status().enabled) {
       callback(null);
@@ -243,13 +255,22 @@ function openPcCommand() {
       callback({ video: source });
     }, () => { if (overlay === selection.panel) stopScreenGuide(); callback(null); });
   });
-  isolated.setPermissionRequestHandler((wc, permission, callback, details) =>
-    callback(wc === overlay?.webContents && details.isMainFrame && details.requestingUrl === overlayUrl &&
-      ((permission === "display-capture" && !!(selectedWindow || sharingWindow)) ||
-       (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio"))));
+  isolated.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const panel=overlay;
+    const trusted=!!panel && wc === panel.webContents && details.isMainFrame && details.requestingUrl === overlayUrl;
+    if (!trusted || !panel) { callback(false); return; }
+    const types="mediaTypes" in details ? details.mediaTypes ?? [] : [];
+    if (permission === "media" && (cameraGrant.pendingOrActive || types.includes("video"))) {
+      callback(!computer.status().enabled && !sharingWindow && !selectedWindow &&
+        cameraGrant.permit(panel.id,panel.isFocused(),types));
+      return;
+    }
+    callback((permission === "display-capture" && !!(selectedWindow || sharingWindow)) ||
+      (permission === "media" && types.length === 1 && types[0] === "audio"));
+  });
   isolated.setPermissionCheckHandler((wc, permission, _origin, details) =>
-    wc === overlay?.webContents && details.isMainFrame && ((permission === "display-capture" && !!(selectedWindow || sharingWindow)) ||
-      (permission === "media" && details.mediaType === "audio")));
+    wc === overlay?.webContents && details.isMainFrame && ((permission === "display-capture" && !cameraGrant.pendingOrActive && !!(selectedWindow || sharingWindow)) ||
+      (permission === "media" && !cameraGrant.pendingOrActive && details.mediaType === "audio")));
   const panel = new BrowserWindow({
     x: x + Math.max(0, width - 418), y: y + Math.max(0, height - 261),
     width: 398, height: 241, frame: false, transparent: true, resizable: false,
@@ -262,7 +283,7 @@ function openPcCommand() {
   panel.webContents.on("will-navigate", event => event.preventDefault());
   panel.webContents.on("render-process-gone", () => panel.destroy());
   panel.once("ready-to-show", () => { if (!panel.isDestroyed()) panel.show(); });
-  panel.on("blur", stopVoiceSession);
+  panel.on("blur", () => { stopVoiceSession(); stopCamera("Camera stopped because Axiom lost focus."); });
   panel.on("closed", () => {
     if (overlay === panel) { stopScreenGuide(); overlay = null; stopComputer(); }
   });
@@ -337,9 +358,53 @@ handle("computer:overlay-state", (_event, value: typeof overlayState) => {
   };
   publishOverlay();
 });
+ipcMain.handle("camera:open", event => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || sharingWindow || selectedWindow || cameraGrant.pendingOrActive ||
+      computer.status().enabled || computer.status().busy || !globalShortcut.isRegistered("Control+Alt+Escape"))
+    throw new Error("Stop Screen Guide or PC control first; emergency stop must be available.");
+  resizeScreenGuide(true);
+});
+ipcMain.handle("camera:prepare", event => {
+  assertOverlay(event);
+  if (!overlay?.isFocused() || sharingWindow || selectedWindow || computer.status().enabled || computer.status().busy)
+    throw new Error("Stop Screen Guide or PC control before starting the camera.");
+  cameraGrant.prepare(overlay.id,true);
+  cameraExpiry=setTimeout(() => stopCamera("Camera permission timed out. Try Start camera again."),15_000);
+});
+ipcMain.handle("camera:ready", event => {
+  assertOverlay(event);
+  if (!overlay || computer.status().enabled || sharingWindow || selectedWindow) throw new Error("Camera sharing is unavailable.");
+  cameraGrant.ready(overlay.id,overlay.isFocused());
+  if (cameraExpiry) clearTimeout(cameraExpiry);cameraExpiry=undefined;
+  cameraConversation=new ScreenConversation();
+});
+ipcMain.handle("camera:ask", async (event,question:unknown,jpeg:unknown) => {
+  assertOverlay(event);
+  const panel=overlay, conversation=cameraConversation;
+  if (!panel || !conversation || !cameraGrant.active(panel.id,panel.isFocused()) || cameraTask ||
+      computer.status().enabled || sharingWindow || selectedWindow) throw new Error("Start the camera before asking.");
+  const data=screenQuestion(question,jpeg),task=new AbortController();
+  cameraTask=task;
+  const timer=setTimeout(()=>task.abort(),120_000);
+  try {
+    const answer=await guideFromFrame(data.question,data.jpeg,task.signal,()=>undefined,undefined,"ask",conversation.snapshot());
+    task.signal.throwIfAborted();
+    if (!cameraGrant.active(panel.id,panel.isFocused()) || cameraConversation!==conversation || overlay!==panel)
+      throw new Error("Camera sharing stopped.");
+    conversation.remember(data.question,answer);
+    return answer;
+  } catch(error) {
+    if (task.signal.aborted) throw new Error("Camera request stopped or timed out.");
+    throw error;
+  } finally { clearTimeout(timer); if(cameraTask===task)cameraTask=undefined; }
+});
+ipcMain.on("camera:stop", (event, collapse:unknown) => {
+  assertOverlay(event);stopCamera();if(collapse===true)resizeScreenGuide(false);
+});
 ipcMain.handle("guide:open", async event => {
   assertOverlay(event);
-  if (computer.status().enabled || computer.status().busy) throw new Error("Stop PC control before opening Screen Guide.");
+  if (cameraGrant.pendingOrActive || computer.status().enabled || computer.status().busy) throw new Error("Stop Camera Guide or PC control before opening Screen Guide.");
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Emergency stop shortcut is unavailable.");
   const panel = overlay;
   const sources = await windowSources();
@@ -349,7 +414,7 @@ ipcMain.handle("guide:open", async event => {
 });
 ipcMain.handle("guide:select", (event, id: unknown) => {
   assertOverlay(event);
-  if (!overlay?.isFocused() || sharingWindow || computer.status().enabled ||
+  if (!overlay?.isFocused() || cameraGrant.pendingOrActive || sharingWindow || computer.status().enabled ||
       typeof id !== "string" || !/^window:[0-9]{1,20}:[0-9]{1,12}$/.test(id)) {
     throw new Error("Screen selection is unavailable.");
   }
@@ -545,7 +610,7 @@ ipcMain.on("overlay:review", event => {
 ipcMain.on("overlay:stop", event => { assertOverlay(event); dismissPcCommand(); });
 handle("computer:status", () => computer.status());
 handle("computer:enable", async () => {
-  if (sharingWindow || selectedWindow) throw new Error("Stop Screen Guide before enabling PC control.");
+  if (cameraGrant.pendingOrActive || sharingWindow || selectedWindow) throw new Error("Stop Screen Guide before enabling PC control.");
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
   const epoch = controlEpoch;
   const answer = await dialog.showMessageBox(win!, {
@@ -554,7 +619,7 @@ handle("computer:enable", async () => {
     message: "Allow Kernel Axiom to inspect and control Windows apps?",
     detail: "Visible app text can be sent to your selected AI provider after approval. Clicks, typing and shortcuts ask first. Press Ctrl+Alt+Escape to stop. Access resets when you close or reload Axiom.",
   });
-  if (answer.response !== 1 || epoch !== controlEpoch || sharingWindow || selectedWindow) return computer.status();
+  if (answer.response !== 1 || epoch !== controlEpoch || cameraGrant.pendingOrActive || sharingWindow || selectedWindow) return computer.status();
   const status = computer.enable();
   publishOverlay();
   return status;

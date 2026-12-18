@@ -20,7 +20,8 @@ it("sends the image only to fixed loopback Ollama, with no tools or redirect", a
   expect(request.mock.calls.map(([url]) => url)).toEqual([
     "http://127.0.0.1:11434/api/show", "http://127.0.0.1:11434/api/chat",
   ]);
-  expect(request.mock.calls.every(([, options]) => options?.redirect === "error" && options.signal === signal)).toBe(true);
+  expect(request.mock.calls.every(([, options]) => options?.redirect === "error" && options.signal instanceof AbortSignal)).toBe(true);
+  expect(request.mock.calls[1]?.[1]?.signal).toBe(signal);
   const sent = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
   expect(sent).not.toHaveProperty("tools");
   expect(sent.messages.at(-1)).toEqual({ role: "user", content: "where?", images: [jpeg] });
@@ -83,4 +84,15 @@ it("checks a visible condition with a structured local reply and no streamed JSO
   expect(sent.format.properties.matched).toEqual({ type: "boolean" });
   expect(sent.messages).toHaveLength(2);
   expect(sent.messages[1].images).toEqual([jpeg]);
+});
+
+it("discovers installed local 11435 Qwen vision tag after empty default service",async()=>{
+ const request=vi.fn<typeof fetch>()
+   .mockResolvedValueOnce(new Response("",{status:404}))
+   .mockResolvedValueOnce(response({capabilities:["vision","tools"]}))
+   .mockResolvedValueOnce(new Response('{"message":{"content":"Local answer"},"done":true}\n'));
+ await expect(guideFromFrame("camera?",jpeg,new AbortController().signal,vi.fn(),request)).resolves.toBe("Local answer");
+ expect(request.mock.calls.map(([url])=>url)).toEqual(["http://127.0.0.1:11434/api/show","http://127.0.0.1:11435/api/show","http://127.0.0.1:11435/api/chat"]);
+ expect(request.mock.calls.slice(0,2).every(([,opt])=>!String(opt?.body).includes(jpeg))).toBe(true);
+ expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body)).model).toBe("qwen3.5:2b-q4_K_M");
 });

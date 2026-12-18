@@ -29,6 +29,7 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
   <p class="reply" id="reply" hidden></p>
   <div class="actions">
     <button id="toggle-guide">Screen Guide</button>
+    <button id="toggle-camera">Camera Guide</button>
     <button id="setup" hidden>PC setup</button>
     <button id="review" hidden>Review</button>
     <button id="mic" hidden>Dictate</button>
@@ -64,6 +65,20 @@ select{display:block;width:100%;margin-top:4px;background:#292927;color:inherit;
   <label id="guide-spoken-skip-label" hidden><input type="checkbox" id="guide-spoken-skip"> Experimental: spoken skip (use headphones)</label>
   <div class="actions"><button id="guide-new-topic" hidden>New topic</button><button id="guide-control">Switch to PC control</button><button id="guide-desktop-point" hidden>Show on desktop</button></div>
   <p class="hint">Voice and frames stay local. Esc interrupts; Ctrl+Alt+Esc stops Axiom.</p>
+</main>
+<main id="camera-controls" hidden>
+  <p class="status" role="status" id="camera-status">Camera off · Nothing captured</p>
+  <p class="hint">Camera Guide uses your webcam only after Start camera. No microphone, no continuous upload. Each Ask sends one still frame to local Ollama on port 11434 or 11435 (compatible Qwen vision model). Camera stops when this panel loses focus.</p>
+  <video id="camera-preview" class="guide-preview" muted playsinline aria-label="Live local camera preview" hidden></video>
+  <textarea rows="2" maxlength="1200" id="camera-question" aria-label="Question about the camera" placeholder="What can you see?" hidden></textarea>
+  <p id="camera-result" class="guide-result" aria-label="Camera Guide response" hidden></p>
+  <div class="actions">
+    <button id="camera-back">Back</button>
+    <button id="camera-start">Start camera</button>
+    <button id="camera-stop" hidden>Stop camera</button>
+    <button class="send" id="camera-ask" hidden disabled>Ask about camera frame</button>
+  </div>
+  <p class="hint">If camera access fails, check Windows Settings → Privacy &amp; security → Camera → Allow desktop apps. Start Ollama and use <code>ollama pull qwen3.5:2b</code> for answers. Ctrl+Alt+Esc stops Axiom.</p>
 </main>
 <script src="overlay.js"></script>
 </html>

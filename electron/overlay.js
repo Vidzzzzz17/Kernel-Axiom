@@ -15,7 +15,7 @@ function render() {
   status.textContent = state.pending ? "Waiting for your approval" : state.enabled
     ? (state.label || "Ready · Windows control on") : "Windows control off";
   setup.hidden = !!state.enabled;
-  byId("toggle-guide").hidden = !!state.enabled || !!state.running;
+  byId("toggle-guide").hidden = byId("toggle-camera").hidden = !!state.enabled || !!state.running;
   reply.textContent = state.enabled ? state.reply || "" : "";
   reply.hidden = !reply.textContent;
   review.hidden = !state.pending && reply.hidden;
@@ -53,7 +53,7 @@ draft.addEventListener("input", render);
 send.addEventListener("click", submit);
 setup.addEventListener("click", () => { stopSpeech(); api.setup(); });
 review.addEventListener("click", () => { stopSpeech(); api.review(); });
-function stop() { stopSpeech(); clearGuide(true, null, false); api.stop(); }
+function stop() { stopSpeech(); clearGuide(true, null, false); clearCamera(true, null, false); api.stop(); }
 byId("stop").addEventListener("click", stop);
 byId("close").addEventListener("click", stop);
 window.addEventListener("blur", stopSpeech);
@@ -66,6 +66,7 @@ window.addEventListener("keydown", (event) => {
   escapeUntil = performance.now() + 1000;
   stopSpeech();
   interruptGuide();
+  if (cameraStream || cameraBusy) clearCamera(false,"Camera stopped.");
   hint.textContent = "Press Esc again to stop and close.";
 });
 mic.addEventListener("click", () => {
@@ -529,3 +530,93 @@ desktopPoint.addEventListener("click", async () => {
     if (revision === guideRevision) guideStatus.textContent = String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
   }
 });
+
+const cameraPreview=byId("camera-preview");
+const cameraQuestion=byId("camera-question");
+const cameraStatus=byId("camera-status");
+const cameraResult=byId("camera-result");
+const cameraStart=byId("camera-start");
+const cameraStop=byId("camera-stop");
+const cameraAsk=byId("camera-ask");
+let cameraStream, cameraBusy=false, cameraRevision=0;
+function cameraButtons() {
+  const track=cameraStream?.getVideoTracks()[0];
+  const active=!!track && track.readyState==="live";
+  cameraStart.hidden=active;
+  cameraStart.disabled=cameraBusy;
+  cameraPreview.hidden=cameraQuestion.hidden=cameraStop.hidden=cameraAsk.hidden=!active;
+  cameraAsk.disabled=!active||track.muted||!cameraPreview.videoWidth||!cameraQuestion.value.trim()||cameraBusy;
+}
+function clearCamera(collapse,message,notify=true) {
+  cameraRevision++;cameraBusy=false;
+  for(const track of cameraStream?.getTracks()||[])track.stop();
+  cameraStream=undefined;cameraPreview.srcObject=null;cameraResult.hidden=true;cameraResult.textContent="";
+  cameraStatus.textContent=message||"Camera stopped · Nothing captured";
+  if(notify)api.camera?.stop(collapse);
+  if(collapse) {
+    byId("camera-controls").hidden=true;byId("pc-controls").hidden=false;cameraQuestion.value="";
+  }
+  cameraButtons();
+}
+byId("toggle-camera").addEventListener("click",async()=>{
+  if(!api.camera||state.enabled||cameraBusy)return;
+  const revision=++cameraRevision;
+  try {
+    await api.camera.open();
+    if(revision!==cameraRevision)return;
+    byId("pc-controls").hidden=true;byId("camera-controls").hidden=false;
+    cameraStatus.textContent="Camera off · Ready to start";
+  } catch(error) { hint.textContent="Camera Guide unavailable. Stop PC or Screen Guide and retry."; }
+});
+cameraStart.addEventListener("click",async()=>{
+  if(cameraBusy||cameraStream)return;
+  const revision=++cameraRevision;cameraBusy=true;cameraButtons();
+  cameraStatus.textContent="Requesting video-only camera access…";
+  try {
+    await api.camera.prepare();
+    if(revision!==cameraRevision)return;
+    const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},frameRate:{max:5}},audio:false});
+    if(revision!==cameraRevision){for(const track of stream.getTracks())track.stop();return;}
+    cameraStream=stream;
+    const track=stream.getVideoTracks()[0];
+    if(!track||stream.getVideoTracks().length!==1||stream.getAudioTracks().length)throw new Error("Wrong camera capture type.");
+    await api.camera.ready();
+    if(revision!==cameraRevision)return;
+    track.addEventListener("ended",()=>{if(cameraStream===stream)clearCamera(false,"Camera disconnected or stopped.");});
+    track.addEventListener("mute",cameraButtons);track.addEventListener("unmute",cameraButtons);
+    cameraPreview.srcObject=stream;
+    await cameraPreview.play();
+    if(revision===cameraRevision)cameraStatus.textContent="Camera on · Preview local, nothing sent yet";
+  }catch(error){
+    if(revision===cameraRevision)clearCamera(false,error?.name==="NotFoundError"?"No camera found. Connect one and retry.":error?.name==="NotAllowedError"?"Camera permission denied. Check Windows camera privacy settings.":"Couldn’t start the camera. Check Windows camera settings and close other camera apps.");
+  }finally{if(revision===cameraRevision){cameraBusy=false;cameraButtons();}}
+});
+cameraAsk.addEventListener("click",async()=>{
+  if(cameraAsk.disabled)return;
+  const revision=cameraRevision;
+  cameraBusy=true;cameraButtons();
+  cameraStatus.textContent="Analyzing one camera frame locally…";
+  try {
+    const canvas=document.createElement("canvas"), scale=Math.min(1,1280/cameraPreview.videoWidth,720/cameraPreview.videoHeight);
+    canvas.width=Math.max(1,Math.round(cameraPreview.videoWidth*scale));canvas.height=Math.max(1,Math.round(cameraPreview.videoHeight*scale));
+    canvas.getContext("2d").drawImage(cameraPreview,0,0,canvas.width,canvas.height);
+    const jpeg=canvas.toDataURL("image/jpeg",.72).split(",")[1];
+    const answer=await api.camera.ask(cameraQuestion.value.trim(),jpeg);
+    if(revision!==cameraRevision)return;
+    cameraResult.textContent=answer;cameraResult.hidden=false;
+    cameraStatus.textContent="Camera on · Answer reflects one requested frame";
+  }catch(error){
+    if(revision!==cameraRevision)return;
+    cameraStatus.textContent="Camera on · Couldn’t analyze frame";
+    cameraResult.textContent=String(error?.message||"Local camera analysis failed.").replace(/^Error invoking remote method '[^']+': Error: /,"");
+    cameraResult.hidden=false;
+  }finally{if(revision===cameraRevision){cameraBusy=false;cameraButtons();}}
+});
+cameraPreview.addEventListener("loadeddata",cameraButtons);
+cameraQuestion.addEventListener("input",cameraButtons);
+cameraStop.addEventListener("click",()=>clearCamera(false));
+byId("camera-back").addEventListener("click",()=>clearCamera(true));
+api.camera?.onStopped(message=>{if(!byId("camera-controls").hidden && (cameraStream||cameraBusy))clearCamera(false,message,false);});
+window.addEventListener("blur",()=>{if(cameraStream||cameraBusy)clearCamera(false,"Camera stopped because Axiom lost focus.");});
+window.addEventListener("pagehide",()=>clearCamera(true,null,false));
+cameraButtons();

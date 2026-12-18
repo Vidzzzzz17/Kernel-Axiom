@@ -10,7 +10,7 @@ export function validateComputerAction(value: unknown): ComputerAction {
   if (!value || typeof value !== "object") throw new Error("Invalid computer action.");
   const a = value as Record<string, unknown>;
   if (a.action === "inspect") {
-    if (a.windowId !== undefined && (typeof a.windowId !== "string" || !/^\d{1,16}$/.test(a.windowId))) throw new Error("Invalid window ID.");
+    if (a.windowId !== undefined && (typeof a.windowId !== "string" || !(a.windowId === "" || /^\d{1,16}$/.test(a.windowId)))) throw new Error("Invalid window ID.");
     return { action: "inspect", ...(a.windowId ? { windowId: a.windowId as string } : {}) };
   }
   if (typeof a.snapshotId !== "string" || !/^[a-f0-9-]{36}$/.test(a.snapshotId)) throw new Error("Inspect the target app before acting.");
@@ -46,6 +46,7 @@ export class ComputerSession {
     if (!this.enabled) throw new Error("PC control is disabled.");
     this.snapshot = { id, target, time: now };
   }
+  invalidateObservation() { this.snapshot = null; }
   consume(id: string, now = Date.now()) {
     const snapshot = this.snapshot;
     this.snapshot = null;
