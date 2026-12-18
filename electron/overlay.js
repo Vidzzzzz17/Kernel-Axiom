@@ -9,6 +9,7 @@ let state = {};
 let speech;
 let sending = false;
 let escapeUntil = 0;
+let visionProbe;
 
 function render() {
   document.body.dataset.ready = String(!!state.enabled);
@@ -65,6 +66,7 @@ window.addEventListener("keydown", (event) => {
   if (performance.now() < escapeUntil) { stop(); return; }
   escapeUntil = performance.now() + 1000;
   stopSpeech();
+  cancelVisionProbe(visionProbe?.mode);
   interruptGuide();
   if (cameraStream || cameraBusy) clearCamera(false,"Camera stopped.");
   hint.textContent = "Press Esc again to stop and close.";
@@ -128,20 +130,21 @@ function guideButtons() {
   const track = guideStream?.getVideoTracks()[0];
   const sharing = !!track && track.readyState === "live";
   guideStart.hidden = guidePicker.hidden = sharing;
-  guideStart.disabled = !pick.value || guideBusy;
+  guideStart.disabled = !pick.value || guideBusy || !!visionProbe;
+  byId("guide-vision-check").disabled = !!visionProbe || guideBusy || !!watching || !!voiceTurn || !!voiceMode;
   guideStop.hidden = question.hidden = guideAsk.hidden = byId("guide-tools").hidden = !sharing;
   preview.hidden = !sharing || pointer;
   guideFrame.hidden = !sharing || !pointer;
   const frameReady = sharing && !track.muted && !!preview.videoWidth;
   question.readOnly = !!watching || !!voiceTurn || voiceMode === "listen";
-  guideAsk.disabled = !frameReady || !question.value.trim() || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
+  guideAsk.disabled = !frameReady || !question.value.trim() || !!visionProbe || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guidePoint.disabled = guideAsk.disabled;
   guideNewTopic.hidden = !sharing;
   guideNewTopic.disabled = guideBusy || !!watching || !!voiceTurn || !!voiceMode;
   guideWatch.disabled = !watching && guideAsk.disabled;
   guideWatchUntil.disabled = guideAsk.disabled;
   guideWatch.textContent = watching ? "Stop Watch" : "Watch · 2 min";
-  guideVoiceAsk.disabled = !frameReady || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
+  guideVoiceAsk.disabled = !frameReady || !!visionProbe || guideBusy || !!watching || !!voiceMode || !!voiceTurn;
   guideSession.textContent = voiceTurn?.session ? "End voice session" : "Start voice session";
   guideSession.disabled = voiceTurn?.session ? voiceTurn.cancelled : guideVoiceAsk.disabled;
   byId("guide-spoken-skip-label").hidden = !sharing;
@@ -158,6 +161,8 @@ function guideButtons() {
 }
 function clearGuide(collapse, message, notify = true) {
   guideRevision++;
+  cancelVisionProbe("guide", notify);
+  if (collapse) byId("guide-vision-status").textContent = "Not checked. Local preview does not require a model.";
   if (watching) { clearTimeout(watching.timer); clearTimeout(watching.deadline); watching = undefined; }
   voiceMode = undefined;
   if (voiceTurn?.timer) clearTimeout(voiceTurn.timer);
@@ -543,12 +548,15 @@ function cameraButtons() {
   const track=cameraStream?.getVideoTracks()[0];
   const active=!!track && track.readyState==="live";
   cameraStart.hidden=active;
-  cameraStart.disabled=cameraBusy;
+  cameraStart.disabled=cameraBusy||!!visionProbe;
+  byId("camera-vision-check").disabled=cameraBusy||!!visionProbe;
   cameraPreview.hidden=cameraQuestion.hidden=cameraStop.hidden=cameraAsk.hidden=!active;
-  cameraAsk.disabled=!active||track.muted||!cameraPreview.videoWidth||!cameraQuestion.value.trim()||cameraBusy;
+  cameraAsk.disabled=!active||track.muted||!cameraPreview.videoWidth||!cameraQuestion.value.trim()||cameraBusy||!!visionProbe;
 }
 function clearCamera(collapse,message,notify=true) {
   cameraRevision++;cameraBusy=false;
+  cancelVisionProbe("camera",notify);
+  if(collapse)byId("camera-vision-status").textContent="Not checked. Local preview does not require a model.";
   for(const track of cameraStream?.getTracks()||[])track.stop();
   cameraStream=undefined;cameraPreview.srcObject=null;cameraResult.hidden=true;cameraResult.textContent="";
   cameraStatus.textContent=message||"Camera stopped · Nothing captured";
@@ -620,3 +628,35 @@ api.camera?.onStopped(message=>{if(!byId("camera-controls").hidden && (cameraStr
 window.addEventListener("blur",()=>{if(cameraStream||cameraBusy)clearCamera(false,"Camera stopped because Axiom lost focus.");});
 window.addEventListener("pagehide",()=>clearCamera(true,null,false));
 cameraButtons();
+
+function cancelVisionProbe(mode, notify = true) {
+  if (!mode || visionProbe?.mode !== mode) return;
+  visionProbe = undefined;
+  if (notify) api.vision?.cancelCheck();
+  byId(mode + "-vision-status").textContent = "Local vision check stopped.";
+  if (mode === "guide") guideButtons(); else cameraButtons();
+}
+async function checkLocalVision(mode) {
+  if (!api.vision || visionProbe || byId(mode + "-vision-check").disabled) return;
+  const probe = { mode };
+  visionProbe = probe;
+  const label = byId(mode + "-vision-status");
+  label.textContent = "Checking fixed localhost model aliases only. No frame or inference.";
+  if (mode === "guide") guideButtons(); else cameraButtons();
+  try {
+    const route = await api.vision.check();
+    if (visionProbe !== probe) return;
+    label.textContent = "Local vision capability advertised: " + route.model + " (port " + route.port + "). Answer quality not tested.";
+  } catch (error) {
+    if (visionProbe !== probe) return;
+    label.textContent = String(error?.message || "Unable to confirm local vision.").replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  } finally {
+    if (visionProbe === probe) {
+      visionProbe = undefined;
+      if (mode === "guide") guideButtons(); else cameraButtons();
+    }
+  }
+}
+byId("guide-vision-check").addEventListener("click", () => void checkLocalVision("guide"));
+byId("camera-vision-check").addEventListener("click", () => void checkLocalVision("camera"));
+window.addEventListener("blur", () => cancelVisionProbe(visionProbe?.mode));
