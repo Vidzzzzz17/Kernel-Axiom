@@ -31,6 +31,6 @@ nsis:
   artifactName: KernelAxiom-Setup-${arch}.exe
 publish:
   provider: github
-  owner: Vidzzzzz17
+  owner: vidit5791
   repo: Kernel-Axiom
 
