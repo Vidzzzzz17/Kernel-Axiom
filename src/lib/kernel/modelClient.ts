@@ -168,7 +168,12 @@ export async function streamChat(opts: {
     const message = json?.choices?.[0]?.message;
     if (!message || (typeof message.content !== "string" && !Array.isArray(message.tool_calls))) throw new ModelError("The provider did not return a valid chat reply. Check the model connection.");
     const text = typeof message.content === "string" ? message.content : "";
-    const toolCalls: ToolCall[] = Array.isArray(message.tool_calls) ? message.tool_calls.filter((c: ToolCall) => c?.type === "function" && !!c.function?.name && typeof c.function.arguments === "string") : [];
+    const rawCalls: unknown = message.tool_calls ?? [];
+    if (!Array.isArray(rawCalls) || !validToolCalls(rawCalls) ||
+        (rawCalls.length && ["length", "content_filter"].includes(json.choices[0].finish_reason))) {
+      throw new ModelError("The model did not complete valid tool requests. Retry instead of executing them.");
+    }
+    const toolCalls = rawCalls;
     if (!text.trim() && !toolCalls.length) throw new ModelError("The model returned an empty reply. Try another model.");
     if (text) opts.onToken(text);
     return { text, toolCalls };
@@ -224,7 +229,7 @@ export async function streamChat(opts: {
     throw error;
   } finally { void reader.cancel().catch(() => undefined); reader.releaseLock(); }
   signal.throwIfAborted();
-  if (calls.length && (!completed || calls.filter(Boolean).some(c => !c.function.name || !validToolArguments(c.function.arguments)))) {
+  if (calls.length && (!completed || !validToolCalls(calls.filter(Boolean)))) {
     throw new ModelError("The model did not complete valid tool requests. Retry instead of executing them.");
   }
   if (!text.trim() && !calls.some(c => c.function.name)) throw new ModelError("The model returned an empty reply. Try again or check your model connection.");
@@ -238,4 +243,17 @@ function validToolArguments(raw: string): boolean {
     const value: unknown = JSON.parse(raw);
     return value !== null && typeof value === "object" && !Array.isArray(value);
   } catch { return false; }
+}
+
+// Validate every call atomically. Never execute a valid prefix of a malformed batch.
+function validToolCalls(raw: unknown[]): raw is ToolCall[] {
+  const ids = new Set<string>();
+  for (const item of raw) {
+    const call = item as Partial<ToolCall> | null;
+    if (!call || call.type !== "function" || typeof call.id !== "string" || !call.id.trim() ||
+        ids.has(call.id) || typeof call.function?.name !== "string" || !call.function.name.trim() ||
+        typeof call.function.arguments !== "string" || !validToolArguments(call.function.arguments)) return false;
+    ids.add(call.id);
+  }
+  return true;
 }
