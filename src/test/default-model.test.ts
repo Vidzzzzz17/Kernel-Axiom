@@ -89,5 +89,25 @@ describe("Default model", () => {
     response=toolFrame+frame({choices:[{delta:{tool_calls:[{index:0,function:{arguments:"{"}}]}}]})+"data: [DONE]\n\n";
     await expect(streamChat(opts)).rejects.toThrow("did not complete valid tool requests");
   });
+  it("rejects an entire JSON tool batch if any call is incomplete or duplicates an id",async()=>{
+    const call={id:"one",type:"function",function:{name:"computer_inspect",arguments:'{"windowId":"123"}'}};
+    let response: unknown = [call];
+    let finish_reason="tool_calls";
+    vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):Response.json({choices:[{message:{content:null,tool_calls:response},finish_reason}]})));
+    const opts={settings:DEFAULT_SETTINGS,messages:[{role:"user" as const,content:"Inspect"}],onToken:()=>undefined};
+    expect((await streamChat(opts)).toolCalls).toEqual([call]);
+    for(const invalid of [null,{...call,id:""},{...call,id:"two",function:{...call.function,arguments:"[]"}},{...call,id:"two",function:{...call.function,arguments:"{"}},call]){
+      response=[call,invalid];
+      await expect(streamChat(opts)).rejects.toThrow("did not complete valid tool requests");
+    }
+    response=[call];finish_reason="length";
+    await expect(streamChat(opts)).rejects.toThrow("did not complete valid tool requests");
+  });
+  it("refuses duplicate identifiers across completed streamed calls",async()=>{
+    const calls=[0,1].map(index=>({index,id:"one",function:{name:"computer_inspect",arguments:"{}"}}));
+    const body="data: "+JSON.stringify({choices:[{delta:{tool_calls:calls},finish_reason:"tool_calls"}]})+"\n\ndata: [DONE]\n\n";
+    vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.endsWith("/api/tags")?Response.json({models:[{name:DEFAULT_SETTINGS.model}]}):new Response(body,{headers:{"Content-Type":"text/event-stream"}})));
+    await expect(streamChat({settings:DEFAULT_SETTINGS,messages:[{role:"user",content:"Inspect"}],onToken:()=>undefined})).rejects.toThrow("did not complete valid tool requests");
+  });
   it("offers an explicit free-model OpenRouter connection",()=>expect(PROVIDER_PRESETS.openrouterfree.model.endsWith(":free")).toBe(true));
 });
