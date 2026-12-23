@@ -2,6 +2,7 @@ import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from ".
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
+import { validateAgentPlan, toolRequiresComputerAssessment } from "./agent-runtime";
 
 export interface RunAgentInput {
   prompt: string;
@@ -178,6 +179,8 @@ async function ensureWorkspace() {
 
 async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
   const st = stepper(emit);
+  let planAccepted = false;
+  let computerAssessmentPending = false;
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
   const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
@@ -199,6 +202,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    if (name !== "plan" && !planAccepted) return "Before using tools, call plan with a short, bounded sequence of steps. No action was performed.";
+    if (toolRequiresComputerAssessment(name, computerAssessmentPending)) return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -214,6 +219,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       try {
         const result = await computer.execute(action);
         signal.throwIfAborted();
+        if (actionName === "inspect") computerAssessmentPending = false;
+        else computerAssessmentPending = true;
         st.finish(step);
         emit({ type: "workspace", patch: { code: JSON.stringify(result, null, 2), status: `PC: ${actionName}` } });
         return JSON.stringify(result);
@@ -225,10 +232,13 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
     switch (name) {
       case "plan": {
-        const steps = Array.isArray(a["steps"]) ? (a["steps"] as string[]) : [];
-        const p = st.start("Planned the approach", steps.slice(0, 4).join(" · "));
-        st.finish(p);
-        return "Plan noted. Proceed.";
+        if (planAccepted) return "A plan has already been accepted for this task. Continue with the existing plan.";
+        const validation = validateAgentPlan(a["steps"]);
+        if (!validation.ok) return `Invalid plan: ${validation.error}`;
+        planAccepted = true;
+        const p = st.start("Planned the approach", validation.steps.join(" · "));
+        st.finish(p, { title: `Plan accepted · ${validation.steps.length} steps` });
+        return `Plan accepted. Follow these steps in order:\n${validation.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}`;
       }
       case "list_files": {
         emit({ type: "status", orb: "looking", label: "Looking around" });
@@ -389,6 +399,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     if (res.text) emit({ type: "text", delta: "\n\n" });
     messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.length ? res.toolCalls : undefined });
     if (!res.toolCalls.length) {
+      if (computerAssessmentPending) {
+        messages.push({ role: "system", content: "A desktop action was just performed. Do not finish the task or claim success yet. Call computer_inspect to obtain a fresh observation and verify the result." });
+        continue;
+      }
       emit({ type: "status", orb: "done", label: "Done" });
       return;
     }
