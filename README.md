@@ -1,53 +1,137 @@
 # Kernel Axiom
 
-A local-first AI assistant with a white interface and the original tan-square blue-bot logo. Chats and notes stay on-device. Model requests and approved app text go to your selected provider. API keys use Electron safeStorage on desktop and memory only in the browser.
+**A local-first AI assistant for understanding and working with your desktop.**
 
-## Run on Windows
+Kernel Axiom brings model-powered chat, a personal workspace, and approval-gated Windows computer interaction into one desktop application. It is designed around a simple principle: the user stays in control of their data and every consequential computer action.
 
-Install Node.js 24 and Bun:
+> **Project status:** Experimental, Windows-first desktop software. Computer interaction and command execution can affect real files and applications. Review every approval request and keep backups of important data.
+
+## What it does today
+
+- **Local-first conversations and notes.** Chats, tasks, memory notes, and settings are stored in the browser's IndexedDB database through Dexie.
+- **Bring your own model.** Select from supported providers and compatible endpoints. Provider requests are sent to the provider you configure.
+- **Desktop credential handling.** On Electron, API keys are protected with Electron `safeStorage`; in a normal browser session, keys are held in memory only.
+- **Windows computer interaction.** The desktop app can inspect Windows accessibility information and, with approval, click, type text, use keyboard shortcuts, and scroll.
+- **Workspace tools.** Choose a folder for file operations and code/command tasks. File APIs validate paths against that workspace.
+- **User-controlled actions.** Risky agent tools request approval before execution. Computer observations expire and are consumed by one action; stopping the session revokes access.
+
+## What it is not yet
+
+Kernel Axiom is not yet a continuous live-video computer agent, a multi-agent research framework, or a cross-platform computer-control runtime. Its current computer interaction is accessibility-based rather than screenshot-based. macOS support and isolated command execution are future work, not current capabilities.
+
+The project takes inspiration from research into computer-use agents and real-time desktop assistance, including NVIDIA NOCA and OpenAI Skydive. Kernel Axiom is an independent project and is not affiliated with or endorsed by either organization.
+
+## Screenshots and product direction
+
+The product is being developed toward a desktop assistant that can understand a task, plan a sequence, act with permission, and verify the result. See [the architecture](docs/architecture.md), [security model](docs/security.md), and [roadmap](docs/roadmap.md) for the current design and planned work.
+
+## Quick start
+
+### Requirements
+
+- Windows 10/11 for the current Electron computer-control experience.
+- Node.js 24.
+- Bun.
+
+### Install and run
 
 ```powershell
 bun install --frozen-lockfile
 bun run dev
-# In a second terminal:
+```
+
+In a second terminal:
+
+```powershell
 bun run electron:dev
 ```
 
 Complete onboarding, then open **PC setup** in the top bar:
 
-1. Choose a model and enter your key if required. **Test connection** makes one small model request and verifies tool calling without executing an action. Save the model.
+1. Choose a model and enter an API key if required. **Test connection** sends a small model request and checks tool calling without executing an action.
 2. Choose a workspace folder for file tasks.
-3. Click **Enable PC control** and accept the native session permission dialog.
-4. Open Notepad, then ask: "Inspect Notepad and type Hello from Axiom." Approve each action and review its result.
+3. Select **Enable PC control** and accept the native session permission dialog.
+4. Open Notepad and try: “Inspect Notepad and type Hello from Axiom.” Review and approve each proposed action.
 
-The free model and Kernel AI need a working hosted backend and available provider quota; they are not bundled offline models. For local inference, select Ollama and an installed tool-capable model. Configure Ollama origins for `app://kernel` and `http://localhost:8080`. OpenAI-compatible endpoints are configurable. Demo mode cannot enable PC control.
+The free model and Kernel AI require a working hosted backend and available provider quota; they are not bundled offline models. For local inference, select Ollama and an installed tool-capable model. Configure Ollama origins for `app://kernel` and `http://localhost:8080`. OpenAI-compatible endpoints can also be configured. Demo mode cannot enable PC control.
 
-## PC control
+## Computer interaction and safety
 
-Windows Electron app only. The website cannot control your PC. Supported actions: inspect Windows accessibility labels and controls, click, type Unicode text, use keyboard shortcuts, and scroll. This is accessibility-based, not screenshot vision. Canvas apps and some browser content may not expose controls. The agent inspects again after each action to verify the result.
+- Computer interaction is currently supported only in the Windows Electron app. The website cannot control your PC.
+- The agent reads Windows accessibility labels and controls; this is not screenshot vision. Canvas-based apps and some browser content may not expose useful controls.
+- Inspection may send visible application text to your selected model provider after approval. Do not approve inspection when sensitive information is visible unless you intend to share it.
+- Password fields, elevated applications, and Windows security prompts require manual interaction.
+- **Stop PC**, the tray menu, or **Ctrl+Alt+Escape** revoke computer access and terminate the automation helper. Input already delivered to another application cannot be undone.
+- Observations expire after two minutes and authorize one action. The native helper validates the target window, bounds, and foreground focus.
+- Workspace file APIs reject paths that resolve outside the selected folder, including through links.
+- **Important limitation:** shell commands are not sandboxed. The workspace is their starting directory, not an operating-system security boundary. Only run commands you understand and explicitly approve.
 
-Each inspection/action asks for approval. Inspection sends visible app text to your model, potentially including sensitive text outside password fields. Password fields, elevated apps and Windows security prompts require manual interaction. Axiom briefly hides during approved inspection/input, then returns for the next approval.
+Read the [security model and threat boundaries](docs/security.md) before enabling computer interaction.
 
-**Stop PC**, the tray menu, or **Ctrl+Alt+Escape** revoke access and terminate the automation helper. Already-delivered input cannot be undone. Closing/reloading Axiom revokes access. If the emergency shortcut cannot register, PC control stays disabled.
+## Development
 
-Observations expire after two minutes and authorize one action. The native helper validates window identity, bounds and foreground focus. All arguments travel as JSON on stdin, never as interpolated PowerShell source. App content is untrusted data, not authorization.
+Common commands:
 
-File APIs validate workspace paths. **Shell commands are not sandboxed**: the workspace is their starting directory, not an OS security boundary. Review command approvals carefully.
+| Command | Purpose |
+| --- | --- |
+| `bun run dev` | Start the web development server |
+| `bun run electron:dev` | Start the Electron desktop app |
+| `bun run test` | Run the Vitest suite |
+| `bun run test:computer` | Run native computer-policy and API-proxy tests |
+| `bun run lint` | Run ESLint |
+| `bunx tsc --noEmit` | Type-check the web application |
+| `bunx tsc -p tsconfig.electron.json` | Type-check Electron code |
+| `bun run build` | Build the web application |
+| `bun run electron:build` | Build the desktop application and Windows installer |
 
-## Build and verify
+Before submitting a change, run the relevant tests and type checks. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-```powershell
-bun run test:computer
-bun run test
-bunx tsc --noEmit
-bunx tsc -p tsconfig.electron.json
-bun run electron:build
+## Repository map
+
+```text
+.
+├── electron/                 # Electron main process, preload, native desktop APIs
+├── public/                   # Static public assets
+├── scripts/                  # Desktop build and installer scripts
+├── src/
+│   ├── routes/               # App routes and server/API routes
+│   ├── components/           # React UI components
+│   ├── lib/kernel/            # Agent, model client, local database, bridge and types
+│   └── ...                   # App entry points, styles and assets
+├── docs/                     # Architecture, security and roadmap documentation
+├── .github/                  # Issue and pull-request templates
+├── AGENTS.md                 # Repository-specific engineering rules
+└── README.md
 ```
 
-The build prepares desktop icons from `src/assets/kernel-logo.png`, copies the native helper outside ASAR, builds the SPA, and creates an unsigned Windows x64 installer in `release/`. Windows may display a SmartScreen warning for unsigned builds.
+The map highlights the main boundaries; consult the source tree for the complete file layout.
 
-**Desktop checks** in GitHub Actions uploads an installer artifact for pull requests and manual runs. A `v*` tag runs the release workflow and publishes installer/update files. The existing `/download` ZIP is an older build, not the new PC-control installer.
+## Privacy overview
 
-Desktop built-in API calls use a same-origin Electron proxy to `https://kernel-axiom.vercel.app`. Override `VITE_KERNEL_REMOTE_URL` at build time for another HTTPS backend. The proxy preserves streaming and cancellation without forwarding browser cookies or keys. The backend supplies its server-side gateway credentials; no secrets belong in this repository.
+Kernel Axiom is local-first, not fully offline. Conversation and note data are stored locally by default, but model prompts are sent to the provider you select. Approved computer inspection can also send visible app text to that provider. Hosted backend features may process requests on their server. Review the provider and backend privacy terms before using sensitive information.
 
-Before release, smoke-test the packaged app: onboarding, model connection, enable/cancel, Notepad inspection and Unicode typing, click/scroll, denied approval, stop while awaiting approval, emergency shortcut, reload, workspace selection, tray and title-bar controls.
+API keys must never be committed to this repository, placed in browser storage, or included in issue reports.
+
+## Roadmap
+
+The planned direction is to evolve the current Windows-first app into a more capable computer-use system through:
+
+1. Stronger perception and task-state verification.
+2. A planner / executor / assessor architecture with inspectable execution traces.
+3. Explicitly isolated execution and tighter permission boundaries.
+4. A richer real-time desktop interaction layer, with user interruption taking priority.
+5. Cross-platform support after the runtime boundaries are ready.
+
+These are goals, not claims about features already shipped. See [ROADMAP.md](docs/roadmap.md).
+
+## Contributing
+
+Bug reports, security reports, documentation improvements, and code contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+**No open-source license has been selected for this repository yet.** Until a license is added, do not assume you have permission to redistribute, modify, or use this code outside the rights granted by applicable law. See [the licensing note](docs/licensing.md).
+
+---
+
+Kernel Axiom is an independent project. Product names and marks belonging to other organizations remain the property of their respective owners.
