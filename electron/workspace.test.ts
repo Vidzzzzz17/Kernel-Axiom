@@ -27,11 +27,10 @@ describe("desktop safe folder", () => {
   it("refuses everything until a folder is chosen", () => {
     expect(() => resolveInWorkspace(null, "a")).toThrow(/Choose a workspace/);
   });
-  it("runs JavaScript and shell commands inside the folder", async () => {
+  it("runs JavaScript with a direct process argument and refuses unsandboxed shell commands", async () => {
     const r = await ws.run("console.log(process.cwd())", "javascript");
     expect(fs.realpathSync.native(r.stdout.trim())).toBe(fs.realpathSync.native(root));
-    const c = await ws.cmd("echo hi");
-    expect(c.stdout.trim()).toBe("hi");
+    await expect(ws.cmd("echo hi")).rejects.toThrow(/disabled until an isolated execution runtime/);
   });
 });
 
