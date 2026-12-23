@@ -1,19 +1,9 @@
-# Licensing status
+# Licensing
 
-No license has been selected or granted for this repository yet.
+Kernel Axiom is licensed under the **Apache License, Version 2.0**. The complete license text is in the repository root at [LICENSE](../LICENSE).
 
-A public GitHub repository is not automatically open source. Until the project owner chooses and adds a license, contributors and users should not assume permission to redistribute, modify, sublicense, or use the code beyond rights provided by applicable law.
+The Apache-2.0 license permits use, modification, and distribution subject to its terms. It includes an express patent license and conditions for redistribution, notices, and contributions. It does not grant rights to project trademarks.
 
-## Decision required
+Before distributing a build, review the licenses and notices of bundled dependencies, fonts, icons, models, and other third-party assets. The repository's license does not replace those separate terms.
 
-The project owner should choose a license after considering the intended distribution model and ownership of all included code and assets.
-
-Common options include:
-
-- **MIT:** short and permissive, with minimal conditions.
-- **Apache License 2.0:** permissive and includes an express patent license and patent-related termination terms.
-- **GPL-3.0:** requires distribution of covered derivative works under the same license when its conditions apply.
-
-These options have different legal effects. This note is not legal advice. Before adding a license, confirm that the project owner has the right to license the code and that third-party assets and dependencies are compatible.
-
-Do not add a license file or license badge until the owner has made that decision.
+This documentation is not legal advice. The project owner should confirm that all code and assets included in the licensed work may be distributed under the stated terms.
