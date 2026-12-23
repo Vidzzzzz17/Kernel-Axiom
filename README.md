@@ -4,7 +4,7 @@
 
 Kernel Axiom brings model-powered chat, a personal workspace, and approval-gated Windows computer interaction into one desktop application. It is designed around a simple principle: the user stays in control of their data and every consequential computer action.
 
-> **Project status:** Experimental, Windows-first desktop software. Computer interaction and command execution can affect real files and applications. Review every approval request and keep backups of important data.
+> **Project status:** Experimental, Windows-first desktop software. Computer interaction and user-invoked code execution can affect real files and applications. Review every approval request and keep backups of important data.
 
 ## What it does today
 
