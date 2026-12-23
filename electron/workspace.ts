@@ -52,5 +52,9 @@ export const workspaceApi = (getRoot: () => string | null) => ({
     // JS runs on the app's own runtime, so Node does not need to be installed separately.
     return runProcess(cmd, [py ? "-c" : "-e", String(code)], resolveInWorkspace(getRoot(), "."), 60_000, py ? {} : { ELECTRON_RUN_AS_NODE: "1" });
   },
-  // Arbitrary shell commands run with the full privileges of the desktop user.\n  // Keep this capability closed until an OS-enforced isolated runner exists.\n  cmd: async (_command: string): Promise<RunResult> => {\n    throw new Error("Shell command execution is disabled until an isolated execution runtime is available.");\n  },
+  // Arbitrary shell commands run with the full privileges of the desktop user.
+  // Keep this capability closed until an OS-enforced isolated runner exists.
+  cmd: async (_command: string): Promise<RunResult> => {
+    throw new Error("Shell command execution is disabled until an isolated execution runtime is available.");
+  },
 });
