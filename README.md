@@ -23,7 +23,7 @@ The project takes inspiration from research into computer-use agents and real-ti
 
 ## Screenshots and product direction
 
-The product is being developed toward a desktop assistant that can understand a task, plan a sequence, act with permission, and verify the result. See [the architecture](docs/architecture.md), [security model](docs/security.md), and [roadmap](docs/roadmap.md) for the current design and planned work.
+The agent now validates bounded plans before tool execution and requires a fresh desktop inspection after each successful computer action. These controls improve task discipline; they do not establish full visual understanding or guarantee task success. See [the architecture](docs/architecture.md), [security model](docs/security.md), and [roadmap](docs/roadmap.md) for the current design and planned work.
 
 ## Quick start
 
@@ -64,7 +64,7 @@ The free model and Kernel AI require a working hosted backend and available prov
 - **Stop PC**, the tray menu, or **Ctrl+Alt+Escape** revoke computer access and terminate the automation helper. Input already delivered to another application cannot be undone.
 - Observations expire after two minutes and authorize one action. The native helper validates the target window, bounds, and foreground focus.
 - Workspace file APIs reject paths that resolve outside the selected folder, including through links.
-- **Important limitation:** shell commands are not sandboxed. The workspace is their starting directory, not an operating-system security boundary. Only run commands you understand and explicitly approve.
+- **Shell execution is disabled:** Axiom no longer exposes arbitrary shell commands to the agent. It will remain disabled until an OS-enforced isolated execution runtime is implemented and tested. The current workspace folder is not a security boundary for code execution.
 
 Read the [security model and threat boundaries](docs/security.md) before enabling computer interaction.
 
