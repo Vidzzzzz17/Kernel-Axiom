@@ -130,7 +130,7 @@ Bug reports, security reports, documentation improvements, and code contribution
 
 ## License
 
-**No open-source license has been selected for this repository yet.** Until a license is added, do not assume you have permission to redistribute, modify, or use this code outside the rights granted by applicable law. See [the licensing note](docs/licensing.md).
+Kernel Axiom is licensed under the [Apache License, Version 2.0](LICENSE). You may obtain a copy of the License at https://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in writing, software distributed under the License is provided on an “AS IS” BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND. See [NOTICE](NOTICE) for project attribution and third-party notices.
 
 ---
 
