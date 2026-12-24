@@ -256,7 +256,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       const actionName = name.slice("computer_".length);
       if (!["inspect", "visual_inspect", "visual_click", "click", "type", "key", "scroll"].includes(actionName)) return "Unknown computer tool.";
       const action = actionName === "inspect" || actionName === "visual_inspect" ? { action: "inspect", ...(s(a["windowId"]) ? { windowId: s(a["windowId"]) } : {}), ...(actionName === "visual_inspect" ? { visual: true } : {}) } : { ...a, action: actionName };
-      const preview = actionName === "inspect"
+      const preview = actionName === "visual_click"\n        ? `Click the visual target described as: ${s(a.targetDescription)}\\nScreenshot coordinates: (${String(a.x)}, ${String(a.y)}).`\n        : actionName === "inspect"
         ? `Read visible app names, labels and controls and send that text to ${settings.provider}/${settings.model}. Password fields are excluded. Other sensitive visible text may be included.`
         : actionName === "visual_inspect"
           ? `Capture the selected app window, black out password controls exposed by Windows accessibility, and send the screenshot to ${settings.provider}/${settings.model}. Other sensitive visible information may remain in the image.`
