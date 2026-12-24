@@ -61,6 +61,7 @@ describe("agent runtime policy", () => {
     expect(toolRequiresComputerAssessment("write_file", true)).toBe(true);
     expect(toolRequiresComputerAssessment("computer_inspect", true)).toBe(false);
     expect(toolRequiresComputerAssessment("computer_visual_inspect", true)).toBe(false);
+    expect(toolRequiresComputerAssessment("computer_visual_click", true)).toBe(true);
     expect(toolRequiresComputerAssessment("computer_click", false)).toBe(false);
   });
 });
