@@ -126,7 +126,7 @@ if ($request.action -eq 'inspect') {
   if ($request.visual -eq $true) {
     $width = [int]($target.right - $target.left)
     $height = [int]($target.bottom - $target.top)
-    if ($width -lt 1 -or $height -lt 1 -or $width -gt 12000 -or $height -gt 12000) { throw 'Target window dimensions are outside the supported capture range.' }
+    if ($width -lt 1 -or $height -lt 1 -or $width -gt 12000 -or $height -gt 12000 -or ($width * $height) -gt 20000000) { throw 'Target window dimensions are outside the supported capture range.' }
     $bitmap = New-Object System.Drawing.Bitmap($width, $height)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $hdc = $graphics.GetHdc()
