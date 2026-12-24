@@ -18,6 +18,7 @@ export interface Step {
   status: StepStatus;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
+  attempts?: number | undefined;
 }
 
 export interface ApprovalRequest {
