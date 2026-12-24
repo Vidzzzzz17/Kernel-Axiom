@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
-import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
+import { resolveBase, streamChat, type ToolDef, type WireContentPart, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
@@ -175,6 +175,7 @@ const str = { type: "string" };
 const integer = { type: "integer" };
 const COMPUTER_TOOLS = [
   fn("computer_inspect", "Read visible Windows app controls and window IDs. Requires approval to share app text with the model. Pass an empty windowId to inspect the foreground app. Returns a single-use snapshotId; always inspect again after each action. Custom canvas controls may be unavailable.", { windowId: str }, ["windowId"]),
+  fn("computer_visual_inspect", "Capture the selected Windows app window and send the screenshot to the configured model for visual understanding. Use only when accessibility labels are insufficient or the task needs visual layout recognition. Requires separate approval. Password controls exposed by Windows accessibility are blacked out; other visible sensitive information may remain.", { windowId: str }, ["windowId"]),
   fn("computer_click", "Click a control using physical-pixel coordinates from the latest inspection. Requires approval.", { snapshotId: str, x: integer, y: integer, button: { type: "string", enum: ["left", "right"] }, count: { type: "integer", enum: [1, 2] } }, ["snapshotId", "x", "y", "button", "count"]),
   fn("computer_type", "Type up to 1000 characters into the focused control of the inspected app. Requires approval. Never type passwords.", { snapshotId: str, text: str }, ["snapshotId", "text"]),
   fn("computer_key", "Press a shortcut in the inspected app: modifiers CTRL, ALT, SHIFT, WIN plus one key A-Z, 0-9, F1-F12, ENTER, TAB, ESC, BACKSPACE, DELETE, SPACE, arrows, HOME, END, PAGEUP, PAGEDOWN. Requires approval.", { snapshotId: str, keys: { type: "array", items: str } }, ["snapshotId", "keys"]),
@@ -219,6 +220,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let planAccepted = false;
   let planSteps: Step[] = [];
   let computerAssessmentPending = false;
+  let pendingVisualImage: WireContentPart | null = null;
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
   const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
@@ -248,22 +250,29 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
       const actionName = name.slice("computer_".length);
-      if (!["inspect", "click", "type", "key", "scroll"].includes(actionName)) return "Unknown computer tool.";
-      const action = actionName === "inspect" ? { action: "inspect", ...(s(a["windowId"]) ? { windowId: s(a["windowId"]) } : {}) } : { ...a, action: actionName };
+      if (!["inspect", "visual_inspect", "click", "type", "key", "scroll"].includes(actionName)) return "Unknown computer tool.";
+      const action = actionName === "inspect" || actionName === "visual_inspect" ? { action: "inspect", ...(s(a["windowId"]) ? { windowId: s(a["windowId"]) } : {}), ...(actionName === "visual_inspect" ? { visual: true } : {}) } : { ...a, action: actionName };
       const preview = actionName === "inspect"
         ? `Read visible app names, labels and controls and send that text to ${settings.provider}/${settings.model}. Password fields are excluded. Other sensitive visible text may be included.`
-        : JSON.stringify(action, null, 2);
+        : actionName === "visual_inspect"
+          ? `Capture the selected app window, black out password controls exposed by Windows accessibility, and send the screenshot to ${settings.provider}/${settings.model}. Other sensitive visible information may remain in the image.`
+          : JSON.stringify(action, null, 2);
       if (!(await approve({ kind: "send-data", title: actionName === "inspect" ? "Inspect Windows apps" : `PC control: ${actionName}`, preview }))) return "The user denied this computer action. Do not retry it through another tool.";
       signal.throwIfAborted();
       const step = st.start(`PC: ${actionName}`);
       try {
         const result = await computer.execute(action);
         signal.throwIfAborted();
-        if (actionName === "inspect") computerAssessmentPending = false;
+        if (actionName === "inspect" || actionName === "visual_inspect") computerAssessmentPending = false;
         else computerAssessmentPending = true;
+        const safeResult = { ...result };
+        if (actionName === "visual_inspect" && typeof safeResult.screenshotDataUrl === "string") {
+          pendingVisualImage = { type: "image_url", image_url: { url: safeResult.screenshotDataUrl, detail: "high" } };
+          delete safeResult.screenshotDataUrl;
+        }
         st.finish(step);
-        emit({ type: "workspace", patch: { code: JSON.stringify(result, null, 2), status: `PC: ${actionName}` } });
-        return JSON.stringify(result);
+        emit({ type: "workspace", patch: { code: JSON.stringify(safeResult, null, 2), status: `PC: ${actionName}` } });
+        return JSON.stringify(safeResult);
       } catch (error) {
         signal.throwIfAborted();
         st.finish(step, { status: "failed" });
