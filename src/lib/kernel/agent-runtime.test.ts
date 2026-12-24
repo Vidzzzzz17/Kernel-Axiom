@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_AGENT_PLAN_STEPS, MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, transitionPlanStep, validateAgentPlan } from "./agent-runtime";
+import { MAX_AGENT_PLAN_STEPS, MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, toolRequiresDeliveredComputerObservation, transitionPlanStep, validateAgentPlan } from "./agent-runtime";
 import type { Step } from "./types";
 
 const plan = (): Step[] => [
@@ -64,4 +64,14 @@ describe("agent runtime policy", () => {
     expect(toolRequiresComputerAssessment("computer_visual_click", true)).toBe(true);
     expect(toolRequiresComputerAssessment("computer_click", false)).toBe(false);
   });
+  it("does not allow a computer action until a fresh observation has reached a separate model turn", () => {
+    expect(toolRequiresDeliveredComputerObservation("computer_click", true)).toBe(true);
+    expect(toolRequiresDeliveredComputerObservation("computer_visual_click", true)).toBe(true);
+    expect(toolRequiresDeliveredComputerObservation("computer_type", true)).toBe(true);
+    expect(toolRequiresDeliveredComputerObservation("computer_inspect", true)).toBe(false);
+    expect(toolRequiresDeliveredComputerObservation("computer_visual_inspect", true)).toBe(false);
+    expect(toolRequiresDeliveredComputerObservation("computer_click", false)).toBe(false);
+    expect(toolRequiresDeliveredComputerObservation("write_file", true)).toBe(false);
+  });
+
 });
