@@ -69,5 +69,5 @@ export function transitionPlanStep(
  * before the agent can use another tool. Sending input is not proof of success.
  */
 export function toolRequiresComputerAssessment(toolName: string, assessmentPending: boolean): boolean {
-  return assessmentPending && toolName !== "computer_inspect";
+  return assessmentPending && toolName !== "computer_inspect" && toolName !== "computer_visual_inspect";
 }
