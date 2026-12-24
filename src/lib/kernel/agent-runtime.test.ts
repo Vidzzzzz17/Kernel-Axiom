@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { MAX_AGENT_PLAN_STEPS, toolRequiresComputerAssessment, validateAgentPlan } from "./agent-runtime";
+import { MAX_AGENT_PLAN_STEPS, MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, transitionPlanStep, validateAgentPlan } from "./agent-runtime";
+import type { Step } from "./types";
+
+const plan = (): Step[] => [
+  { id: "1", title: "Inspect", status: "pending" },
+  { id: "2", title: "Make change", status: "pending" },
+];
 
 describe("agent runtime policy", () => {
   it("accepts a bounded, normalized plan", () => {
     expect(validateAgentPlan(["  Inspect the app  ", "Make the requested change\n", "Verify the result"])).toEqual({
-      ok: true,
-      steps: ["Inspect the app", "Make the requested change", "Verify the result"],
+      ok: true, steps: ["Inspect the app", "Make the requested change", "Verify the result"],
     });
   });
 
@@ -18,9 +23,37 @@ describe("agent runtime policy", () => {
   });
 
   it("requires a plan before tools can execute", () => {
-    // The caller owns this state; validation rejects malformed plans rather
-    // than granting capabilities based on model-generated text.
     expect(validateAgentPlan({ steps: ["run something"] }).ok).toBe(false);
+  });
+
+  it("enforces sequential plan progress and rejects skipping ahead", () => {
+    expect(transitionPlanStep(plan(), 2, "start").ok).toBe(false);
+    const started = transitionPlanStep(plan(), 1, "start", 10);
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    expect(started.steps[0]).toMatchObject({ status: "running", startedAt: 10, attempts: 1 });
+    expect(transitionPlanStep(started.steps, 1, "complete", 20)).toMatchObject({
+      ok: true, steps: [{ status: "done", endedAt: 20 }, { status: "pending" }],
+    });
+  });
+
+  it("allows bounded retries after failure and prevents retry-limit bypass", () => {
+    let steps = plan();
+    for (let attempt = 1; attempt <= MAX_PLAN_STEP_ATTEMPTS; attempt++) {
+      const started = transitionPlanStep(steps, 1, "start", attempt * 10);
+      expect(started.ok).toBe(true);
+      if (!started.ok) return;
+      const failed = transitionPlanStep(started.steps, 1, "fail", attempt * 10 + 1);
+      expect(failed.ok).toBe(true);
+      if (!failed.ok) return;
+      steps = failed.steps;
+    }
+    expect(transitionPlanStep(steps, 1, "start").ok).toBe(false);
+  });
+
+  it("requires an active step before completion or failure", () => {
+    expect(transitionPlanStep(plan(), 1, "complete").ok).toBe(false);
+    expect(transitionPlanStep(plan(), 1, "fail").ok).toBe(false);
   });
 
   it("blocks every tool except a fresh inspection while computer verification is pending", () => {
