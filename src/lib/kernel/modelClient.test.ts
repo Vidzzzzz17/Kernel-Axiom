@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamChat, type Settings } from "./modelClient";
+import { streamChat } from "./modelClient";
+import type { Settings } from "./types";
 
 describe("multimodal model messages", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("preserves approved image content in the OpenAI-compatible request", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(
       `data: ${JSON.stringify({ choices: [{ delta: { content: "I can see the window." } }] })}\n\ndata: [DONE]\n\n`,
       { status: 200, headers: { "Content-Type": "text/event-stream" } },
     ));
@@ -24,7 +25,7 @@ describe("multimodal model messages", () => {
       onToken: () => undefined,
     });
     expect(result.text).toBe("I can see the window.");
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    const body = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string);
     expect(body.messages[1].content[1]).toEqual(image);
   });
 });
