@@ -24,7 +24,7 @@ export function validateAgentPlan(value: unknown): AgentPlanValidation {
   const steps: string[] = [];
   for (const item of value) {
     if (typeof item !== "string") return { ok: false, error: "Every plan step must be text." };
-    const step = item.replace(/\\s+/g, " ").trim();
+    const step = item.replace(/\s+/g, " ").trim();
     if (!step || step.length > MAX_AGENT_PLAN_STEP_LENGTH) {
       return { ok: false, error: `Each step must contain 1–${MAX_AGENT_PLAN_STEP_LENGTH} characters.` };
     }
