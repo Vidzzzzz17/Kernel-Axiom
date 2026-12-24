@@ -438,7 +438,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         messages.push({ role: "system", content: "A desktop action was just performed. Do not finish the task or claim success yet. Call computer_inspect to obtain a fresh observation and verify the result." });
         continue;
       }
-      if (planSteps.some((step) => step.status === "pending")) {
+      if (planSteps.some((step) => step.status === "pending") && !planSteps.some((step) => step.status === "failed")) {
         messages.push({ role: "system", content: "The accepted plan still has pending steps. Start the next step, perform it, verify the result, and mark it complete before finishing." });
         continue;
       }
