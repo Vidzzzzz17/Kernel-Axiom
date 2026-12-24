@@ -1,5 +1,5 @@
 export type ComputerAction =
-  | { action: "inspect"; windowId?: string }
+  | { action: "inspect"; windowId?: string; visual?: boolean }
   | { action: "click"; snapshotId: string; x: number; y: number; button: "left" | "right"; count: number }
   | { action: "type"; snapshotId: string; text: string }
   | { action: "key"; snapshotId: string; keys: string[] }
@@ -11,7 +11,8 @@ export function validateComputerAction(value: unknown): ComputerAction {
   const a = value as Record<string, unknown>;
   if (a.action === "inspect") {
     if (a.windowId !== undefined && (typeof a.windowId !== "string" || !/^\d{1,16}$/.test(a.windowId))) throw new Error("Invalid window ID.");
-    return { action: "inspect", ...(a.windowId ? { windowId: a.windowId as string } : {}) };
+    if (a.visual !== undefined && typeof a.visual !== "boolean") throw new Error("Invalid visual inspection option.");
+    return { action: "inspect", ...(a.windowId ? { windowId: a.windowId as string } : {}), ...(a.visual ? { visual: true } : {}) };
   }
   if (typeof a.snapshotId !== "string" || !/^[a-f0-9-]{36}$/.test(a.snapshotId)) throw new Error("Inspect the target app before acting.");
   const snapshotId = a.snapshotId;
