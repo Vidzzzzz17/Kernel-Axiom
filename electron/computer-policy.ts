@@ -1,10 +1,10 @@
 export type ComputerAction =
   | { action: "inspect"; windowId?: string; visual?: boolean }
-  | { action: "click"; snapshotId: string; x: number; y: number; button: "left" | "right"; count: number }
+  | { action: "click"; snapshotId: string; x: number; y: number; button: "left" | "right"; count: number; requireVisualMatch?: boolean; visualTarget?: string; visualConfidence?: "high" | "medium" }
   | { action: "type"; snapshotId: string; text: string }
   | { action: "key"; snapshotId: string; keys: string[] }
   | { action: "scroll"; snapshotId: string; amount: number }
-  | { action: "visual_click"; snapshotId: string; x: number; y: number };
+  | { action: "visual_click"; snapshotId: string; x: number; y: number; targetDescription: string; confidence: "high" | "medium" };
 
 const keys = new Set(["CTRL", "ALT", "SHIFT", "WIN", "ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "SPACE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "PAGEUP", "PAGEDOWN", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`)]);
 export function validateComputerAction(value: unknown): ComputerAction {
@@ -18,9 +18,12 @@ export function validateComputerAction(value: unknown): ComputerAction {
   if (typeof a.snapshotId !== "string" || !/^[a-f0-9-]{36}$/.test(a.snapshotId)) throw new Error("Inspect the target app before acting.");
   const snapshotId = a.snapshotId;
   switch (a.action) {
-    case "visual_click":
+    case "visual_click": {
       if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || (a.x as number) < 0 || (a.y as number) < 0 || (a.x as number) > 1280 || (a.y as number) > 900) throw new Error("Visual click coordinates must be inside the captured image.");
-      return { action: "visual_click", snapshotId, x: a.x as number, y: a.y as number };
+      if (typeof a.targetDescription !== "string" || !a.targetDescription.trim() || a.targetDescription.length > 160) throw new Error("Describe the visual target in 1–160 characters.");
+      if (a.confidence !== "high" && a.confidence !== "medium") throw new Error("Visual target confidence is too low or missing. Inspect again; do not guess.");
+      return { action: "visual_click", snapshotId, x: a.x as number, y: a.y as number, targetDescription: a.targetDescription.trim(), confidence: a.confidence };
+    }
     case "click":
       if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || Math.abs(a.x as number) > 100000 || Math.abs(a.y as number) > 100000 || !["left", "right"].includes(a.button as string) || ![1, 2].includes(a.count as number)) throw new Error("Invalid click.");
       return { action: "click", snapshotId, x: a.x as number, y: a.y as number, button: a.button as "left" | "right", count: a.count as number };
@@ -55,7 +58,7 @@ export function mapVisualClickToWindow(
   if (action.x >= width || action.y >= height) throw new Error("Visual click is outside the captured image.");
   const x = Math.min(right - 1, left + Math.round(action.x * (right - left) / width));
   const y = Math.min(bottom - 1, top + Math.round(action.y * (bottom - top) / height));
-  return { action: "click", snapshotId: action.snapshotId, x, y, button: "left", count: 1 };
+  return { action: "click", snapshotId: action.snapshotId, x, y, button: "left", count: 1, requireVisualMatch: true, visualTarget: action.targetDescription, visualConfidence: action.confidence };
 }
 
 /** A revoked or expired observation can never authorize a later action. */
