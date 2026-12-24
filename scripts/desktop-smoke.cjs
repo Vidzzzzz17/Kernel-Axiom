@@ -2,9 +2,11 @@
 const { _electron: electron } = require('../.smoke-tools/node_modules/playwright');
 const path = require('node:path');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 (async () => {
+  const parse = spawnSync('powershell.exe', ['-NoProfile', '-Command', "$parseTokens=$null; $parseErrors=$null; [System.Management.Automation.Language.Parser]::ParseFile('electron/computer.ps1',[ref]$parseTokens,[ref]$parseErrors) > $null; if ($parseErrors.Count) { $parseErrors | ForEach-Object { Write-Error $_ }; exit 1 }"] , { encoding: 'utf8' });
+  if (parse.status !== 0) throw new Error('Windows computer helper has PowerShell syntax errors: ' + (parse.stderr || parse.stdout));
   const app = await electron.launch({
     executablePath: path.resolve('release/win-unpacked/Kernel Axiom.exe'),
     timeout: 60000,
@@ -26,7 +28,7 @@ const { spawn } = require('node:child_process');
     const modal = page.getByRole('dialog', { name: 'Set up your assistant' });
     await modal.waitFor();
     if (!await modal.getByRole('button', { name: 'Enable PC control' }).isDisabled()) throw new Error('Demo mode must not enable PC control');
-    await modal.getByRole('button', { name: 'Local (Ollama)', exact: true }).click();
+    await modal.locator('select').first().selectOption('ollama');
     await modal.getByRole('button', { name: 'Save', exact: true }).click();
     await modal.getByText('Model saved.', { exact: true }).waitFor();
     if (!await modal.getByRole('button', { name: 'Enable PC control' }).isEnabled()) throw new Error('Desktop bridge is not available');
@@ -38,7 +40,7 @@ const { spawn } = require('node:child_process');
     await page.getByRole('heading', { name: 'What should we work on?' }).waitFor();
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('dialog', { name: 'Set up your assistant' }).waitFor();
-    if (!await page.getByRole('button', { name: 'Local (Ollama)', exact: true }).getAttribute('aria-pressed').then(value => value === 'true')) throw new Error('Saved model was not restored');
+    if (await page.getByRole('dialog', { name: 'Set up your assistant' }).locator('select').first().inputValue() !== 'ollama') throw new Error('Saved model was not restored');
     await page.keyboard.press('Escape');
     if (errors.length) throw new Error('Renderer errors: ' + errors.join('; '));
     // Native permission is stubbed only in this isolated test process. Production
@@ -66,12 +68,18 @@ const { spawn } = require('node:child_process');
     const target = listing.windows.find(window => window.title === 'Axiom Automation Fixture');
     if (!target) throw new Error('Fixture was not found by native inspection: ' + JSON.stringify({ exitCode: fixture.exitCode, listing }));
     const inspect = () => act({ action: 'inspect', windowId: target.windowId });
-    let snapshot = await inspect();
-    const button = snapshot.controls.find(control => control.name === 'Fixture click');
+    const visualSnapshot = await act({ action: 'inspect', windowId: target.windowId, visual: true });
+    if (typeof visualSnapshot.screenshotDataUrl !== 'string' || !visualSnapshot.screenshotDataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('Visual inspection did not return a JPEG screenshot');
+    if (visualSnapshot.screenshotDataUrl.length > 1000000) throw new Error('Visual screenshot exceeded the native helper output limit');
+    const button = visualSnapshot.controls.find(control => control.name === 'Fixture click');
     if (!button) throw new Error('Native accessibility controls were not returned');
-    await act({ action: 'click', snapshotId: snapshot.snapshotId, x: button.x, y: button.y, button: 'left', count: 1 });
-    snapshot = await inspect();
-    if (!snapshot.controls.some(control => control.name === 'Click verified')) throw new Error('Native click was not delivered');
+    const bounds = visualSnapshot.target;
+    const frame = visualSnapshot.visualFrame;
+    const imageX = Math.round((button.x - bounds.left) * frame.width / (bounds.right - bounds.left));
+    const imageY = Math.round((button.y - bounds.top) * frame.height / (bounds.bottom - bounds.top));
+    await act({ action: 'visual_click', snapshotId: visualSnapshot.snapshotId, x: imageX, y: imageY });
+    let snapshot = await inspect();
+    if (!snapshot.controls.some(control => control.name === 'Click verified')) throw new Error('Screenshot-grounded native click was not delivered');
     // Legacy WinForms may expose a generic Pane; its native EDIT class still identifies the field.
     const input = snapshot.controls.find(control => control.type === 'ControlType.Edit' || /EDIT/i.test(control.className));
     if (!input) throw new Error('Fixture text field was not returned: ' + JSON.stringify(snapshot.controls));

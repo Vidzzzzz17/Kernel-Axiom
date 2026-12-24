@@ -46,6 +46,10 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Treating a workspace directory as a security sandbox.
 - Claiming parity with NVIDIA NOCA or OpenAI Skydive without implementing and independently evaluating comparable capabilities.
 
+## Visual computer intelligence — implementation status
+
+The Windows desktop agent now has an explicit, approval-gated visual-inspection tool. It captures only the selected target window, compresses the frame, blacks out password controls exposed by Windows UI Automation, and sends the image to the configured model as multimodal context. The model can click points in that screenshot using a separate approved visual-click action; the native process maps screenshot coordinates to physical window coordinates and rejects points outside the captured frame. A fresh visual inspection can satisfy the post-action assessment gate. A dedicated Windows GitHub Actions workflow now runs policy tests, unit tests, both TypeScript checks, Electron compilation, packaging, PowerShell parsing, and a real screenshot-grounded desktop smoke test on every Phase 2 branch push. This remains one-shot capture, not live video; visual element grounding, confidence scoring, multi-monitor support, screen-change detection, and broad app compatibility remain outstanding.
+
 ## Agent intelligence foundation — implementation status
 
 The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.

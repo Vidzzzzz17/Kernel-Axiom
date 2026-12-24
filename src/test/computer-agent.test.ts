@@ -6,11 +6,14 @@ const mocks = vi.hoisted(() => ({ streamChat: vi.fn(), execute: vi.fn(), stop: v
 vi.mock("../lib/kernel/modelClient", () => ({ streamChat: mocks.streamChat, resolveBase: (s: string) => s }));
 vi.mock("../lib/kernel/db", () => ({
   uid: () => "test-id", writeMemory: vi.fn(),
-  db: { memory: { where: () => ({ startsWith: () => ({ toArray: async () => [] }) }) } },
+  db: { memory: { where: () => ({ startsWith: () => ({ toArray: async () => [] }) }) }, agentTrace: { put: vi.fn(async () => "trace-id"), count: vi.fn(async () => 0), orderBy: () => ({ limit: () => ({ primaryKeys: async () => [] }) }), bulkDelete: vi.fn(async () => 0) } },
 }));
 vi.mock("../lib/kernel/bridge", () => ({ isDesktop: () => true }));
 const settings: Settings = { id: "settings", onboarded: true, provider: "openai", baseUrl: "https://example.invalid/v1", model: "test" };
-const planCall = { id: "plan-1", type: "function", function: { name: "plan", arguments: JSON.stringify({ steps: ["Inspect the target app", "Verify the result"] }) } };
+const planCall = { id: "plan-1", type: "function", function: { name: "plan", arguments: JSON.stringify({ steps: ["Inspect the target app"] }) } };
+const startCall = { id: "start-1", type: "function", function: { name: "start_plan_step", arguments: JSON.stringify({ index: 1 }) } };
+const completeCall = { id: "complete-1", type: "function", function: { name: "complete_plan_step", arguments: JSON.stringify({ index: 1 }) } };
+const visualCall = { id: "visual-1", type: "function", function: { name: "computer_visual_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
 const call = { id: "call-1", type: "function", function: { name: "computer_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
 function input(signal = new AbortController().signal, requestApproval = vi.fn(async () => true)) {
   return { settings, signal, requestApproval, prompt: "Inspect Notepad", history: [], emit: vi.fn(), takeSteer: () => [] };
@@ -20,7 +23,7 @@ beforeEach(() => {
   mocks.status.mockResolvedValue({ supported: true, enabled: true, busy: false });
   mocks.stop.mockResolvedValue({ supported: true, enabled: false, busy: false });
   mocks.execute.mockResolvedValue({ target: { title: "Notepad" }, controls: [] });
-  mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall] }).mockResolvedValueOnce({ text: "", toolCalls: [call] }).mockResolvedValue({ text: "Finished", toolCalls: [] });
+  mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall] }).mockResolvedValueOnce({ text: "", toolCalls: [startCall] }).mockResolvedValueOnce({ text: "", toolCalls: [call] }).mockResolvedValueOnce({ text: "", toolCalls: [completeCall] }).mockResolvedValue({ text: "Finished", toolCalls: [] });
   Object.defineProperty(window, "kernel", { configurable: true, value: { workspace: {}, computer: { status: mocks.status, stop: mocks.stop, execute: mocks.execute } } });
 });
 describe("computer tool approval boundaries", () => {
@@ -28,7 +31,7 @@ describe("computer tool approval boundaries", () => {
     vi.useFakeTimers();
     const request = input();
     request.settings = { ...settings, provider: "opensource" };
-    mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall] }).mockResolvedValueOnce({ text: "Finished", toolCalls: [] });
+    mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall, startCall, completeCall] }).mockResolvedValueOnce({ text: "Finished", toolCalls: [] });
     try {
       const result = runAgent(request);
       await vi.advanceTimersByTimeAsync(44999);
@@ -54,7 +57,20 @@ describe("computer tool approval boundaries", () => {
   it("executes an approved inspection and returns results to the model", async () => {
     await runAgent(input());
     expect(mocks.execute).toHaveBeenCalledWith({ action: "inspect", windowId: "123" });
-    expect(mocks.streamChat.mock.calls[1]![0].messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "tool", content: expect.stringContaining("Notepad") })]));
+    expect(mocks.streamChat.mock.calls[3]![0].messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "tool", content: expect.stringContaining("Notepad") })]));
+  });
+  it("attaches an approved visual inspection image to the next model turn", async () => {
+    mocks.execute.mockResolvedValue({ target: { title: "Notepad" }, controls: [], screenshotDataUrl: "data:image/jpeg;base64,ZmFrZQ==" });
+    mocks.streamChat.mockReset()
+      .mockResolvedValueOnce({ text: "", toolCalls: [planCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [startCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [visualCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [completeCall] })
+      .mockResolvedValue({ text: "Visual result checked.", toolCalls: [] });
+    await runAgent(input());
+    expect(mocks.execute).toHaveBeenCalledWith({ action: "inspect", windowId: "123", visual: true });
+    const nextMessages = mocks.streamChat.mock.calls[3]![0].messages;
+    expect(nextMessages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.arrayContaining([expect.objectContaining({ type: "image_url" })]) })]));
   });
   it("does not offer or execute computer tools when control is disabled", async () => {
     mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
