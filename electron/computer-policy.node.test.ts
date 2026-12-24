@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ComputerSession, validateComputerAction } from "./computer-policy.ts";
+import { ComputerSession, mapVisualClickToWindow, validateComputerAction } from "./computer-policy.ts";
 const id = "12345678-1234-1234-1234-123456789abc";
 test("rejects malformed and executable input", () => {
   for (const action of [null, { action: "shell", command: "calc" }, { action: "inspect", windowId: "1; calc" }, { action: "click", snapshotId: id, x: NaN, y: 1, count: 1, button: "left" }, { action: "type", snapshotId: id, text: "x".repeat(1001) }, { action: "type", snapshotId: id, text: "\u0000" }, { action: "key", snapshotId: id, keys: ["CTRL", "{ENTER}"] }, { action: "key", snapshotId: id, keys: ["CTRL"] }, { action: "scroll", snapshotId: id, amount: 11 }]) assert.throws(() => validateComputerAction(action));
@@ -9,6 +9,16 @@ test("visual inspection is explicit opt-in and rejects malformed flags", () => {
   assert.deepEqual(validateComputerAction({ action: "inspect", visual: true }), { action: "inspect", visual: true });
   assert.deepEqual(validateComputerAction({ action: "inspect" }), { action: "inspect" });
   assert.throws(() => validateComputerAction({ action: "inspect", visual: "yes" }));
+});
+test("maps screenshot coordinates to physical window coordinates and enforces image bounds", () => {
+  const action = validateComputerAction({ action: "visual_click", snapshotId: id, x: 640, y: 450 });
+  assert.deepEqual(mapVisualClickToWindow(action as Extract<typeof action, { action: "visual_click" }>, {
+    left: 100, top: 200, right: 1380, bottom: 1100, visualFrame: { width: 1280, height: 900 },
+  }), { action: "click", snapshotId: id, x: 740, y: 650, button: "left", count: 1 });
+  assert.throws(() => mapVisualClickToWindow({ action: "visual_click", snapshotId: id, x: 1280, y: 10 }, {
+    left: 0, top: 0, right: 1280, bottom: 900, visualFrame: { width: 1280, height: 900 },
+  }));
+  assert.throws(() => mapVisualClickToWindow({ action: "visual_click", snapshotId: id, x: 10, y: 10 }, { left: 0, top: 0, right: 10, bottom: 10 }));
 });
 test("preserves literal user text without turning it into shell source", () => {
   const text = "नमस्ते $HOME $(calc) `quotes`\nhello";
