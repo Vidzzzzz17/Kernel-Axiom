@@ -10,8 +10,13 @@ test("visual inspection is explicit opt-in and rejects malformed flags", () => {
   assert.deepEqual(validateComputerAction({ action: "inspect" }), { action: "inspect" });
   assert.throws(() => validateComputerAction({ action: "inspect", visual: "yes" }));
 });
+test("rejects visual clicks with missing targets or low confidence", () => {
+  assert.throws(() => validateComputerAction({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "Save", confidence: "low" }));
+  assert.throws(() => validateComputerAction({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "", confidence: "high" }));
+  assert.throws(() => validateComputerAction({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "x".repeat(161), confidence: "high" }));
+});
 test("maps screenshot coordinates to physical window coordinates and enforces image bounds", () => {
-  const action = validateComputerAction({ action: "visual_click", snapshotId: id, x: 640, y: 450 });
+  const action = validateComputerAction({ action: "visual_click", snapshotId: id, x: 640, y: 450, targetDescription: "Save button", confidence: "high" });
   assert.deepEqual(mapVisualClickToWindow(action as Extract<typeof action, { action: "visual_click" }>, {
     left: 100, top: 200, right: 1380, bottom: 1100, visualFrame: { width: 1280, height: 900 },
   }), { action: "click", snapshotId: id, x: 740, y: 650, button: "left", count: 1 });
