@@ -19,7 +19,7 @@ const { spawn } = require('node:child_process');
     page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
     page.on('requestfailed', request => console.error('Request failed:', request.url(), request.failure()));
     await page.getByRole('button', { name: 'Get started', exact: true }).click();
-    await page.getByText('Demo (simulated)', { exact: true }).click();
+    await page.locator('select').first().selectOption('demo');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('heading', { name: 'What should we work on?' }).waitFor();
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();

@@ -1,8 +1,8 @@
-import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
+import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { validateAgentPlan, toolRequiresComputerAssessment } from "./agent-runtime";
+import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
 
 export interface RunAgentInput {
   prompt: string;
@@ -19,12 +19,47 @@ export interface RunAgentInput {
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
+  const runId = uid();
+  let traceQueue: Promise<void> = Promise.resolve();
+  const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
+    const row: AgentTraceRecord = { ...entry, id: uid(), runId, createdAt: Date.now() };
+    traceQueue = traceQueue.then(async () => {
+      await db.agentTrace.put(row);
+      const count = await db.agentTrace.count();
+      if (count > 10000) {
+        const oldest = await db.agentTrace.orderBy("createdAt").limit(count - 10000).primaryKeys();
+        await db.agentTrace.bulkDelete(oldest);
+      }
+    }).catch((error) => {
+      console.warn("Could not persist agent trace:", error);
+    });
+  };
+  const tracedEmit: RunAgentInput["emit"] = (event) => {
+    input.emit(event);
+    if (event.type === "status") record({ kind: "status", orb: event.orb, label: event.label });
+    else if (event.type === "step") record({ kind: "step", step: { ...event.step } });
+    else if (event.type === "approval-result") {
+      // Keep the decision audit, but never persist the potentially sensitive preview.
+      record({ kind: "approval", approval: {
+        id: event.record.id, kind: event.record.kind, title: event.record.title, decision: event.record.decision,
+      } });
+    }
+  };
+  const runInput = { ...input, emit: tracedEmit };
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
+  record({ kind: "run", status: "started" });
   try {
-    if (input.settings.provider === "demo") return await runDemo(input);
-    return await runModel(input);
-  } finally { input.signal.removeEventListener("abort", stopComputer); }
+    if (input.settings.provider === "demo") await runDemo(runInput);
+    else await runModel(runInput);
+    record({ kind: "run", status: "completed" });
+  } catch (error) {
+    record({ kind: "run", status: input.signal.aborted ? "cancelled" : "failed" });
+    throw error;
+  } finally {
+    input.signal.removeEventListener("abort", stopComputer);
+    await traceQueue;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -148,6 +183,9 @@ const COMPUTER_TOOLS = [
 
 const TOOLS: ToolDef[] = [
   fn("plan", "Share a short numbered plan before multi-step work. Call once at the start.", { steps: { type: "array", items: str } }, ["steps"]),
+  fn("start_plan_step", "Start the next step in the accepted plan before doing its work. Steps must run in order.", { index: integer }, ["index"]),
+  fn("complete_plan_step", "Mark the currently running plan step complete only after checking its result.", { index: integer }, ["index"]),
+  fn("fail_plan_step", "Mark the currently running plan step failed when it cannot be completed. Retry is bounded.", { index: integer, reason: str }, ["index", "reason"]),
   fn("list_files", "List files in a folder of the user's workspace (desktop) or their saved notes (browser).", { dir: str }, ["dir"]),
   fn("read_file", "Read a text file from the workspace or notes.", { path: str }, ["path"]),
   fn("write_file", "Create or overwrite a text file in the workspace (also saved to notes). The user must approve.", { path: str, content: str }, ["path", "content"]),
@@ -161,7 +199,7 @@ const TOOLS: ToolDef[] = [
 ];
 
 const SYSTEM = `You are Kernel Axiom, a calm, precise autonomous agent running on the user's own computer.
-Work agentically: for anything beyond a one-line answer, call "plan" first, then use tools step by step, check results, and keep going until the task is done. Prefer doing over asking.
+Work agentically: for anything beyond a one-line answer, call "plan" first. Start each numbered plan step with start_plan_step, perform and verify the work, then call complete_plan_step. If a step fails, call fail_plan_step and retry only when useful; each step has at most three attempts. Do not skip or reorder steps. Prefer doing over asking.
 Tools: plan, web_search, fetch_url, list_files, read_file, write_file, open_url, copy_to_clipboard, share, notify, remember. Shell command execution is disabled until an OS-enforced isolated runtime is available. For research, search first, then read 2-3 good results before answering, and cite URLs. Writes and memory need the user's approval, which the app requests automatically; if denied, adapt and continue without it.
 When finished, reply with a short summary of what you did and where results are. Be concise, no emojis.`;
 const COMPUTER_SYSTEM = `
@@ -179,6 +217,7 @@ async function ensureWorkspace() {
 async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
   const st = stepper(emit);
   let planAccepted = false;
+  let planSteps: Step[] = [];
   let computerAssessmentPending = false;
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
@@ -202,6 +241,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
     if (name !== "plan" && !planAccepted) return "Before using tools, call plan with a short, bounded sequence of steps. No action was performed.";
+    const planControl = ["plan", "start_plan_step", "complete_plan_step", "fail_plan_step"].includes(name);
+    if (planAccepted && !planControl && !planSteps.some((step) => step.status === "running")) return "Start the next accepted plan step before using tools. No action was performed.";
     if (toolRequiresComputerAssessment(name, computerAssessmentPending)) return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
@@ -231,13 +272,28 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
     switch (name) {
       case "plan": {
-        if (planAccepted) return "A plan has already been accepted for this task. Continue with the existing plan.";
+        if (planAccepted) return "A plan has already been accepted for this task. Continue with the existing plan."; 
         const validation = validateAgentPlan(a["steps"]);
-        if (!validation.ok) return `Invalid plan: ${validation.error}`;
+        if (!validation.ok) return "Invalid plan: " + validation.error;
         planAccepted = true;
-        const p = st.start("Planned the approach", validation.steps.join(" · "));
-        st.finish(p, { title: `Plan accepted · ${validation.steps.length} steps` });
-        return `Plan accepted. Follow these steps in order:\n${validation.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}`;
+        planSteps = validation.steps.map((title) => ({ id: uid(), title, status: "pending" as const, attempts: 0 }));
+        for (const step of planSteps) emit({ type: "step", step: { ...step } });
+        return "Plan accepted. Start each step using start_plan_step, do its work, then complete_plan_step only after verification. If a step fails, call fail_plan_step and retry if appropriate (maximum 3 attempts). Follow this order:\n" + validation.steps.map((step, i) => (i + 1) + ". " + step).join("\n");
+      }
+      case "start_plan_step":
+      case "complete_plan_step":
+      case "fail_plan_step": {
+        const index = a["index"];
+        if (typeof index !== "number" || !Number.isInteger(index)) return "Step index must be an integer.";
+        const action = name === "start_plan_step" ? "start" : name === "complete_plan_step" ? "complete" : "fail";
+        const result = transitionPlanStep(planSteps, index, action);
+        if (!result.ok) return result.error;
+        planSteps = result.steps;
+        const updated = planSteps[index - 1];
+        emit({ type: "step", step: { ...updated, ...(name === "fail_plan_step" && typeof a["reason"] === "string" ? { detail: s(a["reason"]) } : {}) } });
+        if (name === "start_plan_step") return "Started step " + index + ": " + updated.title + ".";
+        if (name === "complete_plan_step") return "Verified and completed step " + index + ": " + updated.title + ".";
+        return "Step " + index + " failed: " + s(a["reason"]).slice(0, 300) + ". You may retry it up to the configured limit."; 
       }
       case "list_files": {
         emit({ type: "status", orb: "looking", label: "Looking around" });
@@ -389,6 +445,11 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         messages.push({ role: "system", content: "A desktop action was just performed. Do not finish the task or claim success yet. Call computer_inspect to obtain a fresh observation and verify the result." });
         continue;
       }
+      if (planSteps.some((step) => step.status === "pending") && !planSteps.some((step) => step.status === "failed")) {
+        messages.push({ role: "system", content: "The accepted plan still has pending steps. Start the next step, perform it, verify the result, and mark it complete before finishing." });
+        continue;
+      }
+      if (planSteps.some((step) => step.status === "failed")) messages.push({ role: "system", content: "One or more plan steps remain failed. Clearly disclose the incomplete work and do not claim the task is complete." });
       emit({ type: "status", orb: "done", label: "Done" });
       return;
     }
