@@ -2,7 +2,7 @@ import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settin
 import { resolveBase, streamChat, type ToolDef, type WireContentPart, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
+import { validateAgentPlan, toolRequiresComputerAssessment, toolRequiresDeliveredComputerObservation, transitionPlanStep } from "./agent-runtime";
 
 export interface RunAgentInput {
   prompt: string;
@@ -222,6 +222,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let planAccepted = false;
   let planSteps: Step[] = [];
   let computerAssessmentPending = false;
+  let computerObservationPending = false;
   let pendingVisualImage: WireContentPart | null = null;
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
@@ -248,6 +249,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     const planControl = ["plan", "start_plan_step", "complete_plan_step", "fail_plan_step"].includes(name);
     if (planAccepted && !planControl && !planSteps.some((step) => step.status === "running")) return "Start the next accepted plan step before using tools. No action was performed.";
     if (toolRequiresComputerAssessment(name, computerAssessmentPending)) return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
+    if (toolRequiresDeliveredComputerObservation(name, computerObservationPending)) return "A fresh computer observation has not yet been presented to the model. Wait for the next model turn before acting. No action was performed.";
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -265,8 +267,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       try {
         const result = await computer.execute(action);
         signal.throwIfAborted();
-        if (actionName === "inspect" || actionName === "visual_inspect") computerAssessmentPending = false;
-        else computerAssessmentPending = true;
+        if (actionName === "inspect" || actionName === "visual_inspect") {
+          computerAssessmentPending = false;
+          computerObservationPending = true;
+        } else computerAssessmentPending = true;
         const safeResult = { ...result };
         if (actionName === "visual_inspect" && typeof safeResult["screenshotDataUrl"] === "string") {
           pendingVisualImage = { type: "image_url", image_url: { url: safeResult["screenshotDataUrl"], detail: "high" } };
@@ -486,6 +490,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       });
       pendingVisualImage = null;
     }
+    // Tool results (and any approved screenshot) are now in the conversation.
+    // Only the next model turn may use that observation to choose an input action.
+    if (computerObservationPending) computerObservationPending = false;
   }
   emit({ type: "text", delta: "\n\nReached the 24-step limit. Review the results before asking me to continue." });
   emit({ type: "status", orb: "paused", label: "Step limit reached" });
