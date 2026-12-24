@@ -268,9 +268,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (actionName === "inspect" || actionName === "visual_inspect") computerAssessmentPending = false;
         else computerAssessmentPending = true;
         const safeResult = { ...result };
-        if (actionName === "visual_inspect" && typeof safeResult.screenshotDataUrl === "string") {
-          pendingVisualImage = { type: "image_url", image_url: { url: safeResult.screenshotDataUrl, detail: "high" } };
-          delete safeResult.screenshotDataUrl;
+        if (actionName === "visual_inspect" && typeof safeResult["screenshotDataUrl"] === "string") {
+          pendingVisualImage = { type: "image_url", image_url: { url: safeResult["screenshotDataUrl"], detail: "high" } };
+          delete safeResult["screenshotDataUrl"];
         }
         st.finish(step);
         emit({ type: "workspace", patch: { code: JSON.stringify(safeResult, null, 2), status: `PC: ${actionName}` } });
