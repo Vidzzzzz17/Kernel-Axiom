@@ -23,7 +23,14 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   let traceQueue: Promise<void> = Promise.resolve();
   const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
     const row: AgentTraceRecord = { ...entry, id: uid(), runId, createdAt: Date.now() };
-    traceQueue = traceQueue.then(() => db.agentTrace.put(row)).catch((error) => {
+    traceQueue = traceQueue.then(async () => {
+      await db.agentTrace.put(row);
+      const count = await db.agentTrace.count();
+      if (count > 10000) {
+        const oldest = await db.agentTrace.orderBy("createdAt").limit(count - 10000).primaryKeys();
+        await db.agentTrace.bulkDelete(oldest);
+      }
+    }).catch((error) => {
       console.warn("Could not persist agent trace:", error);
     });
   };
