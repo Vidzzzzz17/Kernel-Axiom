@@ -1,8 +1,14 @@
 export const MAX_AGENT_PLAN_STEPS = 8;
 export const MAX_AGENT_PLAN_STEP_LENGTH = 180;
+export const MAX_PLAN_STEP_ATTEMPTS = 3;
 
 export type AgentPlanValidation =
   | { ok: true; steps: string[] }
+  | { ok: false; error: string };
+
+export type PlanStepAction = "start" | "complete" | "fail";
+export type PlanStepTransition =
+  | { ok: true; steps: import("./types").Step[] }
   | { ok: false; error: string };
 
 /**
@@ -15,24 +21,52 @@ export function validateAgentPlan(value: unknown): AgentPlanValidation {
   if (value.length < 1 || value.length > MAX_AGENT_PLAN_STEPS) {
     return { ok: false, error: `A plan must contain between 1 and ${MAX_AGENT_PLAN_STEPS} steps.` };
   }
-
   const steps: string[] = [];
   for (const item of value) {
     if (typeof item !== "string") return { ok: false, error: "Every plan step must be text." };
-    const step = item.replace(/\s+/g, " ").trim();
+    const step = item.replace(/\\s+/g, " ").trim();
     if (!step || step.length > MAX_AGENT_PLAN_STEP_LENGTH) {
       return { ok: false, error: `Each step must contain 1–${MAX_AGENT_PLAN_STEP_LENGTH} characters.` };
     }
     steps.push(step);
   }
+  return { ok: true, steps };
+}
 
+/** Enforce ordered, explicit plan progress with bounded retries. */
+export function transitionPlanStep(
+  current: import("./types").Step[],
+  oneBasedIndex: number,
+  action: PlanStepAction,
+  now = Date.now(),
+): PlanStepTransition {
+  if (!Number.isInteger(oneBasedIndex) || oneBasedIndex < 1 || oneBasedIndex > current.length) {
+    return { ok: false, error: "Step index is outside the accepted plan." };
+  }
+  const index = oneBasedIndex - 1;
+  const step = current[index];
+  const steps = current.map((item) => ({ ...item }));
+  if (action === "start") {
+    if (step.status === "done" || step.status === "running") {
+      return { ok: false, error: "That step is already running or completed." };
+    }
+    if (step.status === "failed" && (step.attempts ?? 1) >= MAX_PLAN_STEP_ATTEMPTS) {
+      return { ok: false, error: "This step has reached its retry limit." };
+    }
+    if (steps.slice(0, index).some((item) => item.status !== "done")) {
+      return { ok: false, error: "Complete earlier plan steps before starting this one." };
+    }
+    steps[index] = { ...step, status: "running", startedAt: now, endedAt: undefined, attempts: (step.attempts ?? 0) + 1 };
+    return { ok: true, steps };
+  }
+  if (step.status !== "running") return { ok: false, error: "Only a running step can be completed or failed." };
+  steps[index] = { ...step, status: action === "complete" ? "done" : "failed", endedAt: now };
   return { ok: true, steps };
 }
 
 /**
  * A successful desktop input action must be followed by a fresh inspection
- * before the agent can use another tool. This is a minimal assessor gate:
- * sending input is not treated as proof that the requested outcome happened.
+ * before the agent can use another tool. Sending input is not proof of success.
  */
 export function toolRequiresComputerAssessment(toolName: string, assessmentPending: boolean): boolean {
   return assessmentPending && toolName !== "computer_inspect";
