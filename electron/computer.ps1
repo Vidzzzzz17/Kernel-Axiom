@@ -158,6 +158,7 @@ if ($request.action -eq 'inspect') {
     $stream = New-Object System.IO.MemoryStream
     $scaled.Save($stream, $codec, $encoderParams)
     $inspection.screenshotDataUrl = 'data:image/jpeg;base64,' + [Convert]::ToBase64String($stream.ToArray())
+    $inspection.visualFrame = @{ width=$outWidth; height=$outHeight; sourceWidth=$width; sourceHeight=$height }
     $stream.Dispose(); $encoderParams.Dispose(); $scaled.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
   }
   $inspection | ConvertTo-Json -Depth 7 -Compress
