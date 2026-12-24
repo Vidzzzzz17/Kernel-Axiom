@@ -26,7 +26,7 @@ const { spawn } = require('node:child_process');
     const modal = page.getByRole('dialog', { name: 'Set up your assistant' });
     await modal.waitFor();
     if (!await modal.getByRole('button', { name: 'Enable PC control' }).isDisabled()) throw new Error('Demo mode must not enable PC control');
-    await modal.getByRole('button', { name: 'Local (Ollama)', exact: true }).click();
+    await modal.locator('select').first().selectOption('ollama');
     await modal.getByRole('button', { name: 'Save', exact: true }).click();
     await modal.getByText('Model saved.', { exact: true }).waitFor();
     if (!await modal.getByRole('button', { name: 'Enable PC control' }).isEnabled()) throw new Error('Desktop bridge is not available');
@@ -38,7 +38,7 @@ const { spawn } = require('node:child_process');
     await page.getByRole('heading', { name: 'What should we work on?' }).waitFor();
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('dialog', { name: 'Set up your assistant' }).waitFor();
-    if (!await page.getByRole('button', { name: 'Local (Ollama)', exact: true }).getAttribute('aria-pressed').then(value => value === 'true')) throw new Error('Saved model was not restored');
+    if (await page.getByRole('dialog', { name: 'Set up your assistant' }).locator('select').first().inputValue() !== 'ollama') throw new Error('Saved model was not restored');
     await page.keyboard.press('Escape');
     if (errors.length) throw new Error('Renderer errors: ' + errors.join('; '));
     // Native permission is stubbed only in this isolated test process. Production
