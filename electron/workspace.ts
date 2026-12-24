@@ -23,9 +23,9 @@ export function resolveInWorkspace(root: string | null, rel: string) {
 }
 
 export type RunResult = { stdout: string; stderr: string; code: number };
-export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<RunResult> {
+export function runProcess(cmd: string, args: string[], cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<RunResult> {
   return new Promise((resolve) => {
-    const p = args ? spawn(cmd, args, { cwd, timeout, windowsHide: true, env: { ...process.env, ...extraEnv } }) : spawn(cmd, { cwd, shell: true, timeout, windowsHide: true });
+    const p = spawn(cmd, args, { cwd, timeout, windowsHide: true, env: { ...process.env, ...extraEnv } });
     let stdout = "", stderr = "";
     p.stdout?.on("data", (d) => (stdout += d));
     p.stderr?.on("data", (d) => (stderr += d));
@@ -52,5 +52,9 @@ export const workspaceApi = (getRoot: () => string | null) => ({
     // JS runs on the app's own runtime, so Node does not need to be installed separately.
     return runProcess(cmd, [py ? "-c" : "-e", String(code)], resolveInWorkspace(getRoot(), "."), 60_000, py ? {} : { ELECTRON_RUN_AS_NODE: "1" });
   },
-  cmd: (command: string) => runProcess(command, null, resolveInWorkspace(getRoot(), "."), 120_000),
+  // Arbitrary shell commands run with the full privileges of the desktop user.
+  // Keep this capability closed until an OS-enforced isolated runner exists.
+  cmd: async (_command: string): Promise<RunResult> => {
+    throw new Error("Shell command execution is disabled until an isolated execution runtime is available.");
+  },
 });
