@@ -4,7 +4,7 @@ export type ComputerAction =
   | { action: "type"; snapshotId: string; text: string }
   | { action: "key"; snapshotId: string; keys: string[] }
   | { action: "scroll"; snapshotId: string; amount: number }
-  | { action: "visual_click"; snapshotId: string; x: number; y: number };
+  | { action: "visual_click"; snapshotId: string; x: number; y: number; targetDescription: string };
 
 const keys = new Set(["CTRL", "ALT", "SHIFT", "WIN", "ENTER", "TAB", "ESC", "BACKSPACE", "DELETE", "SPACE", "UP", "DOWN", "LEFT", "RIGHT", "HOME", "END", "PAGEUP", "PAGEDOWN", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`)]);
 export function validateComputerAction(value: unknown): ComputerAction {
@@ -20,7 +20,7 @@ export function validateComputerAction(value: unknown): ComputerAction {
   switch (a.action) {
     case "visual_click":
       if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || (a.x as number) < 0 || (a.y as number) < 0 || (a.x as number) > 1280 || (a.y as number) > 900) throw new Error("Visual click coordinates must be inside the captured image.");
-      return { action: "visual_click", snapshotId, x: a.x as number, y: a.y as number };
+      if (typeof a.targetDescription !== "string" || !a.targetDescription.trim() || a.targetDescription.trim().length > 160 || /[\\x00-\\x1f\\x7f]/.test(a.targetDescription)) throw new Error("Visual clicks require a concise, printable description of the intended target (1–160 characters).");\n      return { action: "visual_click", snapshotId, x: a.x as number, y: a.y as number, targetDescription: a.targetDescription.trim() };
     case "click":
       if (!Number.isInteger(a.x) || !Number.isInteger(a.y) || Math.abs(a.x as number) > 100000 || Math.abs(a.y as number) > 100000 || !["left", "right"].includes(a.button as string) || ![1, 2].includes(a.count as number)) throw new Error("Invalid click.");
       return { action: "click", snapshotId, x: a.x as number, y: a.y as number, button: a.button as "left" | "right", count: a.count as number };
