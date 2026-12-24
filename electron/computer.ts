@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { ComputerSession, validateComputerAction } from "./computer-policy";
+import { ComputerSession, mapVisualClickToWindow, validateComputerAction } from "./computer-policy";
 
 export function computerApi(scriptPath: string, ownPid: number) {
   const session = new ComputerSession();
@@ -23,6 +23,9 @@ export function computerApi(scriptPath: string, ownPid: number) {
       const action = validateComputerAction(value);
       const generation = session.generation;
       const target = action.action === "inspect" ? undefined : session.consume(action.snapshotId);
+      const scriptAction = action.action === "visual_click"
+        ? mapVisualClickToWindow(action, target ?? {})
+        : action;
       const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
       const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
         // Arguments are fixed; all user/model data travels as JSON on stdin, never shell source.
@@ -44,12 +47,16 @@ export function computerApi(scriptPath: string, ownPid: number) {
           if (code !== 0) return reject(new Error(stderr.trim() || "Computer action timed out or failed."));
           try { resolve(JSON.parse(stdout.trim())); } catch { reject(new Error("Invalid response from Windows automation.")); }
         });
-        proc.stdin.end(JSON.stringify({ ...action, target, ownPid }));
+        proc.stdin.end(JSON.stringify({ ...scriptAction, target, ownPid }));
       });
       if (generation !== session.generation || !session.enabled) throw new Error("PC control stopped.");
       if (action.action === "inspect" && result.target) {
         const snapshotId = randomUUID();
-        session.observe(snapshotId, result.target as Record<string, unknown>);
+        const observedTarget = {
+          ...(result.target as Record<string, unknown>),
+          ...(result.visualFrame ? { visualFrame: result.visualFrame } : {}),
+        };
+        session.observe(snapshotId, observedTarget);
         return { ...result, snapshotId };
       }
       return result;
