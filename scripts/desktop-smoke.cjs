@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { spawn, spawnSync } = require('node:child_process');
 
 (async () => {
-  const parse = spawnSync('powershell.exe', ['-NoProfile', '-Command', "$tokens=$null; $errors=$null; [System.Management.Automation.Language.Parser]::ParseFile('electron/computer.ps1',[ref]$tokens,[ref]$errors) > $null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }"] , { encoding: 'utf8' });
+  const parse = spawnSync('powershell.exe', ['-NoProfile', '-Command', "$parseTokens=$null; $parseErrors=$null; [System.Management.Automation.Language.Parser]::ParseFile('electron/computer.ps1',[ref]$parseTokens,[ref]$parseErrors) > $null; if ($parseErrors.Count) { $parseErrors | ForEach-Object { Write-Error $_ }; exit 1 }"] , { encoding: 'utf8' });
   if (parse.status !== 0) throw new Error('Windows computer helper has PowerShell syntax errors: ' + (parse.stderr || parse.stdout));
   const app = await electron.launch({
     executablePath: path.resolve('release/win-unpacked/Kernel Axiom.exe'),
