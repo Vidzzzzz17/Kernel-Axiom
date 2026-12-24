@@ -23,14 +23,14 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   let traceQueue: Promise<void> = Promise.resolve();
   const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
     const row: AgentTraceRecord = { ...entry, id: uid(), runId, createdAt: Date.now() };
-    traceQueue = traceQueue.then(async () => {
+    traceQueue = traceQueue.then<void>(async () => {
       await db.agentTrace.put(row);
       const count = await db.agentTrace.count();
       if (count > 10000) {
         const oldest = await db.agentTrace.orderBy("createdAt").limit(count - 10000).primaryKeys();
         await db.agentTrace.bulkDelete(oldest);
       }
-    }).catch((error) => {
+    }).catch<void>((error) => {
       console.warn("Could not persist agent trace:", error);
     });
   };
@@ -300,6 +300,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!result.ok) return result.error;
         planSteps = result.steps;
         const updated = planSteps[index - 1];
+        if (!updated) return "Step index is outside the accepted plan.";
         emit({ type: "step", step: { ...updated, ...(name === "fail_plan_step" && typeof a["reason"] === "string" ? { detail: s(a["reason"]) } : {}) } });
         if (name === "start_plan_step") return "Started step " + index + ": " + updated.title + ".";
         if (name === "complete_plan_step") return "Verified and completed step " + index + ": " + updated.title + ".";
