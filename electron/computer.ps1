@@ -73,6 +73,24 @@ public static class AxiomInput {
 }
 '@
 [void][AxiomInput]::SetProcessDPIAware()
+function Get-VisualHash([IntPtr]$handle) {
+  $rect = [AxiomInput]::Bounds($handle)
+  $width = [int]($rect.Right - $rect.Left)
+  $height = [int]($rect.Bottom - $rect.Top)
+  if ($width -lt 1 -or $height -lt 1 -or $width -gt 12000 -or $height -gt 12000 -or ($width * $height) -gt 20000000) { throw 'Target window dimensions are outside the supported capture range.' }
+  $bitmap = New-Object System.Drawing.Bitmap($width, $height)
+  $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+  $hdc = $graphics.GetHdc()
+  try { $captured = [AxiomInput]::PrintWindow($handle, $hdc, 2) }
+  finally { $graphics.ReleaseHdc($hdc) }
+  if (!$captured) { $graphics.Dispose(); $bitmap.Dispose(); throw 'Could not recheck the target window. Inspect it again.' }
+  $stream = New-Object System.IO.MemoryStream
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+    return [Convert]::ToHexString($sha.ComputeHash($stream.ToArray()))
+  } finally { $sha.Dispose(); $stream.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
+}
 function Get-Target([IntPtr]$handle) {
   if (![AxiomInput]::IsWindow($handle)) { throw 'Window no longer exists. Inspect again.' }
   $processId = [AxiomInput]::ProcessId($handle)
@@ -159,6 +177,10 @@ if ($request.action -eq 'inspect') {
     $scaled.Save($stream, $codec, $encoderParams)
     $inspection.screenshotDataUrl = 'data:image/jpeg;base64,' + [Convert]::ToBase64String($stream.ToArray())
     $inspection.visualFrame = @{ width=$outWidth; height=$outHeight; sourceWidth=$width; sourceHeight=$height }
+    $hashStream = New-Object System.IO.MemoryStream
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bitmap.Save($hashStream, [System.Drawing.Imaging.ImageFormat]::Png); $inspection.visualHash = [Convert]::ToHexString($sha.ComputeHash($hashStream.ToArray())) }
+    finally { $sha.Dispose(); $hashStream.Dispose() }
     $stream.Dispose(); $encoderParams.Dispose(); $scaled.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
   }
   $inspection | ConvertTo-Json -Depth 7 -Compress
@@ -177,6 +199,11 @@ Start-Sleep -Milliseconds 180
 if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Windows did not focus the target. Bring it to the front and retry.' }
 switch ($request.action) {
   'click' {
+    if ($request.requireVisualMatch -eq $true) {
+      if (!$expected.visualHash) { throw 'This visual observation has no freshness fingerprint. Inspect the target again.' }
+      $currentVisualHash = Get-VisualHash $handle
+      if ($currentVisualHash -ne $expected.visualHash) { throw 'The app window changed after it was inspected. Review a fresh screenshot before clicking.' }
+    }
     if ($request.x -lt $current.left -or $request.x -ge $current.right -or $request.y -lt $current.top -or $request.y -ge $current.bottom) { throw 'Click is outside the observed window.' }
     [AxiomInput]::Click($handle, $request.x, $request.y, ($request.button -eq 'right'), $request.count)
   }
