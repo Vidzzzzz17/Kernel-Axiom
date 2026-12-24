@@ -2,9 +2,11 @@
 const { _electron: electron } = require('../.smoke-tools/node_modules/playwright');
 const path = require('node:path');
 const fs = require('node:fs');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 (async () => {
+  const parse = spawnSync('powershell.exe', ['-NoProfile', '-Command', "$tokens=$null; $errors=$null; [System.Management.Automation.Language.Parser]::ParseFile('electron/computer.ps1',[ref]$tokens,[ref]$errors) > $null; if ($errors.Count) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }"] , { encoding: 'utf8' });
+  if (parse.status !== 0) throw new Error('Windows computer helper has PowerShell syntax errors: ' + (parse.stderr || parse.stdout));
   const app = await electron.launch({
     executablePath: path.resolve('release/win-unpacked/Kernel Axiom.exe'),
     timeout: 60000,
@@ -66,6 +68,9 @@ const { spawn } = require('node:child_process');
     const target = listing.windows.find(window => window.title === 'Axiom Automation Fixture');
     if (!target) throw new Error('Fixture was not found by native inspection: ' + JSON.stringify({ exitCode: fixture.exitCode, listing }));
     const inspect = () => act({ action: 'inspect', windowId: target.windowId });
+    const visualSnapshot = await act({ action: 'inspect', windowId: target.windowId, visual: true });
+    if (typeof visualSnapshot.screenshotDataUrl !== 'string' || !visualSnapshot.screenshotDataUrl.startsWith('data:image/jpeg;base64,')) throw new Error('Visual inspection did not return a JPEG screenshot');
+    if (visualSnapshot.screenshotDataUrl.length > 1000000) throw new Error('Visual screenshot exceeded the native helper output limit');
     let snapshot = await inspect();
     const button = snapshot.controls.find(control => control.name === 'Fixture click');
     if (!button) throw new Error('Native accessibility controls were not returned');
