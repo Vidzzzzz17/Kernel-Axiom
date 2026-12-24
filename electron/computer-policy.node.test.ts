@@ -5,6 +5,11 @@ const id = "12345678-1234-1234-1234-123456789abc";
 test("rejects malformed and executable input", () => {
   for (const action of [null, { action: "shell", command: "calc" }, { action: "inspect", windowId: "1; calc" }, { action: "click", snapshotId: id, x: NaN, y: 1, count: 1, button: "left" }, { action: "type", snapshotId: id, text: "x".repeat(1001) }, { action: "type", snapshotId: id, text: "\u0000" }, { action: "key", snapshotId: id, keys: ["CTRL", "{ENTER}"] }, { action: "key", snapshotId: id, keys: ["CTRL"] }, { action: "scroll", snapshotId: id, amount: 11 }]) assert.throws(() => validateComputerAction(action));
 });
+test("visual inspection is explicit opt-in and rejects malformed flags", () => {
+  assert.deepEqual(validateComputerAction({ action: "inspect", visual: true }), { action: "inspect", visual: true });
+  assert.deepEqual(validateComputerAction({ action: "inspect" }), { action: "inspect" });
+  assert.throws(() => validateComputerAction({ action: "inspect", visual: "yes" }));
+});
 test("preserves literal user text without turning it into shell source", () => {
   const text = "नमस्ते $HOME $(calc) `quotes`\nhello";
   assert.deepEqual(validateComputerAction({ action: "type", snapshotId: id, text, command: "ignored" }), { action: "type", snapshotId: id, text });
