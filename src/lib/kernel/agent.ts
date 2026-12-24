@@ -1,4 +1,4 @@
-import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
+import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
@@ -19,12 +19,40 @@ export interface RunAgentInput {
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
+  const runId = uid();
+  let traceQueue: Promise<void> = Promise.resolve();
+  const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
+    const row: AgentTraceRecord = { ...entry, id: uid(), runId, createdAt: Date.now() };
+    traceQueue = traceQueue.then(() => db.agentTrace.put(row)).catch((error) => {
+      console.warn("Could not persist agent trace:", error);
+    });
+  };
+  const tracedEmit: RunAgentInput["emit"] = (event) => {
+    input.emit(event);
+    if (event.type === "status") record({ kind: "status", orb: event.orb, label: event.label });
+    else if (event.type === "step") record({ kind: "step", step: { ...event.step } });
+    else if (event.type === "approval-result") {
+      // Keep the decision audit, but never persist the potentially sensitive preview.
+      record({ kind: "approval", approval: {
+        id: event.record.id, kind: event.record.kind, title: event.record.title, decision: event.record.decision,
+      } });
+    }
+  };
+  const runInput = { ...input, emit: tracedEmit };
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
+  record({ kind: "run", status: "started" });
   try {
-    if (input.settings.provider === "demo") return await runDemo(input);
-    return await runModel(input);
-  } finally { input.signal.removeEventListener("abort", stopComputer); }
+    if (input.settings.provider === "demo") await runDemo(runInput);
+    else await runModel(runInput);
+    record({ kind: "run", status: "completed" });
+  } catch (error) {
+    record({ kind: "run", status: input.signal.aborted ? "cancelled" : "failed" });
+    throw error;
+  } finally {
+    input.signal.removeEventListener("abort", stopComputer);
+    await traceQueue;
+  }
 }
 
 /* ------------------------------------------------------------------ */
