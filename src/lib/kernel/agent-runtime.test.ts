@@ -56,10 +56,11 @@ describe("agent runtime policy", () => {
     expect(transitionPlanStep(plan(), 1, "fail").ok).toBe(false);
   });
 
-  it("blocks every tool except a fresh inspection while computer verification is pending", () => {
+  it("blocks tools until a fresh accessibility or visual inspection verifies computer actions", () => {
     expect(toolRequiresComputerAssessment("computer_click", true)).toBe(true);
     expect(toolRequiresComputerAssessment("write_file", true)).toBe(true);
     expect(toolRequiresComputerAssessment("computer_inspect", true)).toBe(false);
+    expect(toolRequiresComputerAssessment("computer_visual_inspect", true)).toBe(false);
     expect(toolRequiresComputerAssessment("computer_click", false)).toBe(false);
   });
 });
