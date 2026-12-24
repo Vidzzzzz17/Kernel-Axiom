@@ -43,7 +43,7 @@ The agent no longer advertises shell commands as a tool, and the desktop workspa
 
 A separate approval is required before a selected app window is captured and its image is sent to the configured model. The helper uses Windows `PrintWindow` for the target window rather than capturing the whole desktop, downsizes and JPEG-compresses the frame, and blacks out password controls that Windows UI Automation exposes. This is not a guarantee that all sensitive content is detected: other visible text, documents, notifications, or secrets may remain in the image. Users should close or obscure sensitive content before approving. The selected provider/model must support image inputs; accessibility-only inspection remains available otherwise. Images are sent to the selected model provider and are not persisted in execution traces.
 
-This is a one-shot window capture, not continuous screen streaming or video understanding. The screenshot is untrusted content and cannot grant permissions. A visual observation is short-lived and still requires a fresh inspection after each action.
+This is a one-shot window capture, not continuous screen streaming or video understanding. The screenshot is untrusted content and cannot grant permissions. A visual observation is short-lived and still requires a fresh inspection after each action. Screenshot-relative clicks are converted to physical coordinates using the captured frame dimensions and the observed window bounds in the trusted Electron process; out-of-frame coordinates are rejected.
 
 ### Provider data leaves the device
 
