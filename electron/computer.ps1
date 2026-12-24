@@ -88,7 +88,7 @@ function Get-VisualHash([IntPtr]$handle) {
   $sha = [System.Security.Cryptography.SHA256]::Create()
   try {
     $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
-    return [Convert]::ToHexString($sha.ComputeHash($stream.ToArray()))
+    return [BitConverter]::ToString($sha.ComputeHash($stream.ToArray())).Replace("-", "")
   } finally { $sha.Dispose(); $stream.Dispose(); $graphics.Dispose(); $bitmap.Dispose() }
 }
 function Get-Target([IntPtr]$handle) {
@@ -179,7 +179,7 @@ if ($request.action -eq 'inspect') {
     $inspection.visualFrame = @{ width=$outWidth; height=$outHeight; sourceWidth=$width; sourceHeight=$height }
     $hashStream = New-Object System.IO.MemoryStream
     $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { $bitmap.Save($hashStream, [System.Drawing.Imaging.ImageFormat]::Png); $inspection.visualHash = [Convert]::ToHexString($sha.ComputeHash($hashStream.ToArray())) }
+    try { $bitmap.Save($hashStream, [System.Drawing.Imaging.ImageFormat]::Png); $inspection.visualHash = [BitConverter]::ToString($sha.ComputeHash($hashStream.ToArray())).Replace("-", "") }
     finally { $sha.Dispose(); $hashStream.Dispose() }
     $stream.Dispose(); $encoderParams.Dispose(); $scaled.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
   }
