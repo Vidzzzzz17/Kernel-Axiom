@@ -45,3 +45,9 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Silent transmission of screen content or personal files.
 - Treating a workspace directory as a security sandbox.
 - Claiming parity with NVIDIA NOCA or OpenAI Skydive without implementing and independently evaluating comparable capabilities.
+
+## Agent intelligence foundation — implementation status
+
+The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.
+
+This is a foundation, not the full planner/executor/assessor architecture: task resumption after app restart, semantic outcome assessment beyond the current computer-inspection gate, long-running background execution, and cross-tool idempotency are still outstanding.
