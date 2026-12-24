@@ -1,7 +1,9 @@
-name: Phase 2 Visual Computer Checks
+name: Phase 3 Visual Grounding Checks
 
 on:
   push:
+    branches: [feat/visual-computer-intelligence-phase-2, feat/visual-grounding-phase-3]
+  pull_request:
     branches: [feat/visual-computer-intelligence-phase-2]
   workflow_dispatch:
 
@@ -9,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: phase2-visual-${{ github.ref }}
+  group: visual-grounding-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,12 +47,12 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Install isolated desktop smoke driver
         run: npm install --prefix .smoke-tools --no-package-lock --ignore-scripts playwright@1.56.1
-      - name: Smoke test visual inspection and desktop controls
+      - name: Smoke test visual inspection, target grounding and desktop controls
         run: node scripts/desktop-smoke.cjs
       - name: Upload smoke screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: phase2-visual-smoke-failure
+          name: phase3-visual-smoke-failure
           path: release/smoke/*.png
           if-no-files-found: ignore

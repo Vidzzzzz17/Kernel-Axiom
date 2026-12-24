@@ -77,7 +77,7 @@ const { spawn, spawnSync } = require('node:child_process');
     const frame = visualSnapshot.visualFrame;
     const imageX = Math.round((button.x - bounds.left) * frame.width / (bounds.right - bounds.left));
     const imageY = Math.round((button.y - bounds.top) * frame.height / (bounds.bottom - bounds.top));
-    await act({ action: 'visual_click', snapshotId: visualSnapshot.snapshotId, x: imageX, y: imageY });
+    await act({ action: 'visual_click', snapshotId: visualSnapshot.snapshotId, x: imageX, y: imageY, targetDescription: 'Fixture click button' });
     let snapshot = await inspect();
     if (!snapshot.controls.some(control => control.name === 'Click verified')) throw new Error('Screenshot-grounded native click was not delivered');
     // Legacy WinForms may expose a generic Pane; its native EDIT class still identifies the field.
