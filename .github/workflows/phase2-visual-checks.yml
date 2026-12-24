@@ -3,6 +3,8 @@ name: Phase 3 Visual Grounding Checks
 on:
   push:
     branches: [feat/visual-computer-intelligence-phase-2, feat/visual-grounding-phase-3]
+  pull_request:
+    branches: [feat/visual-computer-intelligence-phase-2]
   workflow_dispatch:
 
 permissions:
