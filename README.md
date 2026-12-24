@@ -23,7 +23,7 @@ The project takes inspiration from research into computer-use agents and real-ti
 
 ## Screenshots and product direction
 
-The agent now validates bounded plans before tool execution and requires a fresh desktop inspection after each successful computer action. These controls improve task discipline; they do not establish full visual understanding or guarantee task success. See [the architecture](docs/architecture.md), [security model](docs/security.md), and [roadmap](docs/roadmap.md) for the current design and planned work.
+The agent validates bounded plans before tool execution and requires a fresh desktop inspection after each successful computer action. Optional visual inspection captures one selected window after approval; visual clicks name their target, disclose model-reported confidence, and are rejected if the window changed after capture. These controls improve task discipline but do not establish full visual understanding or guarantee task success. See [the architecture](docs/architecture.md), [security model](docs/security.md), and [roadmap](docs/roadmap.md) for the current design and planned work.
 
 ## Quick start
 
