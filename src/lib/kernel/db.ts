@@ -67,9 +67,10 @@ export async function deleteTask(id: string) {
 }
 
 export async function deleteAllChats() {
-  await db.transaction("rw", [db.tasks, db.messages], async () => {
+  await db.transaction("rw", [db.tasks, db.messages, db.agentTrace], async () => {
     await db.messages.clear();
     await db.tasks.clear();
+    await db.agentTrace.clear();
   });
 }
 
