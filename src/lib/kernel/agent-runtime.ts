@@ -45,6 +45,7 @@ export function transitionPlanStep(
   }
   const index = oneBasedIndex - 1;
   const step = current[index];
+  if (!step) return { ok: false, error: "Step index is outside the accepted plan." };
   const steps = current.map((item) => ({ ...item }));
   if (action === "start") {
     if (step.status === "done" || step.status === "running") {
