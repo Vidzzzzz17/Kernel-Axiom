@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
-import type { ChatMessage, MemoryNote, Settings, Task } from "./types";
+import type { AgentTraceRecord, ChatMessage, MemoryNote, Settings, Task } from "./types";
 import { normalizeProviderSettings } from "./providerSettings";
 
 class KernelDB extends Dexie {
@@ -8,6 +8,7 @@ class KernelDB extends Dexie {
   messages!: Table<ChatMessage, string>;
   memory!: Table<MemoryNote, string>;
   settings!: Table<Settings, string>;
+  agentTrace!: Table<AgentTraceRecord, string>;
   constructor() {
     super("kernel-axiom");
     this.version(1).stores({
@@ -15,6 +16,13 @@ class KernelDB extends Dexie {
       messages: "id, taskId, createdAt",
       memory: "id, path, updatedAt",
       settings: "id",
+    });
+    this.version(2).stores({
+      tasks: "id, updatedAt",
+      messages: "id, taskId, createdAt",
+      memory: "id, path, updatedAt",
+      settings: "id",
+      agentTrace: "id, runId, createdAt, [runId+createdAt]",
     });
   }
 }
@@ -42,6 +50,14 @@ export const uid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : Math.random().toString(36).slice(2);
+
+export async function getAgentTrace(runId: string) {
+  return db.agentTrace.where("runId").equals(runId).sortBy("createdAt");
+}
+
+export async function deleteAgentTrace(runId: string) {
+  await db.agentTrace.where("runId").equals(runId).delete();
+}
 
 export async function deleteTask(id: string) {
   await db.transaction("rw", [db.tasks, db.messages], async () => {
