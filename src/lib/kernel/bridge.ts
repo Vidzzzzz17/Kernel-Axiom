@@ -2,6 +2,12 @@
  * Bridge to the Electron preload (window.kernel). In the browser everything
  * falls back: secrets live in memory only, tools run against local IndexedDB.
  */
+export type TaskJournalRecord =
+  | { taskId: string; kind: "task-started" | "task-finished" | "task-stopped" | "task-failed"; at?: number }
+  | { taskId: string; kind: "status"; label: string; state: string; at?: number }
+  | { taskId: string; kind: "step"; stepId: string; title: string; status: string; at?: number }
+  | { taskId: string; kind: "approval"; approvalId: string; action: string; decision: "allowed" | "denied"; at?: number };
+
 export interface KernelBridge {
   computer?: {
     status(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
@@ -11,6 +17,10 @@ export interface KernelBridge {
     onStopped(cb: () => void): () => void;
   };
   secrets: { get(name: string): Promise<string | null>; set(name: string, value: string): Promise<void> };
+  taskJournal?: {
+    record(event: TaskJournalRecord): Promise<void>;
+    read(taskId: string, limit?: number): Promise<TaskJournalRecord[]>;
+  };
   window?: { minimize(): void; toggleMaximize(): void; close(): void };
   workspace?: {
     choose(): Promise<string | null>;
