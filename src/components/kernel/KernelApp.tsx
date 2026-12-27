@@ -156,6 +156,7 @@ export function KernelApp() {
       const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
       setRun({ ...state });
       recordTaskEvent({ taskId, kind: "task-started", at: ts });
+      setInterruptedTaskIds((ids) => ids.filter((id) => id !== taskId));
       const commit = () => setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
 
       try {
