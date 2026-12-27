@@ -282,8 +282,11 @@ int wmain(int argc, wchar_t** argv) {
 
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
+    JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_JOB_MEMORY;
   limits.BasicLimitInformation.ActiveProcessLimit = 64;
+  limits.ProcessMemoryLimit = static_cast<SIZE_T>(1024) * 1024 * 1024;
+  limits.JobMemoryLimit = static_cast<SIZE_T>(2) * 1024 * 1024 * 1024;
   if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
       !AssignProcessToJobObject(job, process.hProcess)) {
     std::wcerr << L"Unable to apply process-tree job limits: " << GetLastError() << L"\n";
