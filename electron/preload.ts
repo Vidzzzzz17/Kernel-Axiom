@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld("kernel", {
       return () => ipcRenderer.removeListener("computer:stopped", listener);
     },
   },
+  taskJournal: {
+    record: (event: unknown) => ipcRenderer.invoke("tasks:record-event", event),
+    read: (taskId: string, limit?: number) => ipcRenderer.invoke("tasks:read-events", taskId, limit),
+  },
   secrets: {
     get: (name: string) => ipcRenderer.invoke("secrets:get", name),
     set: (name: string, value: string) => ipcRenderer.invoke("secrets:set", name, value),
