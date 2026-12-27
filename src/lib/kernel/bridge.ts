@@ -17,6 +17,7 @@ export interface KernelBridge {
     stop(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
     execute(action: unknown): Promise<Record<string, unknown>>;
     onStopped(cb: () => void): () => void;
+    onSteer(cb: (text: string) => void): () => void;
   };
   secrets: { get(name: string): Promise<string | null>; set(name: string, value: string): Promise<void> };
   taskJournal?: {
