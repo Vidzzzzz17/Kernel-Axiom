@@ -44,7 +44,10 @@ function showComputerOverlay() {
   overlayWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   overlayWin.webContents.on("will-navigate", (event) => event.preventDefault());
   const createdOverlay = overlayWin;
-  overlayWin.on("closed", () => { if (overlayWin === createdOverlay) overlayWin = null; });
+  createdOverlay.on("close", (event) => {
+    if (computer.status().enabled) { event.preventDefault(); createdOverlay.show(); }
+  });
+  createdOverlay.on("closed", () => { if (overlayWin === createdOverlay) overlayWin = null; });
   void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => overlayWin?.show());
 }
 
