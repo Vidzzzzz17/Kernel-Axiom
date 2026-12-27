@@ -2,6 +2,7 @@ import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from ".
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
+import { validateTaskPlan } from "./taskPlan";
 
 export interface RunAgentInput {
   prompt: string;
@@ -146,7 +147,7 @@ const COMPUTER_TOOLS = [
 ];
 
 const TOOLS: ToolDef[] = [
-  fn("plan", "Share a short numbered plan before multi-step work. Call once at the start.", { steps: { type: "array", items: str } }, ["steps"]),
+  fn("plan", "Create a dependency-aware execution plan before multi-step work. Each task needs an id, title, and optional dependsOn task IDs. Dependencies are validated before execution.", { tasks: { type: "array", items: { type: "object", properties: { id: str, title: str, dependsOn: { type: "array", items: str } }, required: ["id", "title"], additionalProperties: false } } }, ["tasks"]),
   fn("list_files", "List files in a folder of the user's workspace (desktop) or their saved notes (browser).", { dir: str }, ["dir"]),
   fn("read_file", "Read a text file from the workspace or notes.", { path: str }, ["path"]),
   fn("write_file", "Create or overwrite a text file in the workspace (also saved to notes). The user must approve.", { path: str, content: str }, ["path", "content"]),
@@ -161,7 +162,7 @@ const TOOLS: ToolDef[] = [
 ];
 
 const SYSTEM = `You are Kernel Axiom, a calm, precise autonomous agent running on the user's own computer.
-Work agentically: for anything beyond a one-line answer, call "plan" first, then use tools step by step, check results, and keep going until the task is done. Prefer doing over asking.
+Work agentically: for anything beyond a one-line answer, call "plan" first with task objects (id, title, optional dependsOn), then execute in dependency-safe order. Do not run dependent tasks before prerequisites succeed. Check results, pause downstream work on failure, and continue only when safe. Prefer doing over asking.
 Tools: plan, web_search, fetch_url, list_files, read_file, write_file, run_command, open_url, copy_to_clipboard, share, notify, remember. For research, search first, then read 2-3 good results before answering, and cite URLs. Writes, commands and memory need the user's approval, which the app requests automatically; if denied, adapt and continue without it.
 When finished, reply with a short summary of what you did and where results are. Be concise, no emojis.`;
 const COMPUTER_SYSTEM = `
@@ -225,10 +226,20 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
     switch (name) {
       case "plan": {
-        const steps = Array.isArray(a["steps"]) ? (a["steps"] as string[]) : [];
-        const p = st.start("Planned the approach", steps.slice(0, 4).join(" · "));
-        st.finish(p);
-        return "Plan noted. Proceed.";
+        try {
+          const plan = validateTaskPlan(a["tasks"]);
+          const byId = new Map(plan.tasks.map((task) => [task.id, task]));
+          const lines = plan.orderedIds.map((id, index) => {
+            const task = byId.get(id)!;
+            const dependencies = task.dependsOn.length ? ` (after: ${task.dependsOn.join(", ")})` : "";
+            return `${index + 1}. [${task.id}] ${task.title}${dependencies}`;
+          });
+          const p = st.start("Validated task plan", `${plan.tasks.length} tasks · ${plan.orderedIds.length} ordered`);
+          st.finish(p, { detail: lines.join("\n") });
+          return `Plan validated. Execute tasks in this dependency-safe order:\n${lines.join("\n")}\nDo not start a task until all listed dependencies have completed successfully. If a dependency fails or is stopped, pause dependent tasks and report the blocker.`;
+        } catch (error) {
+          return `Plan rejected: ${(error as Error).message}. Submit a corrected plan before proceeding.`;
+        }
       }
       case "list_files": {
         emit({ type: "status", orb: "looking", label: "Looking around" });
