@@ -10,7 +10,7 @@ import { proxyApi } from "./api-proxy";
 import { appendTaskEvent, readTaskEvents } from "./task-journal";
 import { ExecutionGrantStore } from "./execution-grants";
 import { TaskAuthorizationStore } from "./task-authorization";
-import { assertApprovalInput } from "./execution-approval";
+import { assertApprovalInput, authorizeExecution } from "./execution-approval";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const APP_PATH = "/app";
@@ -327,20 +327,28 @@ handle("ws:run", "process.execute-code", async (event, code: string, lang: strin
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
   assertApprovalInput(code);
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
-  const grant = executionGrants.issue(taskToken, "process.execute-code");
-  if (!(await approveLocalExecution("Approve code execution", code))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
-  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
-  if (!executionGrants.consume(grant, taskToken, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
+  const approved = await authorizeExecution({
+    grants: executionGrants,
+    taskToken,
+    capability: "process.execute-code",
+    approve: () => approveLocalExecution("Approve code execution", code),
+    isTaskActive: () => taskAuthorizations.resolve(event.sender.id, runToken, taskToken) !== null,
+  });
+  if (!approved) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
   return ws.run(code, lang, taskToken);
 });
 handle("ws:cmd", "process.execute-command", async (event, command: string, runToken: string, taskToken: string) => {
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
   if (typeof command !== "string" || !command.trim()) throw new Error("Command is invalid.");
   assertApprovalInput(command);
-  const grant = executionGrants.issue(taskToken, "process.execute-command");
-  if (!(await approveLocalExecution("Approve command execution", command))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
-  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
-  if (!executionGrants.consume(grant, taskToken, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
+  const approved = await authorizeExecution({
+    grants: executionGrants,
+    taskToken,
+    capability: "process.execute-command",
+    approve: () => approveLocalExecution("Approve command execution", command),
+    isTaskActive: () => taskAuthorizations.resolve(event.sender.id, runToken, taskToken) !== null,
+  });
+  if (!approved) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
   return ws.cmd(command, taskToken);
 });
 
