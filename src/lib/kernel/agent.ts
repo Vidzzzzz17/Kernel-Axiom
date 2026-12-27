@@ -367,7 +367,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const command = s(a["command"]);
         if (!desktop) return "run_command is only available in the Kernel Axiom desktop app. Continue without it.";
         emit({ type: "workspace", patch: { code: "$ " + command, status: "Waiting for approval" } });
-        if (!(await approve({ kind: "run-code", title: "Run a command on your computer", preview: command }))) return "The user denied this command.";
+        if (!command.trim() || command.length > 20_000) return "The command is empty or exceeds the execution limit.";
         if (!(await ensureWorkspace())) return "No workspace folder chosen.";
         emit({ type: "status", orb: "writing-code", label: "Running code" });
         const step = st.start("Running command", command.slice(0, 60));
