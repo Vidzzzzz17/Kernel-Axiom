@@ -128,3 +128,32 @@ export async function readTaskEvents(directory: string, taskId: string, limit = 
     throw error;
   }
 }
+export type RecoveredTaskPlan = {
+  taskId: string;
+  orderedIds: string[];
+  requiresReview: boolean;
+  tasks: { id: string; title: string; dependsOn: string[]; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string }[];
+};
+
+/** Rebuild the latest durable plan without replaying work that may have side effects. */
+export function recoverTaskPlan(events: TaskJournalEvent[]): RecoveredTaskPlan | null {
+  let plan: Extract<TaskJournalEvent, { kind: "plan-created" }> | null = null;
+  for (const event of events) if (event.kind === "plan-created") plan = event;
+  if (!plan) return null;
+
+  const latest = new Map<string, Extract<TaskJournalEvent, { kind: "subtask-state" }>>();
+  for (const event of events) {
+    if (event.kind === "subtask-state" && plan.tasks.some((task) => task.id === event.subtaskId)) latest.set(event.subtaskId, event);
+  }
+  let requiresReview = false;
+  const tasks = plan.tasks.map((task) => {
+    const state = latest.get(task.id);
+    if (!state) return { ...task, status: "pending" as const };
+    if (state.status === "running") {
+      requiresReview = true;
+      return { ...task, status: "cancelled" as const, error: "Interrupted by application shutdown; review before retrying." };
+    }
+    return { ...task, status: state.status, ...(state.error ? { error: state.error } : {}) };
+  });
+  return { taskId: plan.taskId, orderedIds: [...plan.orderedIds], tasks, requiresReview };
+}
