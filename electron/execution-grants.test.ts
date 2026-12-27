@@ -40,6 +40,12 @@ describe("ExecutionGrantStore", () => {
     expect(store.consume(active, "task_2", "process.execute-command")).toBe(false);
   });
 
+  it("rejects missing, non-string, and oversized task identifiers", () => {
+    const store = new ExecutionGrantStore();
+    expect(() => store.issue(undefined as unknown as string, "process.execute-code")).toThrow("Invalid task identifier.");
+    expect(() => store.issue("x".repeat(41), "process.execute-code")).toThrow("Invalid task identifier.");
+  });
+
   it("rejects invalid task identifiers", () => {
     const store = new ExecutionGrantStore();
     expect(() => store.issue("../outside", "process.execute-code")).toThrow("Invalid task identifier.");
