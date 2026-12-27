@@ -306,8 +306,11 @@ async function approveLocalExecution(title: string, command: string) {
     cancelId: 0,
     noLink: true,
     title,
-    message: "This code will run with your OS account permissions.",
-    detail: "The selected workspace is only a working directory, not a security sandbox. This process may read or change files elsewhere and access network resources. Only continue if you trust the command.\n\n" + preview,
+    message: process.platform === "win32" ? "Run once in a restricted Windows AppContainer?" : "This code will run with your OS account permissions.",
+    detail: (process.platform === "win32"
+      ? "The command runs against a staged copy of the selected workspace. Windows grants the isolated process access to that copy and required runtime files only; no network capabilities are granted. Changes are copied back when the original files have not changed. This is process isolation, not a disposable virtual machine."
+      : "The selected workspace is only a working directory, not a security sandbox. This process may read or change files elsewhere and access network resources.")
+      + " Only continue if you trust the command.\n\n" + preview,
   });
   return answer.response === 1;
 }
