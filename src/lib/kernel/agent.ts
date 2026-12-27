@@ -149,7 +149,7 @@ const COMPUTER_TOOLS = [
 
 const TOOLS: ToolDef[] = [
   fn("plan", "Create the dependency-aware execution plan before multi-step work. Each task needs an id, title, and optional dependsOn task IDs.", { tasks: { type: "array", items: { type: "object", properties: { id: str, title: str, dependsOn: { type: "array", items: str } }, required: ["id", "title"], additionalProperties: false } } }, ["tasks"]),
-  fn("complete_task", "Mark the currently assigned planned subtask complete only after its work is finished and verified. The scheduler then assigns the next dependency-ready subtask.", {}, []),
+  fn("complete_task", "Mark the currently assigned planned subtask complete only after its work is finished and verified. Provide a concise result summary and how you verified it. The scheduler then assigns the next dependency-ready subtask.", { summary: str, verification: str }, ["summary", "verification"]),
   fn("fail_task", "Mark the currently assigned planned subtask failed when it cannot be completed safely or verification fails. Dependent subtasks are blocked automatically.", { reason: str }, ["reason"]),
   fn("list_files", "List files in a folder of the user's workspace (desktop) or their saved notes (browser).", { dir: str }, ["dir"]),
   fn("read_file", "Read a text file from the workspace or notes.", { path: str }, ["path"]),
@@ -277,6 +277,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       }
       case "complete_task": {
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
+        if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
         const completedId = activeTaskId;
         execution = completeTask(execution, completedId);
         publishTaskState(completedId, "completed");
