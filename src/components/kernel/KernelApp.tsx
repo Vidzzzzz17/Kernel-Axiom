@@ -83,10 +83,14 @@ export function KernelApp() {
   };
   useEffect(() => {
     void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
-    return window.kernel?.computer?.onStopped(() => {
+    const unsubscribeStopped = window.kernel?.computer?.onStopped(() => {
       setComputerEnabled(false);
       abortRef.current?.abort();
     });
+    const unsubscribeSteer = window.kernel?.computer?.onSteer((text) => {
+      steerRef.current.push(text);
+    });
+    return () => { unsubscribeStopped?.(); unsubscribeSteer?.(); };
   }, []);
 
   // Detect runs interrupted by app shutdown; never restart side effects automatically.
