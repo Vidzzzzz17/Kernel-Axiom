@@ -91,6 +91,7 @@ describe("computer tool approval boundaries", () => {
       .mockResolvedValueOnce({ text: "", toolCalls: [planCall] })
       .mockResolvedValueOnce({ text: "", toolCalls: [visualInspectCall] })
       .mockRejectedValueOnce(new Error("Unsupported image_url content"))
+      .mockResolvedValueOnce({ text: "", toolCalls: [visualClickCall] })
       .mockResolvedValueOnce({ text: "", toolCalls: [completeCall] })
       .mockResolvedValue({ text: "Finished", toolCalls: [] });
     await runAgent(input());
@@ -98,6 +99,7 @@ describe("computer tool approval boundaries", () => {
     expect(retryMessages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.stringContaining("rejected image input") })]));
     expect(JSON.stringify(retryMessages)).not.toContain("data:image/jpeg;base64,ZmFrZQ==");
     expect(retryMessages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "system", content: expect.stringContaining("Do not call computer_visual_click") })]));
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
   });
   it("does not offer or execute computer tools when control is disabled", async () => {
     mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
