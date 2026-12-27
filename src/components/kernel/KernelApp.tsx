@@ -6,6 +6,7 @@ import ReactMarkdownLite from "./MessageText";
 import { db, DEFAULT_SETTINGS, deleteTask, getSettings, saveSettings, uid } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
 import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
+import type { TaskJournalRecord } from "@/lib/kernel/bridge";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Backdrop } from "./Backdrop";
@@ -76,6 +77,9 @@ export function KernelApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const running = !!run && !["done", "celebrating", "error", "paused"].includes(run.orb);
+  const recordTaskEvent = (event: TaskJournalRecord) => {
+    void window.kernel?.taskJournal?.record(event).catch(() => undefined);
+  };
   useEffect(() => {
     void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
     return window.kernel?.computer?.onStopped(() => {
@@ -131,6 +135,7 @@ export function KernelApp() {
       setView(EMPTY_VIEW);
       const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
       setRun({ ...state });
+      recordTaskEvent({ taskId, kind: "task-started", at: ts });
       const commit = () => setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
 
       try {
@@ -153,14 +158,21 @@ export function KernelApp() {
               setPending({ req, resolve: done });
             }),
           emit: (e) => {
-            if (e.type === "status") Object.assign(state, { orb: e.orb, label: e.label });
+            if (e.type === "status") {
+              Object.assign(state, { orb: e.orb, label: e.label });
+              recordTaskEvent({ taskId, kind: "status", label: e.label, state: e.orb });
+            }
             if (e.type === "text") state.text += e.delta;
             if (e.type === "step") {
               const i = state.steps.findIndex((x) => x.id === e.step.id);
               if (i >= 0) state.steps[i] = { ...e.step };
               else state.steps.push({ ...e.step });
+              recordTaskEvent({ taskId, kind: "step", stepId: e.step.id, title: e.step.title, status: e.step.status });
             }
-            if (e.type === "approval-result") state.approvals.push(e.record);
+            if (e.type === "approval-result") {
+              state.approvals.push(e.record);
+              recordTaskEvent({ taskId, kind: "approval", approvalId: e.record.id, action: e.record.title, decision: e.record.decision });
+            }
             if (e.type === "workspace") {
               setView((v) => ({ ...v, ...e.patch }));
               if (e.patch.url && !isMobile) setWsOpen(true);
@@ -179,6 +191,7 @@ export function KernelApp() {
         state.steps = state.steps.map((x) => (x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x));
         commit();
       }
+      recordTaskEvent({ taskId, kind: state.orb === "error" ? "task-failed" : state.label === "Stopped" ? "task-stopped" : "task-finished" });
       await db.messages.put({
         id: uid(),
         taskId,
