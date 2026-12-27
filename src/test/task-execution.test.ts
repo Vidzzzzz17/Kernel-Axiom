@@ -47,4 +47,4 @@ describe("task execution state", () => {
   it("does not complete a task that is not running", () => {
     expect(() => completeTask(createExecutionSnapshot(plan), "build")).toThrow("not running");
   });
-}
+});
