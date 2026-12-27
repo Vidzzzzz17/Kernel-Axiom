@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
+import { validateSteeringNote } from "./computer-policy";
 import { proxyApi } from "./api-proxy";
 import { appendTaskEvent, readTaskEvents } from "./task-journal";
 
@@ -212,8 +213,9 @@ handle("computer:stop", () => stopComputer());
 ipcMain.on("computer:overlay-stop", (event) => { assertOverlaySender(event); stopComputer(); });
 ipcMain.on("computer:overlay-steer", (event, value: unknown) => {
   assertOverlaySender(event);
-  if (typeof value !== "string" || !value.trim() || value.length > 500) return;
-  win?.webContents.send("computer:steer", value.trim());
+  const note = validateSteeringNote(value);
+  if (!note) return;
+  win?.webContents.send("computer:steer", note);
 });
 handle("computer:execute", async (_event, action: unknown) => {
   if (!computer.status().enabled) throw new Error("Enable PC control first.");
