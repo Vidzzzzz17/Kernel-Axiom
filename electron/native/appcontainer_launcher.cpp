@@ -99,53 +99,41 @@ int wmain(int argc, wchar_t** argv) {
 
   std::vector<wchar_t> resolvedBuffer(32768);
   const DWORD resolvedLength = SearchPathW(nullptr, argv[6], L".exe", static_cast<DWORD>(resolvedBuffer.size()), resolvedBuffer.data(), nullptr);
-  if (!resolvedLength || resolvedLength >= resolvedBuffer.size()) { std::wcerr << L"Unable to resolve executable: " << GetLastError() << L"\\n"; FreeSid(appSid); return 125; }
   const fs::path executable(resolvedBuffer.data());
-  if (!grantPath(executable, appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) { std::wcerr << L"Unable to grant executable read access.\\n"; FreeSid(appSid); return 125; }
-  if (!grantPath(executable.parent_path(), appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE)) { std::wcerr << L"Unable to grant executable path traversal.\n"; FreeSid(appSid); return 125; }
   // Permit the executable's adjacent runtime DLLs, without granting access to the rest of the user profile.
   std::error_code runtimeError;
   for (fs::directory_iterator it(executable.parent_path(), runtimeError), end; it != end && !runtimeError; it.increment(runtimeError)) {
     const DWORD attrs = GetFileAttributesW(it->path().c_str());
     if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY) && !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
-      if (!grantPath(it->path(), appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) { std::wcerr << L"Unable to grant runtime dependency access.\n"; FreeSid(appSid); return 125; }
     }
   }
-  if (runtimeError) { std::wcerr << L"Unable to inspect executable runtime directory.\n"; FreeSid(appSid); return 125; }
   std::wstring command = quote(executable.wstring()); for (int i = 7; i < argc; ++i) command += L" " + quote(argv[i]);
   std::vector<wchar_t> mutableCommand(command.begin(), command.end()); mutableCommand.push_back(L'\0');
   wchar_t* parentEnd = nullptr;
   const unsigned long parentPid = wcstoul(argv[5], &parentEnd, 10);
-  if (!parentEnd || *parentEnd || parentPid == 0) { std::wcerr << L"Invalid parent process identifier.\n"; FreeSid(appSid); return 125; }
   HANDLE parentProcess = OpenProcess(SYNCHRONIZE, FALSE, parentPid);
-  if (!parentProcess) { std::wcerr << L"Unable to monitor Electron parent process.\n"; FreeSid(appSid); return 125; }
 
   SECURITY_CAPABILITIES capabilities{}; capabilities.AppContainerSid = appSid;
   SIZE_T attributeBytes = 0; InitializeProcThreadAttributeList(nullptr, 2, 0, &attributeBytes);
   std::vector<BYTE> attributeStorage(attributeBytes);
   auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
-  if (!InitializeProcThreadAttributeList(attributes, 2, 0, &attributeBytes)) { std::wcerr << L"Unable to initialize process attributes.\n"; CloseHandle(parentProcess); FreeSid(appSid); return 125; }
   HANDLE inherited[3] = { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
   const BOOL capsOk = UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities, sizeof(capabilities), nullptr, nullptr);
   const BOOL handlesOk = UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr, nullptr);
-  if (!capsOk || !handlesOk) { std::wcerr << L"Unable to configure restricted process attributes.\n"; DeleteProcThreadAttributeList(attributes); CloseHandle(parentProcess); FreeSid(appSid); return 125; }
   STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup); startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
   startup.StartupInfo.hStdInput = inherited[0]; startup.StartupInfo.hStdOutput = inherited[1]; startup.StartupInfo.hStdError = inherited[2]; startup.lpAttributeList = attributes;
   PROCESS_INFORMATION process{}; const std::wstring cwd = workspace.wstring();
   const BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &startup.StartupInfo, &process);
   DeleteProcThreadAttributeList(attributes);
-  if (!created) { std::wcerr << L"AppContainer process creation failed: " << GetLastError() << L"\n"; CloseHandle(parentProcess); FreeSid(appSid); return 125; }
 
   HANDLE job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
   limits.BasicLimitInformation.ActiveProcessLimit = 64;
   if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) || !AssignProcessToJobObject(job, process.hProcess)) {
     std::wcerr << L"Unable to apply process-tree job limits: " << GetLastError() << L"\n"; TerminateProcess(process.hProcess, 125);
-    if (job) CloseHandle(job); CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(parentProcess); FreeSid(appSid); return 125;
   }
   if (ResumeThread(process.hThread) == static_cast<DWORD>(-1)) {
     std::wcerr << L"Unable to resume isolated process: " << GetLastError() << L"\n"; TerminateJobObject(job, 125);
-    CloseHandle(job); CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(parentProcess); FreeSid(appSid); return 125;
   }
   HANDLE waits[2] = { process.hProcess, parentProcess };
   const DWORD wait = WaitForMultipleObjects(2, waits, FALSE, timeout);
