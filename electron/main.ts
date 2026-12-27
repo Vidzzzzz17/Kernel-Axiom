@@ -305,6 +305,7 @@ async function approveLocalExecution(title: string, command: string) {
   return answer.response === 1;
 }
 handle("ws:run", "process.execute-code", async (_e, code: string, lang: string, taskId: string) => {
+  if (typeof taskId !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(taskId)) throw new Error("A valid active task ID is required.");
   if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
   const grant = executionGrants.issue(taskId, "process.execute-code");
@@ -313,6 +314,7 @@ handle("ws:run", "process.execute-code", async (_e, code: string, lang: string, 
   return ws.run(code, lang);
 });
 handle("ws:cmd", "process.execute-command", async (_e, command: string, taskId: string) => {
+  if (typeof taskId !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(taskId)) throw new Error("A valid active task ID is required.");
   if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
   const grant = executionGrants.issue(taskId, "process.execute-command");
   if (!(await approveLocalExecution("Approve command execution", command))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
