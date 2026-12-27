@@ -63,7 +63,8 @@ test("rotates the journal at its size limit and keeps recent complete events", a
   assert.ok(journal.size <= 5 * 1024 * 1024);
   const events = await readTaskEvents(directory, "rotating", 1_000);
   assert.ok(events.length > 0);
-  assert.equal(events.at(-1)?.kind === "step" ? events.at(-1)?.stepId : undefined, "15999");
+  const lastEvent = events[events.length - 1];
+  assert.equal(lastEvent?.kind === "step" ? lastEvent.stepId : undefined, "15999");
   assert.equal(events.some((event) => event.kind === "step" && event.stepId === "0"), false);
 });
 
