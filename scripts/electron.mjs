@@ -13,7 +13,7 @@ const run = (cmd, args, env = {}) => {
 };
 
 await build({
-  entryPoints: ["electron/main.ts", "electron/preload.ts"],
+  entryPoints: ["electron/main.ts", "electron/preload.ts", "electron/overlay-preload.ts"],
   bundle: true,
   platform: "node",
   format: "cjs",
