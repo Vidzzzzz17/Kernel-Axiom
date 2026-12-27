@@ -85,6 +85,6 @@ export class ComputerSession {
 export function validateSteeringNote(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const note = value.trim();
-  if (!note || note.length > 500 || /[\\x00-\\x1f\\x7f]/.test(note)) return null;
+  if (!note || note.length > 500 || /[\x00-\x1f\x7f]/.test(note)) return null;
   return note;
 }
