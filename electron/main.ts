@@ -8,7 +8,6 @@ import { computerApi } from "./computer";
 import { validateSteeringNote } from "./computer-policy";
 import { proxyApi } from "./api-proxy";
 import { appendTaskEvent, readTaskEvents } from "./task-journal";
-import { randomUUID } from "node:crypto";
 import { ExecutionGrantStore } from "./execution-grants";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
@@ -305,19 +304,17 @@ async function approveLocalExecution(title: string, command: string) {
   });
   return answer.response === 1;
 }
-handle("ws:run", "process.execute-code", async (_e, code: string, lang: string) => {
+handle("ws:run", "process.execute-code", async (_e, code: string, lang: string, taskId: string) => {
   if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
   if (!(await approveLocalExecution("Approve code execution", code))) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
-  const taskId = randomUUID();
   const grant = executionGrants.issue(taskId, "process.execute-code");
   if (!executionGrants.consume(grant, taskId, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
   return ws.run(code, lang);
 });
-handle("ws:cmd", "process.execute-command", async (_e, command: string) => {
+handle("ws:cmd", "process.execute-command", async (_e, command: string, taskId: string) => {
   if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
   if (!(await approveLocalExecution("Approve command execution", command))) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
-  const taskId = randomUUID();
   const grant = executionGrants.issue(taskId, "process.execute-command");
   if (!executionGrants.consume(grant, taskId, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
   return ws.cmd(command);
