@@ -169,6 +169,7 @@ export function VoiceMode({
           label={listening ? "Stop listening" : "Start listening"}
           variant="glass"
           className="size-16"
+          disabled={!supported}
           onClick={() => { setSpeechError(""); setListening((value) => !value); }}
         >
           {listening ? <MicOff className="size-5" aria-hidden /> : <Mic className="size-5" aria-hidden />}
