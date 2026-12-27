@@ -45,7 +45,12 @@ function validateEvent(input: unknown): TaskJournalEvent {
         tasks.push({ id: task["id"], title: task["title"], dependsOn: [...task["dependsOn"]] as string[] });
       }
       if (tasks.length !== e.tasks.length || e.orderedIds.some((id) => typeof id !== "string" || id.length > 40)) break;
-      return { taskId: e.taskId, kind: "plan-created", tasks, orderedIds: [...e.orderedIds] as string[], at };
+      const ids = new Set(tasks.map((task) => task["id"]));
+      const order = e.orderedIds as string[];
+      if (ids.size !== tasks.length || order.length !== ids.size || new Set(order).size !== ids.size || order.some((id) => !ids.has(id))) break;
+      const positions = new Map(order.map((id, index) => [id, index]));
+      if (tasks.some((task) => task["dependsOn"].some((dependency) => !ids.has(dependency) || (positions.get(dependency) ?? Infinity) >= (positions.get(task["id"]) ?? -1)))) break;
+      return { taskId: e.taskId, kind: "plan-created", tasks, orderedIds: [...order], at };
     }
   }
   throw new Error("Unsupported or malformed task event.");
