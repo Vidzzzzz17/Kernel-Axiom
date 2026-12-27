@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { stageWorkspace } from "./windows-isolation";
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -130,19 +131,18 @@ export function stopAllWorkspaceProcesses() {
 }
 
 
-const APPCONTAINER_PROFILE = "KernelAxiom.Execution.v1";
-
 /** Windows execution always goes through the native AppContainer launcher; missing helpers fail closed. */
 async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string>, taskToken?: string): Promise<RunResult> {
   const helper = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe");
   if (!fs.existsSync(helper)) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; rebuild the desktop app.");
   const stage = await stageWorkspace(cwd);
+  const profile = "KernelAxiom.Execution." + randomUUID();
   const executable = args ? cmd : (process.env.ComSpec || path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"));
   const childArgs = args ?? ["/d", "/s", "/c", cmd];
   const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
 
   return new Promise((resolve) => {
-    const p = spawn(helper, ["--run", APPCONTAINER_PROFILE, stage.root, String(safeTimeout), String(process.pid), executable, ...childArgs], {
+    const p = spawn(helper, ["--run", profile, stage.root, String(safeTimeout), String(process.pid), executable, ...childArgs], {
       cwd: stage.root, windowsHide: true, env: executionEnvironment(extraEnv), stdio: ["ignore", "pipe", "pipe"],
     });
     activeProcesses.add(p);
