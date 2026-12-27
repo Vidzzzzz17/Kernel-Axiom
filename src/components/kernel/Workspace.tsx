@@ -120,7 +120,7 @@ export function Workspace({
                 <p className="text-xs font-medium">What this panel shows</p>
               </div>
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                This is the agent's reported web context and activity metadata, not a live screenshot or an interactive browser mirror.
+                This is the agent's reported web context and activity metadata, not a live screenshot or an interactive browser mirror. Windows PC visual inspection is a separate one-time screenshot, shared with the model only after approval.
               </p>
             </section>
           </div>
