@@ -7,7 +7,8 @@ export type TaskJournalRecord =
   | { taskId: string; kind: "status"; label: string; state: string; at?: number }
   | { taskId: string; kind: "step"; stepId: string; title: string; status: string; at?: number }
   | { taskId: string; kind: "approval"; approvalId: string; action: string; decision: "allowed" | "denied"; at?: number }
-  | { taskId: string; kind: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[]; at?: number };
+  | { taskId: string; kind: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[]; at?: number }
+  | { taskId: string; kind: "subtask-state"; subtaskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string; at?: number };
 
 export interface KernelBridge {
   computer?: {
