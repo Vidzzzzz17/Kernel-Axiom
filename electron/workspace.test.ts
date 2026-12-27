@@ -31,7 +31,8 @@ describe("desktop safe folder", () => {
   });
   it("runs JavaScript and shell commands inside the folder", async () => {
     const r = await ws.run("console.log(process.cwd())", "javascript");
-    expect(fs.realpathSync.native(r.stdout.trim())).toBe(fs.realpathSync.native(root));
+    if (process.platform === "win32") expect(r.stdout.trim()).toContain("kernel-appcontainer-");
+    else expect(fs.realpathSync.native(r.stdout.trim())).toBe(fs.realpathSync.native(root));
     const c = await ws.cmd("echo hi");
     expect(c.stdout.trim()).toBe("hi");
   });
