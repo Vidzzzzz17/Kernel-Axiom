@@ -10,6 +10,12 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteImport } from './routes/app'
+import { Route as FeaturesRouteImport } from './routes/features'
+import { Route as ComputerRouteImport } from './routes/computer'
+import { Route as SecurityRouteImport } from './routes/security'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as DownloadRouteImport } from './routes/download'
 import { Route as ApiKernelFetchRouteImport } from './routes/api/kernel/fetch'
 import { Route as ApiKernelSearchRouteImport } from './routes/api/kernel/search'
@@ -22,6 +28,12 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppRoute = AppRouteImport.update({ id: '/app', path: '/app', getParentRoute: () => rootRouteImport } as any)
+const FeaturesRoute = FeaturesRouteImport.update({ id: '/features', path: '/features', getParentRoute: () => rootRouteImport } as any)
+const ComputerRoute = ComputerRouteImport.update({ id: '/computer', path: '/computer', getParentRoute: () => rootRouteImport } as any)
+const SecurityRoute = SecurityRouteImport.update({ id: '/security', path: '/security', getParentRoute: () => rootRouteImport } as any)
+const PricingRoute = PricingRouteImport.update({ id: '/pricing', path: '/pricing', getParentRoute: () => rootRouteImport } as any)
+const AboutRoute = AboutRouteImport.update({ id: '/about', path: '/about', getParentRoute: () => rootRouteImport } as any)
 const DownloadRoute = DownloadRouteImport.update({
   id: '/download',
   path: '/download',
@@ -57,6 +69,12 @@ const ApiOpensourceChatCompletionsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/app': typeof AppRoute
+  '/features': typeof FeaturesRoute
+  '/computer': typeof ComputerRoute
+  '/security': typeof SecurityRoute
+  '/pricing': typeof PricingRoute
+  '/about': typeof AboutRoute
   '/download': typeof DownloadRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
@@ -66,6 +84,12 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/app': typeof AppRoute
+  '/features': typeof FeaturesRoute
+  '/computer': typeof ComputerRoute
+  '/security': typeof SecurityRoute
+  '/pricing': typeof PricingRoute
+  '/about': typeof AboutRoute
   '/download': typeof DownloadRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
@@ -76,6 +100,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/app': typeof AppRoute
+  '/features': typeof FeaturesRoute
+  '/computer': typeof ComputerRoute
+  '/security': typeof SecurityRoute
+  '/pricing': typeof PricingRoute
+  '/about': typeof AboutRoute
   '/download': typeof DownloadRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
@@ -87,6 +117,12 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/app'
+    | '/features'
+    | '/computer'
+    | '/security'
+    | '/pricing'
+    | '/about'
     | '/download'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
@@ -115,6 +151,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AppRoute: typeof AppRoute
+  FeaturesRoute: typeof FeaturesRoute
+  ComputerRoute: typeof ComputerRoute
+  SecurityRoute: typeof SecurityRoute
+  PricingRoute: typeof PricingRoute
+  AboutRoute: typeof AboutRoute
   DownloadRoute: typeof DownloadRoute
   ApiKernelFetchRoute: typeof ApiKernelFetchRoute
   ApiKernelSearchRoute: typeof ApiKernelSearchRoute
@@ -132,6 +174,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/app': { id: '/app'; path: '/app'; fullPath: '/app'; preLoaderRoute: typeof AppRouteImport; parentRoute: typeof rootRouteImport }
+    '/features': { id: '/features'; path: '/features'; fullPath: '/features'; preLoaderRoute: typeof FeaturesRouteImport; parentRoute: typeof rootRouteImport }
+    '/computer': { id: '/computer'; path: '/computer'; fullPath: '/computer'; preLoaderRoute: typeof ComputerRouteImport; parentRoute: typeof rootRouteImport }
+    '/security': { id: '/security'; path: '/security'; fullPath: '/security'; preLoaderRoute: typeof SecurityRouteImport; parentRoute: typeof rootRouteImport }
+    '/pricing': { id: '/pricing'; path: '/pricing'; fullPath: '/pricing'; preLoaderRoute: typeof PricingRouteImport; parentRoute: typeof rootRouteImport }
+    '/about': { id: '/about'; path: '/about'; fullPath: '/about'; preLoaderRoute: typeof AboutRouteImport; parentRoute: typeof rootRouteImport }
     '/download': {
       id: '/download'
       path: '/download'
@@ -179,6 +227,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AppRoute: AppRoute,
+  FeaturesRoute: FeaturesRoute,
+  ComputerRoute: ComputerRoute,
+  SecurityRoute: SecurityRoute,
+  PricingRoute: PricingRoute,
+  AboutRoute: AboutRoute,
   DownloadRoute: DownloadRoute,
   ApiKernelFetchRoute: ApiKernelFetchRoute,
   ApiKernelSearchRoute: ApiKernelSearchRoute,
