@@ -107,3 +107,33 @@ test("returns an empty list when no journal exists", async () => {
   const directory = await tempDirectory();
   assert.deepEqual(await readTaskEvents(directory, "task_1"), []);
 });
+
+test("recovers the last plan without replaying an interrupted subtask", async () => {
+  const { recoverTaskPlan } = await import("./task-journal.ts");
+  const directory = await tempDirectory();
+  await appendTaskEvent(directory, {
+    taskId: "recover",
+    kind: "plan-created",
+    tasks: [
+      { id: "done", title: "Completed work", dependsOn: [] },
+      { id: "active", title: "Possibly side-effecting work", dependsOn: ["done"] },
+      { id: "later", title: "Later work", dependsOn: ["active"] },
+    ],
+    orderedIds: ["done", "active", "later"],
+  });
+  await appendTaskEvent(directory, { taskId: "recover", kind: "subtask-state", subtaskId: "done", title: "Completed work", status: "completed" });
+  await appendTaskEvent(directory, { taskId: "recover", kind: "subtask-state", subtaskId: "active", title: "Possibly side-effecting work", status: "running" });
+
+  const recovered = recoverTaskPlan(await readTaskEvents(directory, "recover"));
+  assert.ok(recovered);
+  assert.equal(recovered.requiresReview, true);
+  assert.equal(recovered.tasks[0]?.status, "completed");
+  assert.equal(recovered.tasks[1]?.status, "cancelled");
+  assert.match(recovered.tasks[1]?.error ?? "", /review before retrying/);
+  assert.equal(recovered.tasks[2]?.status, "pending");
+});
+
+test("returns null when no durable plan exists", async () => {
+  const { recoverTaskPlan } = await import("./task-journal.ts");
+  assert.equal(recoverTaskPlan([]), null);
+});
