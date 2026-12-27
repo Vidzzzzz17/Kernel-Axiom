@@ -208,6 +208,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return activeTaskId;
   };
 
+  signal.addEventListener("abort", () => {
+    if (!activeTaskId) return;
+    publishTaskState(activeTaskId, "cancelled", "The run was stopped before this subtask completed.");
+    activeTaskId = null;
+  }, { once: true });
+
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
     emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
