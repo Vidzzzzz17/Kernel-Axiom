@@ -195,6 +195,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   let computerAssessmentPending = false;
   let computerObservationPending = false;
+  let visualInputUnavailable = false;
   let pendingVisualImage: WireContentPart | null = null;
   let activePlan: ValidatedTaskPlan | null = null;
   let execution: TaskExecutionSnapshot | null = null;
@@ -231,6 +232,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    if (name === "computer_visual_click" && visualInputUnavailable) return "The selected model cannot process screenshots. Use accessibility inspection only; no visual click was performed.";
     if (computerObservationPending) return "A fresh computer observation is waiting to be presented to the model. Wait for the next model turn before using another tool. No action was performed.";
     if (computerAssessmentPending && name !== "computer_inspect" && name !== "computer_visual_inspect") return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
     if (name !== "plan" && name !== "complete_task" && name !== "fail_task" && !activePlan) return "Create and validate a plan before using tools.";
@@ -257,8 +259,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           computerObservationPending = true;
         } else computerAssessmentPending = true;
         const safeResult = { ...result };
-        if (actionName === "visual_inspect" && typeof safeResult["screenshotDataUrl"] === "string") {
-          pendingVisualImage = { type: "image_url", image_url: { url: safeResult["screenshotDataUrl"], detail: "high" } };
+        if (actionName === "visual_inspect") {
+          if (typeof safeResult["screenshotDataUrl"] === "string") {
+            pendingVisualImage = { type: "image_url", image_url: { url: safeResult["screenshotDataUrl"], detail: "high" } };
+          } else visualInputUnavailable = true;
           delete safeResult["screenshotDataUrl"];
         }
         st.finish(step);
@@ -487,6 +491,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       const status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 0;
       const imageUnsupported = visualMessageIndex >= 0 && ([400, 415, 422].includes(status) || /image_url|image input|vision|multimodal|unsupported.*image|image.*unsupported/i.test(message));
       if (!imageUnsupported) throw error;
+      visualInputUnavailable = true;
       messages[visualMessageIndex] = { role: "user", content: "The selected model rejected image input. Continue using the accessibility observation only; do not guess visual coordinates or use visual clicks." };
       messages.push({ role: "system", content: "This model does not support the approved screenshot. Continue with accessibility inspection only. Do not call computer_visual_click." });
       emit({ type: "status", orb: "thinking", label: "Image input unavailable · using accessibility" });
