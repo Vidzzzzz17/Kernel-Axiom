@@ -132,6 +132,12 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/app'
+    | '/features'
+    | '/computer'
+    | '/security'
+    | '/pricing'
+    | '/about'
     | '/download'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
@@ -141,6 +147,12 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/app'
+    | '/features'
+    | '/computer'
+    | '/security'
+    | '/pricing'
+    | '/about'
     | '/download'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
