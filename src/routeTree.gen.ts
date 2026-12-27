@@ -17,6 +17,11 @@ import { Route as SecurityRouteImport } from './routes/security'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as DownloadRouteImport } from './routes/download'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as BlogRouteImport } from './routes/blog'
+import { Route as DevelopersRouteImport } from './routes/developers'
+import { Route as AgentsRouteImport } from './routes/agents'
+import { Route as MemoryRouteImport } from './routes/memory'
 import { Route as ApiKernelFetchRouteImport } from './routes/api/kernel/fetch'
 import { Route as ApiKernelSearchRouteImport } from './routes/api/kernel/search'
 import { Route as ApiOpensourceModelsRouteImport } from './routes/api/opensource/models'
@@ -34,6 +39,11 @@ const ComputerRoute = ComputerRouteImport.update({ id: '/computer', path: '/comp
 const SecurityRoute = SecurityRouteImport.update({ id: '/security', path: '/security', getParentRoute: () => rootRouteImport } as any)
 const PricingRoute = PricingRouteImport.update({ id: '/pricing', path: '/pricing', getParentRoute: () => rootRouteImport } as any)
 const AboutRoute = AboutRouteImport.update({ id: '/about', path: '/about', getParentRoute: () => rootRouteImport } as any)
+const MemoryRoute = MemoryRouteImport.update({ id: '/memory', path: '/memory', getParentRoute: () => rootRouteImport } as any)
+const AgentsRoute = AgentsRouteImport.update({ id: '/agents', path: '/agents', getParentRoute: () => rootRouteImport } as any)
+const DevelopersRoute = DevelopersRouteImport.update({ id: '/developers', path: '/developers', getParentRoute: () => rootRouteImport } as any)
+const BlogRoute = BlogRouteImport.update({ id: '/blog', path: '/blog', getParentRoute: () => rootRouteImport } as any)
+const PrivacyRoute = PrivacyRouteImport.update({ id: '/privacy', path: '/privacy', getParentRoute: () => rootRouteImport } as any)
 const DownloadRoute = DownloadRouteImport.update({
   id: '/download',
   path: '/download',
@@ -75,6 +85,21 @@ export interface FileRoutesByFullPath {
   '/security': typeof SecurityRoute
   '/pricing': typeof PricingRoute
   '/about': typeof AboutRoute
+  '/privacy': typeof PrivacyRoute
+  '/privacy': typeof PrivacyRoute
+  '/privacy': typeof PrivacyRoute
+  '/blog': typeof BlogRoute
+  '/blog': typeof BlogRoute
+  '/blog': typeof BlogRoute
+  '/developers': typeof DevelopersRoute
+  '/developers': typeof DevelopersRoute
+  '/developers': typeof DevelopersRoute
+  '/agents': typeof AgentsRoute
+  '/agents': typeof AgentsRoute
+  '/agents': typeof AgentsRoute
+  '/memory': typeof MemoryRoute
+  '/memory': typeof MemoryRoute
+  '/memory': typeof MemoryRoute
   '/download': typeof DownloadRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
@@ -123,6 +148,11 @@ export interface FileRouteTypes {
     | '/security'
     | '/pricing'
     | '/about'
+    | '/privacy'
+    | '/blog'
+    | '/developers'
+    | '/agents'
+    | '/memory'
     | '/download'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
@@ -169,6 +199,11 @@ export interface RootRouteChildren {
   SecurityRoute: typeof SecurityRoute
   PricingRoute: typeof PricingRoute
   AboutRoute: typeof AboutRoute
+  PrivacyRoute: typeof PrivacyRoute
+  BlogRoute: typeof BlogRoute
+  DevelopersRoute: typeof DevelopersRoute
+  AgentsRoute: typeof AgentsRoute
+  MemoryRoute: typeof MemoryRoute
   DownloadRoute: typeof DownloadRoute
   ApiKernelFetchRoute: typeof ApiKernelFetchRoute
   ApiKernelSearchRoute: typeof ApiKernelSearchRoute
@@ -192,6 +227,11 @@ declare module '@tanstack/react-router' {
     '/security': { id: '/security'; path: '/security'; fullPath: '/security'; preLoaderRoute: typeof SecurityRouteImport; parentRoute: typeof rootRouteImport }
     '/pricing': { id: '/pricing'; path: '/pricing'; fullPath: '/pricing'; preLoaderRoute: typeof PricingRouteImport; parentRoute: typeof rootRouteImport }
     '/about': { id: '/about'; path: '/about'; fullPath: '/about'; preLoaderRoute: typeof AboutRouteImport; parentRoute: typeof rootRouteImport }
+    '/memory': { id: '/memory'; path: '/memory'; fullPath: '/memory'; preLoaderRoute: typeof MemoryRouteImport; parentRoute: typeof rootRouteImport }
+    '/agents': { id: '/agents'; path: '/agents'; fullPath: '/agents'; preLoaderRoute: typeof AgentsRouteImport; parentRoute: typeof rootRouteImport }
+    '/developers': { id: '/developers'; path: '/developers'; fullPath: '/developers'; preLoaderRoute: typeof DevelopersRouteImport; parentRoute: typeof rootRouteImport }
+    '/blog': { id: '/blog'; path: '/blog'; fullPath: '/blog'; preLoaderRoute: typeof BlogRouteImport; parentRoute: typeof rootRouteImport }
+    '/privacy': { id: '/privacy'; path: '/privacy'; fullPath: '/privacy'; preLoaderRoute: typeof PrivacyRouteImport; parentRoute: typeof rootRouteImport }
     '/download': {
       id: '/download'
       path: '/download'
@@ -245,6 +285,11 @@ const rootRouteChildren: RootRouteChildren = {
   SecurityRoute: SecurityRoute,
   PricingRoute: PricingRoute,
   AboutRoute: AboutRoute,
+  PrivacyRoute: PrivacyRoute,
+  BlogRoute: BlogRoute,
+  DevelopersRoute: DevelopersRoute,
+  AgentsRoute: AgentsRoute,
+  MemoryRoute: MemoryRoute,
   DownloadRoute: DownloadRoute,
   ApiKernelFetchRoute: ApiKernelFetchRoute,
   ApiKernelSearchRoute: ApiKernelSearchRoute,
