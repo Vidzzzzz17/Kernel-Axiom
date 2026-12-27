@@ -153,7 +153,7 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
     await stage.dispose();
     return { stdout: "", stderr: "Cancelled before isolated process launch.", code: -1 };
   }
-  const profile = "KernelAxiom.Execution." + randomUUID();
+  const profile = "KAX-" + randomUUID();
   const executable = args ? cmd : (process.env.ComSpec || path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"));
   const childArgs = args ?? ["/d", "/s", "/c", cmd];
   const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
