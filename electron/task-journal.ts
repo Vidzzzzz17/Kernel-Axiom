@@ -9,7 +9,10 @@ export type TaskJournalEvent =
 
 const MAX_LINE_BYTES = 8_192;
 const MAX_READ_EVENTS = 1_000;
+const MAX_JOURNAL_BYTES = 5 * 1024 * 1024;
+const RETAIN_JOURNAL_BYTES = 2.5 * 1024 * 1024;
 const TASK_ID = /^[a-zA-Z0-9_-]{1,128}$/;
+const writeQueues = new Map<string, Promise<void>>();
 
 function validateEvent(input: unknown): TaskJournalEvent {
   if (!input || typeof input !== "object") throw new Error("Invalid task event.");
@@ -35,19 +38,60 @@ function validateEvent(input: unknown): TaskJournalEvent {
   throw new Error("Unsupported or malformed task event.");
 }
 
+async function rotateJournal(file: string, currentSize: number): Promise<void> {
+  const keepBytes = Math.min(currentSize, RETAIN_JOURNAL_BYTES + MAX_LINE_BYTES);
+  const start = Math.max(0, currentSize - keepBytes);
+  const handle = await fs.open(file, "r");
+  let retained: Buffer;
+  try {
+    const buffer = Buffer.alloc(keepBytes);
+    const { bytesRead } = await handle.read(buffer, 0, keepBytes, start);
+    retained = buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+  if (start > 0) {
+    const newline = retained.indexOf(0x0a);
+    retained = newline < 0 ? Buffer.alloc(0) : retained.subarray(newline + 1);
+  }
+  const temporary = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temporary, retained, { mode: 0o600 });
+  await fs.rename(temporary, file);
+  await fs.chmod(file, 0o600);
+}
+
 export async function appendTaskEvent(directory: string, input: unknown): Promise<void> {
   const event = validateEvent(input);
-  const line = JSON.stringify(event);
-  if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) throw new Error("Task event is too large.");
-  await fs.mkdir(directory, { recursive: true });
-  await fs.appendFile(path.join(directory, "events.jsonl"), line + "\n", { encoding: "utf8", mode: 0o600 });
+  const line = JSON.stringify(event) + "\n";
+  const lineBytes = Buffer.byteLength(line, "utf8");
+  if (lineBytes > MAX_LINE_BYTES) throw new Error("Task event is too large.");
+
+  const key = path.resolve(directory);
+  const previous = writeQueues.get(key) ?? Promise.resolve();
+  const pending = previous.catch(() => undefined).then(async () => {
+    await fs.mkdir(key, { recursive: true });
+    const file = path.join(key, "events.jsonl");
+    let size = 0;
+    try { size = (await fs.stat(file)).size; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (size + lineBytes > MAX_JOURNAL_BYTES) await rotateJournal(file, size);
+    await fs.appendFile(file, line, { encoding: "utf8", mode: 0o600 });
+    await fs.chmod(file, 0o600);
+  });
+  writeQueues.set(key, pending);
+  try { await pending; }
+  finally { if (writeQueues.get(key) === pending) writeQueues.delete(key); }
 }
 
 export async function readTaskEvents(directory: string, taskId: string, limit = 200): Promise<TaskJournalEvent[]> {
   if (!TASK_ID.test(taskId)) throw new Error("Invalid task identifier.");
+  const key = path.resolve(directory);
+  await writeQueues.get(key)?.catch(() => undefined);
   const boundedLimit = Math.max(1, Math.min(MAX_READ_EVENTS, Math.floor(limit)));
   try {
-    const raw = await fs.readFile(path.join(directory, "events.jsonl"), "utf8");
+    const raw = await fs.readFile(path.join(key, "events.jsonl"), "utf8");
     const events: TaskJournalEvent[] = [];
     for (const line of raw.split("\n").slice(-MAX_READ_EVENTS)) {
       if (!line || Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) continue;
