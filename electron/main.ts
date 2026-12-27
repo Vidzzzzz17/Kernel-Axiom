@@ -283,7 +283,7 @@ async function approveLocalExecution(title: string, command: string) {
     cancelId: 0,
     noLink: true,
     title,
-    message: "This code will run with your Windows account permissions.",
+    message: "This code will run with your OS account permissions.",
     detail: "The selected workspace is only a working directory, not a security sandbox. This process may read or change files elsewhere and access network resources. Only continue if you trust the command.\\n\\n" + preview,
   });
   return answer.response === 1;
