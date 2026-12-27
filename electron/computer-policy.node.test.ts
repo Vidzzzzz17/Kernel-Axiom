@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ComputerSession, mapVisualClickToWindow, validateComputerAction } from "./computer-policy.ts";
+import { ComputerSession, mapVisualClickToWindow, validateComputerAction, validateSteeringNote } from "./computer-policy.ts";
 const id = "12345678-1234-1234-1234-123456789abc";
+test("validates short, printable overlay steering notes", () => {
+  assert.equal(validateSteeringNote("  check the current page  "), "check the current page");
+  assert.equal(validateSteeringNote(""), null);
+  assert.equal(validateSteeringNote("  "), null);
+  assert.equal(validateSteeringNote("x".repeat(501)), null);
+  assert.equal(validateSteeringNote("hello\\nworld"), null);
+  assert.equal(validateSteeringNote({ text: "not a string" }), null);
+});
 test("rejects malformed and executable input", () => {
   for (const action of [null, { action: "shell", command: "calc" }, { action: "inspect", windowId: "1; calc" }, { action: "click", snapshotId: id, x: NaN, y: 1, count: 1, button: "left" }, { action: "type", snapshotId: id, text: "x".repeat(1001) }, { action: "type", snapshotId: id, text: "\u0000" }, { action: "key", snapshotId: id, keys: ["CTRL", "{ENTER}"] }, { action: "key", snapshotId: id, keys: ["CTRL"] }, { action: "scroll", snapshotId: id, amount: 11 }]) assert.throws(() => validateComputerAction(action));
 });
