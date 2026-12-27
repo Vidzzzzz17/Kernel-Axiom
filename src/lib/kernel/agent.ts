@@ -4,6 +4,7 @@ import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateTaskPlan, type ValidatedTaskPlan } from "./taskPlan";
 import { blockDependents, completeTask, createExecutionSnapshot, failTask, startNextTask, type TaskExecutionSnapshot } from "./taskExecution";
+import { sleepWithAbort as sleep } from "./abortableSleep";
 
 export interface RunAgentInput {
   prompt: string;
@@ -29,16 +30,6 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    if (signal.aborted) return reject(new DOMException("Aborted", "AbortError"));
-    const t = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(t);
-      reject(new DOMException("Aborted", "AbortError"));
-    }, { once: true });
-  });
 
 function stepper(emit: RunAgentInput["emit"]) {
   return {
