@@ -80,7 +80,7 @@ export function VoiceMode({
       setListening(false);
     }
     return () => {
-      rec.stop();
+      try { rec.stop(); } catch { /* already stopped */ }
     };
   }, [supported, listening]);
 
