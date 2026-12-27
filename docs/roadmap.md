@@ -10,6 +10,8 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Improve onboarding, provider diagnostics, and recovery from failed actions.
 - Document limitations and release readiness honestly.
 
+**Phase 1 validation note:** ordered plan steps and local metadata traces are implemented. The test suite exercises plan acceptance, explicit step start/completion, and the requirement that computer actions still receive separate approval.
+
 ## Stage 2 — Establish a secure agent runtime
 
 - Separate planning, execution, and assessment responsibilities.
