@@ -103,6 +103,15 @@ static bool grantStageTree(const fs::path& root, PSID sid) {
 }
 
 int wmain(int argc, wchar_t** argv) {
+  if (argc == 3 && std::wstring(argv[1]) == L"--cancel") {
+    const std::wstring eventName = L"Local\\KernelAxiomCancel-" + std::wstring(argv[2]);
+    for (int attempt = 0; attempt < 50; ++attempt) {
+      HANDLE eventHandle = OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName.c_str());
+      if (eventHandle) { const BOOL signaled = SetEvent(eventHandle); CloseHandle(eventHandle); return signaled ? 0 : 1; }
+      Sleep(100);
+    }
+    return 1;
+  }
   if (argc < 7 || std::wstring(argv[1]) != L"--run") {
     std::wcerr << L"Usage: kernel-appcontainer.exe --run <profile> <workspace> <timeout-ms> <parent-pid> <executable> [args...]\n";
     return 125;
@@ -188,6 +197,9 @@ int wmain(int argc, wchar_t** argv) {
     std::wcerr << L"Unable to monitor Electron parent process.\n";
     return 125;
   }
+  const std::wstring cancelName = L"Local\\KernelAxiomCancel-" + profile;
+  HANDLE cancelEvent = CreateEventW(nullptr, TRUE, FALSE, cancelName.c_str());
+  if (!cancelEvent) { std::wcerr << L"Unable to create cancellation event.\\n"; CloseHandle(parentProcess); return 125; }
 
   std::wstring command = quote(executable.wstring());
   for (int i = 7; i < argc; ++i) command += L" " + quote(argv[i]);
@@ -205,6 +217,7 @@ int wmain(int argc, wchar_t** argv) {
   auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
   if (!InitializeProcThreadAttributeList(attributes, 2, 0, &attributeBytes)) {
     std::wcerr << L"Unable to initialize process attributes.\n";
+    CloseHandle(cancelEvent);
     CloseHandle(parentProcess);
     return 125;
   }
@@ -219,6 +232,7 @@ int wmain(int argc, wchar_t** argv) {
   if (!capsOk || !handlesOk) {
     std::wcerr << L"Unable to configure restricted process attributes.\n";
     DeleteProcThreadAttributeList(attributes);
+    CloseHandle(cancelEvent);
     CloseHandle(parentProcess);
     return 125;
   }
@@ -239,6 +253,7 @@ int wmain(int argc, wchar_t** argv) {
   DeleteProcThreadAttributeList(attributes);
   if (!created) {
     std::wcerr << L"AppContainer process creation failed: " << GetLastError() << L"\n";
+    CloseHandle(cancelEvent);
     CloseHandle(parentProcess);
     return 125;
   }
@@ -254,6 +269,7 @@ int wmain(int argc, wchar_t** argv) {
     if (job) CloseHandle(job);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    CloseHandle(cancelEvent);
     CloseHandle(parentProcess);
     return 125;
   }
@@ -263,12 +279,13 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(job);
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+    CloseHandle(cancelEvent);
     CloseHandle(parentProcess);
     return 125;
   }
 
-  HANDLE waits[2] = { process.hProcess, parentProcess };
-  const DWORD wait = WaitForMultipleObjects(2, waits, FALSE, timeout);
+  HANDLE waits[3] = { process.hProcess, parentProcess, cancelEvent };
+  const DWORD wait = WaitForMultipleObjects(3, waits, FALSE, timeout);
   DWORD exitCode = 125;
   if (wait == WAIT_OBJECT_0) {
     if (!GetExitCodeProcess(process.hProcess, &exitCode)) exitCode = 125;
@@ -291,6 +308,7 @@ int wmain(int argc, wchar_t** argv) {
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   CloseHandle(job);
+  CloseHandle(cancelEvent);
   CloseHandle(parentProcess);
   return static_cast<int>(exitCode);
 }
