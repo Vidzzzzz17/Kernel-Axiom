@@ -28,8 +28,9 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - [x] Combine accessibility metadata with carefully scoped, user-approved visual context.
 - [x] Ground visual clicks in the inspected screenshot and reject stale frames before input.
 - [ ] Improve target grounding and calibrated uncertainty reporting through evaluation.
-- [ ] Explore continuous/low-latency interaction while preserving user visibility and interrupt priority.
-- [ ] Add persistent visual guidance/overlays only where they help users understand what the agent is doing.
+- [ ] Explore continuous/low-latency screen observation only with clear capture indicators, per-session consent, pause controls, and privacy-preserving evaluation.
+- [x] Add a persistent Windows control overlay with text steering and an independent stop action.
+- [ ] Add contextual visual guidance/annotations only after continuous capture privacy and performance are evaluated.
 - [x] Keep consequential computer actions behind explicit confirmation.
 
 ## Stage 4 — Expand platform coverage
