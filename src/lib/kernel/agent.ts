@@ -476,7 +476,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         continue;
       }
       const result = await exec(call.function.name, args);
-      if (call.function.name === "complete_task" || call.function.name === "fail_task") transitioned = true;
+      if (call.function.name === "plan" || call.function.name === "complete_task" || call.function.name === "fail_task") transitioned = true;
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
   }
