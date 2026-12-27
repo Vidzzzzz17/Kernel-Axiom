@@ -31,6 +31,8 @@ const activeProcesses = new Set<ChildProcess>();
 const taskProcesses = new Map<string, Set<ChildProcess>>();
 const stagingTasks = new Map<string, { cancelled: boolean }>();
 const activeStagingTasks = new Set<{ cancelled: boolean }>();
+const activeCancelHandlers = new Map<ChildProcess, () => void>();
+const taskCancellation = new Map<string, () => void>();
 const EXECUTION_ENV_KEYS = process.platform === "win32"
   ? ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
   : ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"];
@@ -75,7 +77,14 @@ function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, time
     };
     const p = args ? spawn(cmd, args, options) : spawn(cmd, { ...options, shell: true });
     activeProcesses.add(p);
+    const cancel = () => {
+      const cancellation = spawn(helper, ["--cancel", profile], { windowsHide: true, stdio: "ignore" });
+      cancellation.on("error", () => { if (p.pid) terminateProcessTree(p.pid, p); });
+      cancellation.on("close", (code) => { if (code !== 0 && p.pid) terminateProcessTree(p.pid, p); });
+    };
+    activeCancelHandlers.set(p, cancel);
     if (taskToken) {
+      taskCancellation.set(taskToken, cancel);
       const owned = taskProcesses.get(taskToken) ?? new Set<ChildProcess>();
       owned.add(p);
       taskProcesses.set(taskToken, owned);
@@ -95,7 +104,9 @@ function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, time
       if (settled) return;
       settled = true;
       activeProcesses.delete(p);
+      activeCancelHandlers.delete(p);
       if (taskToken) {
+        taskCancellation.delete(taskToken);
         const owned = taskProcesses.get(taskToken);
         owned?.delete(p);
         if (owned?.size === 0) taskProcesses.delete(taskToken);
@@ -119,6 +130,8 @@ function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, time
 export function stopWorkspaceTask(taskToken: string) {
   const staging = stagingTasks.get(taskToken);
   if (staging) staging.cancelled = true;
+  const cancel = taskCancellation.get(taskToken);
+  if (cancel) { cancel(); return; }
   for (const child of taskProcesses.get(taskToken) ?? []) {
     if (child.pid) terminateProcessTree(child.pid, child);
     else child.kill("SIGKILL");
@@ -128,7 +141,9 @@ export function stopWorkspaceTask(taskToken: string) {
 /** Revoke every outstanding local process when the desktop app exits. */
 export function stopAllWorkspaceProcesses() {
   for (const staging of activeStagingTasks) staging.cancelled = true;
+  for (const cancel of activeCancelHandlers.values()) cancel();
   for (const child of activeProcesses) {
+    if (activeCancelHandlers.has(child)) continue;
     if (child.pid) terminateProcessTree(child.pid, child);
     else child.kill("SIGKILL");
   }
