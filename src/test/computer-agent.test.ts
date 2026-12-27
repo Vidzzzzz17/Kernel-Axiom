@@ -33,8 +33,10 @@ describe("computer tool approval boundaries", () => {
       await vi.advanceTimersByTimeAsync(44999);
       expect(mocks.streamChat).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
-      await result;
       expect(mocks.streamChat).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(45000);
+      await result;
+      expect(mocks.streamChat).toHaveBeenCalledTimes(3);
     } finally { vi.useRealTimers(); }
   });
   it("does not inspect when permission is denied", async () => {
