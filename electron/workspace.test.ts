@@ -25,6 +25,7 @@ describe("desktop safe folder", () => {
     fs.symlinkSync(outside, path.join(root, "link"), "junction");
     await expect(ws.write("link/x.txt", "x")).rejects.toThrow(/outside/);
     expect(fs.existsSync(path.join(outside, "x.txt"))).toBe(false);
+    fs.rmSync(path.join(root, "link"), { recursive: true, force: true });
   });
   it("refuses everything until a folder is chosen", () => {
     expect(() => resolveInWorkspace(null, "a")).toThrow(/Choose a workspace/);
