@@ -25,6 +25,8 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Build Windows AppContainer launcher
+        run: bun run build:appcontainer
       - name: Computer policy tests
         run: bun run test:computer
       - name: Unit tests
