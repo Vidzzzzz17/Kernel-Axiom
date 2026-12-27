@@ -8,6 +8,7 @@ import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
+const APP_PATH = "/app";
 const isDev = !app.isPackaged;
 const userData = () => app.getPath("userData");
 const resource = (...p: string[]) => path.join(app.getAppPath(), ...p);
@@ -107,7 +108,7 @@ function createWindow() {
   });
   win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) stopComputer(); });
   win.webContents.on("render-process-gone", stopComputer);
-  win.loadURL(isDev ? DEV_URL : "app://kernel/");
+  win.loadURL(isDev ? new URL(APP_PATH, DEV_URL).toString() : `app://kernel${APP_PATH}`);
 }
 
 function showWindow(focusBar = false) {
