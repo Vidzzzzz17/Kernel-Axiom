@@ -29,8 +29,8 @@ export interface KernelBridge {
     choose(): Promise<string | null>;
     readFile(rel: string): Promise<string>;
     writeFile(rel: string, content: string): Promise<void>;
-    runCode(code: string, lang: string): Promise<{ stdout: string; stderr: string; code: number }>;
-    runCommand(command: string): Promise<{ stdout: string; stderr: string; code: number }>;
+    runCode(code: string, lang: string, taskId: string): Promise<{ stdout: string; stderr: string; code: number }>;
+    runCommand(command: string, taskId: string): Promise<{ stdout: string; stderr: string; code: number }>;
     listFiles(rel: string): Promise<{ name: string; dir: boolean }[]>;
     root(): Promise<string | null>;
   };
