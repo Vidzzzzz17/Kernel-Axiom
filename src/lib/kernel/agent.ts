@@ -390,10 +390,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const step = st.start("Running command", command.slice(0, 60));
         try {
           const r = await window.kernel!.workspace!.runCommand(command, taskRunToken, activeTaskToken);
+          signal.throwIfAborted();
           emit({ type: "workspace", patch: { code: `$ ${command}\\n${r.stdout}${r.stderr}`.slice(0, 6000), status: "Running code" } });
           st.finish(step, { title: r.code === 0 ? "Ran command" : `Command exited ${r.code}`, status: r.code === 0 ? "done" : "failed" });
           return JSON.stringify(r).slice(0, 12000);
         } catch (error) {
+          if (signal.aborted) throw error;
           st.finish(step, { title: "Command execution was blocked", status: "failed" });
           return `Command was not run: ${error instanceof Error ? error.message : String(error)}`;
         }
