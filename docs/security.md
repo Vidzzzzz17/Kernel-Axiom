@@ -15,7 +15,7 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 | Boundary | Current control | Limitation |
 | --- | --- | --- |
 | Renderer → Electron main | Context isolation, sandboxed renderer, narrow preload API, IPC sender/frame/URL checks | Review every newly exposed IPC method |
-| Agent → risky tool | Approval callback before risky tools | Approval text must accurately describe the action |
+| Agent → local process execution | Native Electron confirmation in the trusted main process; sender/frame/URL validation; bounded command/code size | Commands still run with the current OS account permissions; the workspace is not a sandbox |
 | Computer action → target app | Short-lived one-use observation, target validation, stop generation | Delivered input may not be reversible |
 | File API → workspace | Resolved path and real-path checks | Applies to file APIs, not arbitrary shell commands |
 | App → provider | User-selected provider and server-side gateway routing | Prompts and approved visible text leave the device |
@@ -23,7 +23,7 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Current safeguards
 
-- Computer control must be explicitly enabled for a session.
+- Local shell/code execution requires a native main-process confirmation for each invocation; renderer-side approval alone is not treated as the security boundary.\n- Active local child processes are terminated when the desktop app exits, subject to OS process-tree termination behavior.\n- Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
 - Observations expire after two minutes and are consumed by one action.
 - Stop, app close/reload, and the emergency shortcut revoke the computer session.
@@ -37,7 +37,7 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ### Command execution is not sandboxed
 
-The workspace is only the starting directory for shell commands. A command may access files and resources outside the selected workspace with the permissions of the application user. Approval does not make a command safe. Do not run untrusted commands. A true isolation boundary (for example, a restricted OS account or disposable VM/container with enforced filesystem and network policy) is required before describing this capability as sandboxed.
+The workspace is only the starting directory for shell commands. A command may access files and resources outside the selected workspace with the permissions of the application user. Approval does not make a command safe. Each command now receives a native confirmation from Electron main, after IPC sender validation; output is bounded, the inherited environment is reduced, execution has a hard timeout, and outstanding processes are terminated when the app exits. These are defense-in-depth controls only. Do not run untrusted commands. A true isolation boundary (for example, a restricted OS account or disposable VM/container with enforced filesystem and network policy) is still required before describing this capability as sandboxed.
 
 ### Visual inspection is one-shot, not continuous
 
