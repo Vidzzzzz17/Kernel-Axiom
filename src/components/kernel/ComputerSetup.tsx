@@ -42,7 +42,7 @@ export function ComputerSetup({ settings, onClose, onStatus }: { settings: Setti
       <div className="space-y-6 p-5 sm:p-6">
         <section className="rounded-2xl border border-border p-4">
           <h3 className="mb-4 flex items-center gap-2 text-lg"><Monitor className="size-5" /> PC control <span className="ml-auto rounded-full bg-secondary px-3 py-1 text-xs">{enabled ? "Enabled" : "Off"}</span></h3>
-          <p className="text-sm text-muted-foreground">Inspect visible app controls, click, type, scroll and use keyboard shortcuts. Every action asks first. App text is shared with your selected model only after approval.</p>
+          <p className="text-sm text-muted-foreground">Inspect visible app controls, click, type, scroll and use keyboard shortcuts. Every action asks first. When enabled, a small always-on-top control panel stays visible above other apps so you can steer the active task or stop PC control. Optional screenshot inspection sends a one-time image to your selected model only after separate approval. Password controls exposed by Windows accessibility are obscured; other visible sensitive information may remain.</p>
           {!desktop ? <p className="mt-3 text-sm">PC control requires the Windows desktop app. <a className="underline" href="https://github.com/Vidzzzzz17/Kernel-Axiom/releases" target="_blank" rel="noreferrer">Windows releases</a></p> : !supported ? <p className="mt-3 text-sm">PC control is available on Windows only.</p> : (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <KButton variant="primary" disabled={busy || (!enabled && settings.provider === "demo")} onClick={toggle}>{enabled ? "Disable PC control" : "Enable PC control"}</KButton>

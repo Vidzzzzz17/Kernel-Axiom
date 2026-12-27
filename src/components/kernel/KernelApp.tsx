@@ -6,6 +6,7 @@ import ReactMarkdownLite from "./MessageText";
 import { db, DEFAULT_SETTINGS, deleteTask, getSettings, saveSettings, uid } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
 import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
+import type { TaskJournalRecord } from "@/lib/kernel/bridge";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { Backdrop } from "./Backdrop";
@@ -57,6 +58,7 @@ export function KernelApp() {
     ) ?? [];
 
   const [run, setRun] = useState<RunState | null>(null);
+  const [interruptedTaskIds, setInterruptedTaskIds] = useState<string[]>([]);
   const [pending, setPending] = useState<{ req: ApprovalRequest; resolve: (ok: boolean) => void } | null>(null);
   const [view, setView] = useState<WorkspaceView>(EMPTY_VIEW);
   const [wsOpen, setWsOpen] = useState(false);
@@ -76,13 +78,42 @@ export function KernelApp() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
   const running = !!run && !["done", "celebrating", "error", "paused"].includes(run.orb);
+  const recordTaskEvent = (event: TaskJournalRecord) => {
+    void window.kernel?.taskJournal?.record(event).catch(() => undefined);
+  };
+  const enqueueSteer = useCallback((value: string) => {
+    const note = value.trim().slice(0, 500);
+    if (!note) return;
+    if (steerRef.current.length >= 20) steerRef.current.shift();
+    steerRef.current.push(note);
+  }, []);
   useEffect(() => {
     void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
-    return window.kernel?.computer?.onStopped(() => {
+    const unsubscribeStopped = window.kernel?.computer?.onStopped(() => {
       setComputerEnabled(false);
       abortRef.current?.abort();
     });
+    return () => { unsubscribeStopped?.(); };
   }, []);
+
+  // Detect runs interrupted by app shutdown; never restart side effects automatically.
+  useEffect(() => {
+    let cancelled = false;
+    const inspect = async () => {
+      const journal = window.kernel?.taskJournal;
+      if (!journal || tasks.length === 0) { setInterruptedTaskIds([]); return; }
+      const recent = await Promise.all(tasks.slice(0, 50).map(async (task) => {
+        try {
+          const events = await journal.read(task.id, 200);
+          const lifecycle = events.filter((event) => event.kind === "task-started" || event.kind === "task-finished" || event.kind === "task-stopped" || event.kind === "task-failed");
+          return lifecycle.at(-1)?.kind === "task-started" ? task.id : null;
+        } catch { return null; }
+      }));
+      if (!cancelled) setInterruptedTaskIds(recent.filter((id): id is string => id !== null));
+    };
+    void inspect().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [tasks]);
 
   // ticking clock while running
   useEffect(() => {
@@ -111,7 +142,7 @@ export function KernelApp() {
   const send = useCallback(
     async (text: string) => {
       if (running) {
-        steerRef.current.push(text);
+        enqueueSteer(text);
         return;
       }
       const s = settings ?? DEFAULT_SETTINGS;
@@ -131,6 +162,8 @@ export function KernelApp() {
       setView(EMPTY_VIEW);
       const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
       setRun({ ...state });
+      recordTaskEvent({ taskId, kind: "task-started", at: ts });
+      setInterruptedTaskIds((ids) => ids.filter((id) => id !== taskId));
       const commit = () => setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
 
       try {
@@ -153,14 +186,30 @@ export function KernelApp() {
               setPending({ req, resolve: done });
             }),
           emit: (e) => {
-            if (e.type === "status") Object.assign(state, { orb: e.orb, label: e.label });
+            if (e.type === "status") {
+              Object.assign(state, { orb: e.orb, label: e.label });
+              recordTaskEvent({ taskId, kind: "status", label: e.label, state: e.orb });
+            }
             if (e.type === "text") state.text += e.delta;
             if (e.type === "step") {
               const i = state.steps.findIndex((x) => x.id === e.step.id);
               if (i >= 0) state.steps[i] = { ...e.step };
               else state.steps.push({ ...e.step });
+              recordTaskEvent({ taskId, kind: "step", stepId: e.step.id, title: e.step.title, status: e.step.status });
             }
-            if (e.type === "approval-result") state.approvals.push(e.record);
+            if (e.type === "approval-result") {
+              state.approvals.push(e.record);
+              recordTaskEvent({ taskId, kind: "approval", approvalId: e.record.id, action: e.record.title, decision: e.record.decision });
+            }
+            if (e.type === "plan-created") recordTaskEvent({ taskId, kind: "plan-created", tasks: e.tasks, orderedIds: e.orderedIds });
+            if (e.type === "task-state") {
+              recordTaskEvent({ taskId, kind: "subtask-state", subtaskId: e.taskId, title: e.title, status: e.status, ...(e.error ? { error: e.error } : {}) });
+              const stepStatus = e.status === "running" ? "running" : e.status === "pending" ? "pending" : e.status === "completed" ? "done" : "failed";
+              const existing = state.steps.find((step) => step.id === `subtask:${e.taskId}`);
+              const taskStep: Step = { id: `subtask:${e.taskId}`, title: e.title, detail: e.error, status: stepStatus, ...(existing?.startedAt ? { startedAt: existing.startedAt } : e.status === "running" ? { startedAt: Date.now() } : {}), ...(stepStatus === "done" || stepStatus === "failed" ? { endedAt: Date.now() } : {}) };
+              const index = state.steps.findIndex((step) => step.id === taskStep.id);
+              if (index >= 0) state.steps[index] = taskStep; else state.steps.push(taskStep);
+            }
             if (e.type === "workspace") {
               setView((v) => ({ ...v, ...e.patch }));
               if (e.patch.url && !isMobile) setWsOpen(true);
@@ -179,6 +228,7 @@ export function KernelApp() {
         state.steps = state.steps.map((x) => (x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x));
         commit();
       }
+      recordTaskEvent({ taskId, kind: state.orb === "error" ? "task-failed" : state.label === "Stopped" ? "task-stopped" : "task-finished" });
       await db.messages.put({
         id: uid(),
         taskId,
@@ -193,8 +243,16 @@ export function KernelApp() {
       setTimeout(() => setRestOrb("idle"), 2400);
       composerRef.current?.focus();
     },
-    [running, settings, activeId, isMobile],
+    [running, settings, activeId, isMobile, enqueueSteer],
   );
+
+  useEffect(() => {
+    const unsubscribeSteer = window.kernel?.computer?.onSteer((text) => {
+      if (running) enqueueSteer(text);
+      else void send(text);
+    });
+    return () => { unsubscribeSteer?.(); };
+  }, [running, send]);
 
   const stop = () => abortRef.current?.abort();
   const takeOver = () => {
@@ -249,7 +307,7 @@ export function KernelApp() {
     <div className="flex h-dvh flex-col">
       <TitleBar />
       <Backdrop />
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
+      <div className="ka-workspace-shell flex min-h-0 flex-1 gap-2.5 p-2.5 sm:gap-3 sm:p-3">
         {/* Sidebar */}
         <div className="hidden md:block">
           <Sidebar {...sidebarProps} />
@@ -266,7 +324,7 @@ export function KernelApp() {
 
         {/* Main column */}
         <main className={cn("relative flex min-h-0 min-w-0 flex-col", wsOpen ? "hidden w-[380px] shrink-0 lg:flex" : "flex-1")}>
-          <header className="flex min-h-12 items-center gap-2 px-1">
+          <header className="flex min-h-12 items-center gap-2 border-b border-border/70 px-2">
             <IconButton label="Open tasks" className="md:hidden" onClick={() => setNavOpen(true)}>
               <Menu className="size-5" aria-hidden />
             </IconButton>
@@ -287,13 +345,19 @@ export function KernelApp() {
             </div>
           </header>
 
+          {!running && activeId && interruptedTaskIds.includes(activeId) && (
+            <div role="status" className="mx-2 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
+              This task was interrupted when the app closed. No actions were resumed automatically. Review the previous steps, then send a new instruction when you are ready to continue.
+            </div>
+          )}
+
           {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
             <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
-              <h2 className="rise-in mt-8 text-center text-4xl sm:text-5xl">What should we work on?</h2>
-              <Composer ref={composerRef} draft={draft} className="mt-8 w-full max-w-2xl" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
-              <ul className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
+              <div className="mt-8 max-w-2xl text-center"><p className="label-mono text-muted-foreground">YOUR DESKTOP, READY TO WORK</p><h2 className="ka-home-title rise-in mt-3 text-4xl sm:text-[52px]">What can I help you get done?</h2><p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-muted-foreground">Research, organise files, work across apps, and keep every action visible and under your control.</p></div>
+              <Composer ref={composerRef} draft={draft} className="ka-composer-shell mt-8 w-full max-w-2xl rounded-[28px]" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
+              <div className="mt-6 flex max-w-2xl flex-wrap justify-center gap-2"><span className="label-mono self-center px-1 text-muted-foreground">TRY</span><ul className="flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
                   <li key={s}>
                     <KButton variant="glass" className="text-left text-xs sm:text-sm" onClick={() => send(s)}>
@@ -301,7 +365,12 @@ export function KernelApp() {
                     </KButton>
                   </li>
                 ))}
-              </ul>
+              </ul></div>
+              <div className="mt-8 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">01 / PLAN</p><p className="mt-1 text-sm">See the approach before work begins.</p></div>
+                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">02 / OBSERVE</p><p className="mt-1 text-sm">Follow steps and workspace activity.</p></div>
+                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">03 / APPROVE</p><p className="mt-1 text-sm">Review consequential actions first.</p></div>
+              </div>
               {settings.provider === "demo" && (
                 <p className="label-mono mt-8 text-muted-foreground">Demo mode · switch models in settings</p>
               )}
