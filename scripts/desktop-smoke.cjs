@@ -38,7 +38,7 @@ const { spawn } = require('node:child_process');
     await page.getByRole('heading', { name: 'What should we work on?' }).waitFor();
     await page.getByRole('button', { name: 'PC setup', exact: true }).click();
     await page.getByRole('dialog', { name: 'Set up your assistant' }).waitFor();
-    if (!await page.getByRole('button', { name: 'Local (Ollama)', exact: true }).getAttribute('aria-pressed').then(value => value === 'true')) throw new Error('Saved model was not restored');
+    if (await page.getByRole('dialog', { name: 'Set up your assistant' }).getByLabel('Model provider').inputValue() !== 'ollama') throw new Error('Saved model was not restored');
     await page.keyboard.press('Escape');
     if (errors.length) throw new Error('Renderer errors: ' + errors.join('; '));
     // Native permission is stubbed only in this isolated test process. Production
