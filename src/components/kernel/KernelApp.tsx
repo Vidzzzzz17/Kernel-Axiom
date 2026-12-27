@@ -301,7 +301,12 @@ export function KernelApp() {
                     </KButton>
                   </li>
                 ))}
-              </ul>
+              </ul></div>
+              <div className="mt-8 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">01 / PLAN</p><p className="mt-1 text-sm">See the approach before work begins.</p></div>
+                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">02 / OBSERVE</p><p className="mt-1 text-sm">Follow steps and workspace activity.</p></div>
+                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">03 / APPROVE</p><p className="mt-1 text-sm">Review consequential actions first.</p></div>
+              </div>
               {settings.provider === "demo" && (
                 <p className="label-mono mt-8 text-muted-foreground">Demo mode · switch models in settings</p>
               )}
