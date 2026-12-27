@@ -234,6 +234,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
             const dependencies = task.dependsOn.length ? ` (after: ${task.dependsOn.join(", ")})` : "";
             return `${index + 1}. [${task.id}] ${task.title}${dependencies}`;
           });
+          emit({ type: "plan-created", tasks: plan.tasks, orderedIds: plan.orderedIds });
           const p = st.start("Validated task plan", `${plan.tasks.length} tasks · ${plan.orderedIds.length} ordered`);
           st.finish(p, { detail: lines.join("\n") });
           return `Plan validated. Execute tasks in this dependency-safe order:\n${lines.join("\n")}\nDo not start a task until all listed dependencies have completed successfully. If a dependency fails or is stopped, pause dependent tasks and report the blocker.`;
