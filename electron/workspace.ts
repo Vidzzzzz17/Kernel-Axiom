@@ -30,6 +30,7 @@ const OUTPUT_LIMITS = { stdout: 20_000, stderr: 8_000 };
 const activeProcesses = new Set<ChildProcess>();
 const taskProcesses = new Map<string, Set<ChildProcess>>();
 const stagingTasks = new Map<string, { cancelled: boolean }>();
+const activeStagingTasks = new Set<{ cancelled: boolean }>();
 const EXECUTION_ENV_KEYS = process.platform === "win32"
   ? ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
   : ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"];
@@ -127,7 +128,7 @@ export function stopWorkspaceTask(taskToken: string) {
 
 /** Revoke every outstanding local process when the desktop app exits. */
 export function stopAllWorkspaceProcesses() {
-  for (const staging of stagingTasks.values()) staging.cancelled = true;
+  for (const staging of activeStagingTasks) staging.cancelled = true;
   for (const child of activeProcesses) {
     if (child.pid) terminateProcessTree(child.pid, child);
     else child.kill("SIGKILL");
@@ -140,14 +141,17 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
   const helper = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe");
   if (!fs.existsSync(helper)) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; rebuild the desktop app.");
   const stagingControl = { cancelled: false };
+  activeStagingTasks.add(stagingControl);
   if (taskToken) stagingTasks.set(taskToken, stagingControl);
   let stage: Awaited<ReturnType<typeof stageWorkspace>>;
   try {
     stage = await stageWorkspace(cwd);
   } catch (error) {
+    activeStagingTasks.delete(stagingControl);
     if (taskToken && stagingTasks.get(taskToken) === stagingControl) stagingTasks.delete(taskToken);
     throw error;
   }
+  activeStagingTasks.delete(stagingControl);
   if (taskToken && stagingTasks.get(taskToken) === stagingControl) stagingTasks.delete(taskToken);
   if (stagingControl.cancelled) {
     await stage.dispose();
