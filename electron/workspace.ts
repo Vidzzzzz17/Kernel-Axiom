@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -25,6 +25,7 @@ export function resolveInWorkspace(root: string | null, rel: string) {
 export type RunResult = { stdout: string; stderr: string; code: number };
 
 const OUTPUT_LIMITS = { stdout: 20_000, stderr: 8_000 };
+const activeProcesses = new Set<ChildProcess>();
 const EXECUTION_ENV_KEYS = process.platform === "win32"
   ? ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
   : ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"];
@@ -69,6 +70,7 @@ export function runProcess(cmd: string, args: string[] | null, cwd: string, time
       env: executionEnvironment(extraEnv),
     };
     const p = args ? spawn(cmd, args, options) : spawn(cmd, { ...options, shell: true });
+    activeProcesses.add(p);
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -83,6 +85,7 @@ export function runProcess(cmd: string, args: string[] | null, cwd: string, time
     const finish = (result: RunResult) => {
       if (settled) return;
       settled = true;
+      activeProcesses.delete(p);
       clearTimeout(timer);
       resolve(result);
     };
@@ -96,6 +99,14 @@ export function runProcess(cmd: string, args: string[] | null, cwd: string, time
     }));
     p.on("error", (error) => finish({ stdout, stderr: String(error), code: -1 }));
   });
+}
+
+/** Revoke every outstanding local process when the desktop app exits. */
+export function stopAllWorkspaceProcesses() {
+  for (const child of activeProcesses) {
+    if (child.pid) terminateProcessTree(child.pid, child);
+    else child.kill("SIGKILL");
+  }
 }
 
 export const workspaceApi = (getRoot: () => string | null) => ({
