@@ -249,7 +249,7 @@ export function KernelApp() {
     <div className="flex h-dvh flex-col">
       <TitleBar />
       <Backdrop />
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
+      <div className="ka-workspace-shell flex min-h-0 flex-1 gap-2.5 p-2.5 sm:gap-3 sm:p-3">
         {/* Sidebar */}
         <div className="hidden md:block">
           <Sidebar {...sidebarProps} />
@@ -266,7 +266,7 @@ export function KernelApp() {
 
         {/* Main column */}
         <main className={cn("relative flex min-h-0 min-w-0 flex-col", wsOpen ? "hidden w-[380px] shrink-0 lg:flex" : "flex-1")}>
-          <header className="flex min-h-12 items-center gap-2 px-1">
+          <header className="flex min-h-12 items-center gap-2 border-b border-border/70 px-2">
             <IconButton label="Open tasks" className="md:hidden" onClick={() => setNavOpen(true)}>
               <Menu className="size-5" aria-hidden />
             </IconButton>
@@ -291,9 +291,9 @@ export function KernelApp() {
             <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
-              <h2 className="rise-in mt-8 text-center text-4xl sm:text-5xl">What should we work on?</h2>
-              <Composer ref={composerRef} draft={draft} className="mt-8 w-full max-w-2xl" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
-              <ul className="mt-4 flex max-w-2xl flex-wrap justify-center gap-2">
+              <div className="mt-8 max-w-2xl text-center"><p className="label-mono text-muted-foreground">YOUR DESKTOP, READY TO WORK</p><h2 className="ka-home-title rise-in mt-3 text-4xl sm:text-[52px]">What can I help you get done?</h2><p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-muted-foreground">Research, organise files, work across apps, and keep every action visible and under your control.</p></div>
+              <Composer ref={composerRef} draft={draft} className="ka-composer-shell mt-8 w-full max-w-2xl rounded-[28px]" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
+              <div className="mt-6 flex max-w-2xl flex-wrap justify-center gap-2"><span className="label-mono self-center px-1 text-muted-foreground">TRY</span><ul className="flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((s) => (
                   <li key={s}>
                     <KButton variant="glass" className="text-left text-xs sm:text-sm" onClick={() => send(s)}>
