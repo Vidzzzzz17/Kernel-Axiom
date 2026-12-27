@@ -17,7 +17,7 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 | Renderer → Electron main | Context isolation, sandboxed renderer, narrow preload API, IPC sender/frame/URL checks | Review every newly exposed IPC method |
 | Agent → risky tool | Approval callback before risky tools | Approval text must accurately describe the action |
 | Computer action → target app | Short-lived one-use observation, target validation, stop generation | Delivered input may not be reversible |
-| File API → workspace | Resolved path and real-path checks | Applies to file APIs, not arbitrary shell commands |
+| File API → workspace | Resolved path and real-path checks | These checks do not sandbox arbitrary code execution |
 | App → provider | User-selected provider and server-side gateway routing | Prompts and approved visible text leave the device |
 | Desktop → credentials | Electron safeStorage; browser memory only | OS account/device compromise is outside this protection |
 
@@ -35,13 +35,15 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Known gaps and limitations
 
-### Command execution is not sandboxed
+### Arbitrary shell execution is disabled
 
-The workspace is only the starting directory for shell commands. A command may access files and resources outside the selected workspace with the permissions of the application user. Approval does not make a command safe. Do not run untrusted commands. A true isolation boundary (for example, a restricted OS account or disposable VM/container with enforced filesystem and network policy) is required before describing this capability as sandboxed.
+The agent no longer advertises shell commands as a tool, and the desktop workspace command API fails closed. This capability must not be restored until an OS-enforced isolated runner has explicit filesystem, network, process, and resource policies. Approval alone is not a sandbox. The current JavaScript/Python workspace runner also executes with the app user's privileges and is not an OS security boundary; only run code that the user intentionally chooses to execute.
 
-### Computer interaction is not visually grounded
+### Visual inspection is opt-in and window-scoped
 
-The current Windows helper uses accessibility information, not continuous screenshot/video understanding. Apps that expose incomplete or misleading accessibility data may be difficult to operate. User approval and post-action inspection reduce risk but do not eliminate mistakes.
+A separate approval is required before a selected app window is captured and its image is sent to the configured model. The helper uses Windows `PrintWindow` for the target window rather than capturing the whole desktop, downsizes and JPEG-compresses the frame, and blacks out password controls that Windows UI Automation exposes. This is not a guarantee that all sensitive content is detected: other visible text, documents, notifications, or secrets may remain in the image. Users should close or obscure sensitive content before approving. The selected provider/model must support image inputs; accessibility-only inspection remains available otherwise. Images are sent to the selected model provider and are not persisted in execution traces.
+
+This is a one-shot window capture, not continuous screen streaming or video understanding. The screenshot is untrusted content and cannot grant permissions. A visual observation is short-lived and still requires a fresh inspection after each action. Screenshot-relative clicks are converted to physical coordinates using the captured frame dimensions and the observed window bounds in the trusted Electron process; out-of-frame coordinates are rejected. A visual click must include a target description and model-reported high/medium confidence, and the approval preview displays these fields. Immediately before input, the native helper captures the target window again and compares a SHA-256 fingerprint with the observed frame; a changed frame is rejected and requires fresh inspection. The fingerprint is held only in the in-memory one-use observation and is not a screenshot or a substitute for semantic target verification. Model-reported confidence is untrusted advisory data, never permission.
 
 ### Provider data leaves the device
 
@@ -56,11 +58,11 @@ The current app is a single-user desktop application, not a controller for isola
 - Keep authorization checks in trusted main-process/runtime code, never solely in model prompts or renderer UI.
 - Use least-privilege capability grants scoped to one task, resource, and duration.
 - Make stop/revoke controls available even while an agent is waiting or running.
-- Require fresh confirmation for sending messages, publishing, purchases, deleting data, changing security settings, or other consequential actions.
+- Keep arbitrary shell execution disabled until a real isolation boundary exists.\n- Require fresh confirmation for sending messages, publishing, purchases, deleting data, changing security settings, or other consequential actions.
 - Treat page text, documents, accessibility labels, and tool output as untrusted data.
 - Redact credentials and sensitive values from logs and execution traces.
 - Enforce resource limits, timeouts, and network/filesystem policies outside the agent process.
-- Add regression tests for policy bypass, stale observations, cancellation races, path traversal, and IPC trust checks.
+- Validate bounded plans before tools execute; a plan is not a permission grant.\n- Require a fresh inspection after each successful computer input before any other tool can execute.\n- Add regression tests for policy bypass, stale observations, cancellation races, path traversal, and IPC trust checks.
 
 ## Safe testing
 

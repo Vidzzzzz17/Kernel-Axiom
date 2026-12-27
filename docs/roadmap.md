@@ -15,7 +15,7 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Separate planning, execution, and assessment responsibilities.
 - Introduce explicit capability manifests for each tool adapter.
 - Add bounded task plans, local event traces, and clear failure states.
-- Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
+- Build and test an OS-enforced execution sandbox with process, filesystem, network, and resource limits before restoring agent shell execution.
 - Preserve user interruption and least-privilege permissions as runtime invariants.
 
 ## Stage 3 — Improve desktop perception and interaction
@@ -45,3 +45,13 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Silent transmission of screen content or personal files.
 - Treating a workspace directory as a security sandbox.
 - Claiming parity with NVIDIA NOCA or OpenAI Skydive without implementing and independently evaluating comparable capabilities.
+
+## Visual computer intelligence — implementation status
+
+The Windows desktop agent now has an explicit, approval-gated visual-inspection tool. It captures only the selected target window, compresses the frame, blacks out password controls exposed by Windows UI Automation, and sends the image to the configured model as multimodal context. The model can click points in that screenshot using a separate approved visual-click action; it must identify the intended target and report high or medium confidence. The native process maps screenshot coordinates to physical window coordinates, rejects points outside the captured frame, and re-captures the window before input to reject a changed/stale visual frame using a local SHA-256 fingerprint. A fresh visual inspection can satisfy the post-action assessment gate. A dedicated Windows GitHub Actions workflow now runs policy tests, unit tests, both TypeScript checks, Electron compilation, packaging, PowerShell parsing, and a real screenshot-grounded desktop smoke test on every Phase 2 branch push. This remains one-shot capture, not live video. Target descriptions and model-reported confidence are required for visual clicks, and stale-frame changes are detected before input; these checks do not prove semantic target correctness. Richer element grounding, calibrated confidence, multi-monitor support, continuous low-latency perception, and broad app compatibility remain outstanding.
+
+## Agent intelligence foundation — implementation status
+
+The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.
+
+This is a foundation, not the full planner/executor/assessor architecture: task resumption after app restart, semantic outcome assessment beyond the current computer-inspection gate, long-running background execution, and cross-tool idempotency are still outstanding.

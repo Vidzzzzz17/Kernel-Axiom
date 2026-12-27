@@ -27,12 +27,14 @@ React UI
 - **Local data:** Dexie stores tasks, messages, memory notes, and settings in IndexedDB.
 - **Secrets:** the bridge uses Electron `safeStorage` on desktop and memory-only storage in a regular browser session.
 - **Desktop capabilities:** the preload exposes a narrow API. The Electron main process validates IPC senders and owns filesystem, process, and computer-control operations.
-- **Computer policy:** an enabled session maintains a short-lived observation. A non-inspection action must consume the matching observation. Stop/revocation invalidates the session generation.
+- **Agent runtime policy:** model-generated plans are bounded and validated before tools can execute. Each plan step has an explicit pending/running/done/failed lifecycle, must run in order, and can be retried at most three times. A successful computer input blocks other tools until a fresh inspection is completed.
+- **Local execution trace:** run start/end/cancellation, status changes, plan steps, and approval decisions are persisted in IndexedDB. Approval previews and workspace/screen contents are deliberately excluded from the trace. Trace records are included in local export/import and cleared with chat history.
+- **Visual inspection:** Windows can capture one selected target window on explicit model request. The capture is resized and JPEG-compressed, password controls exposed by Windows UI Automation are blacked out, and the image is attached as a multimodal user message only after the existing approval prompt. Visual inspection can be used as a fresh post-action assessment; it does not grant permission to act.\n- **Computer policy:** an enabled session maintains a short-lived observation. A non-inspection action must consume the matching observation. Stop/revocation invalidates the session generation.
 - **Workspace:** file APIs resolve paths against a selected folder and check real paths to reject escapes through links.
 
 ## Current computer interaction
 
-The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. The agent reinspects after actions to check outcomes.
+The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. The agent reinspects after actions to check outcomes. An opt-in visual-inspection tool can additionally capture a single selected app window and pass the compressed frame to a vision-capable configured model after approval. The returned frame dimensions and a local SHA-256 fingerprint are retained with the one-use observation so screenshot-relative clicks can be mapped to physical window coordinates and bounds-checked by the native helper. Before a visual click, the native helper captures the target again and rejects the action if the frame fingerprint changed. Visual clicks also require a target description and model-reported high/medium confidence, which are shown in the approval preview; confidence is advisory rather than a trusted authorization signal.
 
 This is not a continuous screen-video pipeline, visual grounding model, or multi-machine runtime. Some apps do not expose usable accessibility information.
 
@@ -44,7 +46,7 @@ The intended evolution is a Windows-first desktop agent with cross-platform boun
 2. **Planner:** turn the user's request into a bounded, inspectable task plan.
 3. **Executors:** use narrowly scoped computer, browser, and workspace adapters. Each adapter declares its capabilities and permission requirements.
 4. **Policy and approval:** enforce permissions outside the model. Require fresh user approval for consequential actions and keep cancellation/revocation independent of the planner.
-5. **Assessor:** verify outcomes using new observations and report partial failures rather than claiming success.
+5. **Assessor:** verify outcomes using new observations and report partial failures rather than claiming success. The current implementation enforces a fresh accessibility inspection after each computer input; richer visual and semantic assessment remains future work.
 6. **Event history:** retain a local, inspectable record of plans, approvals, actions, and results, with controls to clear it.
 
 A future planner/executor/assessor split should not imply unrestricted autonomous access. Executors must remain subject to the same policy layer, and untrusted screen/page content must never grant new permissions.

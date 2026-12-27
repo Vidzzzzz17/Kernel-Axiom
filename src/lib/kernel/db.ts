@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
-import type { ChatMessage, MemoryNote, Settings, Task } from "./types";
+import type { AgentTraceRecord, ChatMessage, MemoryNote, Settings, Task } from "./types";
 import { normalizeProviderSettings } from "./providerSettings";
 
 class KernelDB extends Dexie {
@@ -8,6 +8,7 @@ class KernelDB extends Dexie {
   messages!: Table<ChatMessage, string>;
   memory!: Table<MemoryNote, string>;
   settings!: Table<Settings, string>;
+  agentTrace!: Table<AgentTraceRecord, string>;
   constructor() {
     super("kernel-axiom");
     this.version(1).stores({
@@ -15,6 +16,13 @@ class KernelDB extends Dexie {
       messages: "id, taskId, createdAt",
       memory: "id, path, updatedAt",
       settings: "id",
+    });
+    this.version(2).stores({
+      tasks: "id, updatedAt",
+      messages: "id, taskId, createdAt",
+      memory: "id, path, updatedAt",
+      settings: "id",
+      agentTrace: "id, runId, createdAt, [runId+createdAt]",
     });
   }
 }
@@ -43,6 +51,14 @@ export const uid = () =>
     ? crypto.randomUUID()
     : Math.random().toString(36).slice(2);
 
+export async function getAgentTrace(runId: string) {
+  return db.agentTrace.where("runId").equals(runId).sortBy("createdAt");
+}
+
+export async function deleteAgentTrace(runId: string) {
+  await db.agentTrace.where("runId").equals(runId).delete();
+}
+
 export async function deleteTask(id: string) {
   await db.transaction("rw", [db.tasks, db.messages], async () => {
     await db.messages.where("taskId").equals(id).delete();
@@ -51,9 +67,10 @@ export async function deleteTask(id: string) {
 }
 
 export async function deleteAllChats() {
-  await db.transaction("rw", [db.tasks, db.messages], async () => {
+  await db.transaction("rw", [db.tasks, db.messages, db.agentTrace], async () => {
     await db.messages.clear();
     await db.tasks.clear();
+    await db.agentTrace.clear();
   });
 }
 
@@ -64,23 +81,25 @@ export async function writeMemory(path: string, content: string) {
 
 /** Export everything except API keys (those never live in IndexedDB). */
 export async function exportAll() {
-  const [tasks, messages, memory, settings] = await Promise.all([
+  const [tasks, messages, memory, settings, agentTrace] = await Promise.all([
     db.tasks.toArray(),
     db.messages.toArray(),
     db.memory.toArray(),
     db.settings.toArray(),
+    db.agentTrace.toArray(),
   ]);
-  return { app: "kernel-axiom", version: 1, exportedAt: new Date().toISOString(), tasks, messages, memory, settings };
+  return { app: "kernel-axiom", version: 2, exportedAt: new Date().toISOString(), tasks, messages, memory, settings, agentTrace };
 }
 
 export async function importAll(data: unknown) {
   const d = data as Awaited<ReturnType<typeof exportAll>>;
   if (!d || d.app !== "kernel-axiom") throw new Error("This file is not a Kernel Axiom export.");
-  await db.transaction("rw", [db.tasks, db.messages, db.memory, db.settings], async () => {
-    await Promise.all([db.tasks.clear(), db.messages.clear(), db.memory.clear(), db.settings.clear()]);
+  await db.transaction("rw", [db.tasks, db.messages, db.memory, db.settings, db.agentTrace], async () => {
+    await Promise.all([db.tasks.clear(), db.messages.clear(), db.memory.clear(), db.settings.clear(), db.agentTrace.clear()]);
     await db.tasks.bulkPut(d.tasks ?? []);
     await db.messages.bulkPut(d.messages ?? []);
     await db.memory.bulkPut(d.memory ?? []);
     await db.settings.bulkPut(d.settings ?? []);
+    await db.agentTrace.bulkPut(d.agentTrace ?? []);
   });
 }
