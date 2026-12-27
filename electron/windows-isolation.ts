@@ -27,6 +27,7 @@ async function assertRegularTreeEntry(file: string) {
 
 export type WorkspaceStage = {
   root: string;
+  environment: Record<string, string>;
   syncBack(): Promise<{ written: number; conflicts: number }>;
   dispose(): Promise<void>;
 };
@@ -44,6 +45,7 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
   const copyTree = async (source: string, destination: string, relative: string): Promise<void> => {
     const info = await assertRegularTreeEntry(source);
     if (relative && ++entries > MAX_STAGE_ENTRIES) throw new Error("Workspace is too large to stage safely.");
+    if (!relative && process.platform === "win32" && (await fs.readdir(root)).some((name) => name.toLowerCase() === ".kernel-isolation")) throw new Error("The workspace contains a reserved .kernel-isolation directory.");
     if (info.isDirectory()) {
       await fs.mkdir(destination, { recursive: true });
       const children = await fs.readdir(source);
@@ -62,16 +64,29 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
 
   try {
     const children = await fs.readdir(root);
+    if (children.some((name) => name.toLowerCase() === ".kernel-isolation")) throw new Error("The workspace contains a reserved .kernel-isolation directory.");
     for (const name of children) await copyTree(path.join(root, name), path.join(stageRoot, name), name);
   } catch (error) {
     await fs.rm(stageParent, { recursive: true, force: true });
     throw error;
   }
 
+  const isolationRoot = path.join(stageRoot, ".kernel-isolation");
+  const tempRoot = path.join(isolationRoot, "Temp");
+  const userRoot = path.join(isolationRoot, "User");
+  const roaming = path.join(userRoot, "AppData", "Roaming");
+  const local = path.join(userRoot, "AppData", "Local");
+  await fs.mkdir(tempRoot, { recursive: true });
+  await fs.mkdir(roaming, { recursive: true });
+  await fs.mkdir(local, { recursive: true });
+  const drive = path.parse(stageRoot).root;
+  const environment = { TEMP: tempRoot, TMP: tempRoot, USERPROFILE: userRoot, APPDATA: roaming, LOCALAPPDATA: local, HOMEDRIVE: drive, HOMEPATH: userRoot.slice(drive.length) };
+
   const syncBack = async () => {
     let written = 0, conflicts = 0;
     const walk = async (directory: string, relative = ""): Promise<void> => {
       for (const name of await fs.readdir(directory)) {
+        if (!relative && name.toLowerCase() === ".kernel-isolation") continue;
         const rel = relative ? path.join(relative, name) : name;
         const staged = path.join(directory, name);
         const info = await assertRegularTreeEntry(staged);
@@ -112,6 +127,7 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
 
   return {
     root: stageRoot,
+    environment,
     syncBack,
     dispose: () => fs.rm(stageParent, { recursive: true, force: true }),
   };
