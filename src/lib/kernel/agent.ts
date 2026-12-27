@@ -290,6 +290,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!result.ok) return result.error;
         planSteps = result.steps;
         const updated = planSteps[index - 1];
+        if (!updated) return "Step index is outside the accepted plan.";
         emit({ type: "step", step: { ...updated, ...(name === "fail_plan_step" && typeof a["reason"] === "string" ? { detail: s(a["reason"]) } : {}) } });
         if (name === "start_plan_step") return "Started step " + index + ": " + updated.title + ".";
         if (name === "complete_plan_step") return "Verified and completed step " + index + ": " + updated.title + ".";
