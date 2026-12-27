@@ -87,10 +87,7 @@ export function KernelApp() {
       setComputerEnabled(false);
       abortRef.current?.abort();
     });
-    const unsubscribeSteer = window.kernel?.computer?.onSteer((text) => {
-      steerRef.current.push(text);
-    });
-    return () => { unsubscribeStopped?.(); unsubscribeSteer?.(); };
+    return () => { unsubscribeStopped?.(); };
   }, []);
 
   // Detect runs interrupted by app shutdown; never restart side effects automatically.
@@ -242,6 +239,14 @@ export function KernelApp() {
     },
     [running, settings, activeId, isMobile],
   );
+
+  useEffect(() => {
+    const unsubscribeSteer = window.kernel?.computer?.onSteer((text) => {
+      if (running) steerRef.current.push(text);
+      else void send(text);
+    });
+    return () => { unsubscribeSteer?.(); };
+  }, [running, send]);
 
   const stop = () => abortRef.current?.abort();
   const takeOver = () => {
