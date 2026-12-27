@@ -5,7 +5,8 @@ export type TaskJournalEvent =
   | { taskId: string; kind: "task-started" | "task-finished" | "task-stopped" | "task-failed"; at?: number }
   | { taskId: string; kind: "status"; label: string; state: string; at?: number }
   | { taskId: string; kind: "step"; stepId: string; title: string; status: string; at?: number }
-  | { taskId: string; kind: "approval"; approvalId: string; action: string; decision: "allowed" | "denied"; at?: number };
+  | { taskId: string; kind: "approval"; approvalId: string; action: string; decision: "allowed" | "denied"; at?: number }
+  | { taskId: string; kind: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[]; at?: number };
 
 const MAX_LINE_BYTES = 8_192;
 const MAX_READ_EVENTS = 1_000;
@@ -34,6 +35,18 @@ function validateEvent(input: unknown): TaskJournalEvent {
     case "approval":
       if (typeof e.approvalId !== "string" || typeof e.action !== "string" || (e.decision !== "allowed" && e.decision !== "denied")) break;
       return { taskId: e.taskId, kind: "approval", approvalId: e.approvalId.slice(0, 128), action: e.action.slice(0, 160), decision: e.decision, at };
+    case "plan-created": {
+      if (!Array.isArray(e.tasks) || e.tasks.length < 1 || e.tasks.length > 12 || !Array.isArray(e.orderedIds) || e.orderedIds.length !== e.tasks.length) break;
+      const tasks: { id: string; title: string; dependsOn: string[] }[] = [];
+      for (const item of e.tasks) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) { tasks.length = 0; break; }
+        const task = item as Record<string, unknown>;
+        if (typeof task.id !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(task.id) || typeof task.title !== "string" || !task.title.trim() || task.title.length > 120 || !Array.isArray(task.dependsOn) || task.dependsOn.length > 12 || task.dependsOn.some((id) => typeof id !== "string" || id.length > 40)) { tasks.length = 0; break; }
+        tasks.push({ id: task.id, title: task.title, dependsOn: [...task.dependsOn] as string[] });
+      }
+      if (tasks.length !== e.tasks.length || e.orderedIds.some((id) => typeof id !== "string" || id.length > 40)) break;
+      return { taskId: e.taskId, kind: "plan-created", tasks, orderedIds: [...e.orderedIds] as string[], at };
+    }
   }
   throw new Error("Unsupported or malformed task event.");
 }
