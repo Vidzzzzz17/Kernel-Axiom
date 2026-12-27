@@ -7,7 +7,7 @@ test("validates short, printable overlay steering notes", () => {
   assert.equal(validateSteeringNote(""), null);
   assert.equal(validateSteeringNote("  "), null);
   assert.equal(validateSteeringNote("x".repeat(501)), null);
-  assert.equal(validateSteeringNote("hello\\nworld"), null);
+  assert.equal(validateSteeringNote("hello" + String.fromCharCode(10) + "world"), null);
   assert.equal(validateSteeringNote({ text: "not a string" }), null);
 });
 test("rejects malformed and executable input", () => {
