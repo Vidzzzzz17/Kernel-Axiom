@@ -10,6 +10,7 @@ import { proxyApi } from "./api-proxy";
 import { appendTaskEvent, readTaskEvents } from "./task-journal";
 import { ExecutionGrantStore } from "./execution-grants";
 import { TaskAuthorizationStore } from "./task-authorization";
+import { assertApprovalInput } from "./execution-approval";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const APP_PATH = "/app";
@@ -297,7 +298,7 @@ handle("ws:write", "workspace.write", (_e, rel: string, content: string) => ws.w
 handle("ws:list", "workspace.list", (_e, rel: string) => ws.list(rel));
 async function approveLocalExecution(title: string, command: string) {
   if (!win || win.isDestroyed()) throw new Error("The desktop window is unavailable.");
-  const preview = command.length > 3_000 ? command.slice(0, 3_000) + "\n…(truncated)" : command;
+  const preview = assertApprovalInput(command);
   const answer = await dialog.showMessageBox(win, {
     type: "warning",
     buttons: ["Cancel", "Run once"],
@@ -324,7 +325,7 @@ handle("tasks:end-run", "tasks.end-run", (event, runToken: string) => {
 });
 handle("ws:run", "process.execute-code", async (event, code: string, lang: string, runToken: string, taskToken: string) => {
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
-  if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
+  assertApprovalInput(code);
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
   const grant = executionGrants.issue(taskToken, "process.execute-code");
   if (!(await approveLocalExecution("Approve code execution", code))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
@@ -334,7 +335,8 @@ handle("ws:run", "process.execute-code", async (event, code: string, lang: strin
 });
 handle("ws:cmd", "process.execute-command", async (event, command: string, runToken: string, taskToken: string) => {
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
-  if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
+  if (typeof command !== "string" || !command.trim()) throw new Error("Command is invalid.");
+  assertApprovalInput(command);
   const grant = executionGrants.issue(taskToken, "process.execute-command");
   if (!(await approveLocalExecution("Approve command execution", command))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
