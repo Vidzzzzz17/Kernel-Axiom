@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { resolveInWorkspace, runProcess, workspaceApi } from "./workspace";
+import { resolveInWorkspace, runProcess, stopAllWorkspaceProcesses, workspaceApi } from "./workspace";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-ws-"));
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-out-"));
@@ -50,6 +50,13 @@ describe("desktop safe folder", () => {
     expect(result.stdout).toHaveLength(20_000);
     expect(result.stderr).toHaveLength(8_000);
     expect(result.code).toBe(0);
+  });
+  it("terminates outstanding workspace processes when shutdown is requested", async () => {
+    const pending = runProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, 10_000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    stopAllWorkspaceProcesses();
+    const result = await pending;
+    expect(result.code).not.toBe(0);
   });
   it("terminates a process that exceeds its timeout", async () => {
     const result = await runProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, 150);
