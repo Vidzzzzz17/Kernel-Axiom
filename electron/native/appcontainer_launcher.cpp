@@ -1,0 +1,97 @@
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <userenv.h>
+#include <aclapi.h>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+#pragma comment(lib, "userenv.lib")
+#pragma comment(lib, "advapi32.lib")
+namespace fs = std::filesystem;
+
+static std::wstring quote(const std::wstring& value) {
+  std::wstring out = L"\""; size_t slashes = 0;
+  for (wchar_t ch : value) {
+    if (ch == L'\\') { ++slashes; continue; }
+    if (ch == L'"') { out.append(slashes * 2 + 1, L'\\'); out += ch; slashes = 0; continue; }
+    out.append(slashes, L'\\'); slashes = 0; out += ch;
+  }
+  out.append(slashes * 2, L'\\'); out += L'"'; return out;
+}
+static bool grantPath(const fs::path& path, PSID sid, DWORD permissions, DWORD inheritance) {
+  PACL oldDacl = nullptr, newDacl = nullptr; PSECURITY_DESCRIPTOR descriptor = nullptr;
+  DWORD status = GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &oldDacl, nullptr, &descriptor);
+  if (status != ERROR_SUCCESS) return false;
+  EXPLICIT_ACCESSW entry{}; entry.grfAccessPermissions = permissions; entry.grfAccessMode = GRANT_ACCESS; entry.grfInheritance = inheritance;
+  entry.Trustee.TrusteeForm = TRUSTEE_IS_SID; entry.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP; entry.Trustee.ptstrName = static_cast<LPWSTR>(sid);
+  status = SetEntriesInAclW(1, &entry, oldDacl, &newDacl);
+  if (status == ERROR_SUCCESS) status = SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, newDacl, nullptr);
+  if (newDacl) LocalFree(newDacl); if (descriptor) LocalFree(descriptor); return status == ERROR_SUCCESS;
+}
+static bool grantStageTree(const fs::path& root, PSID sid) {
+  const DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+  if (!grantPath(root, sid, FILE_ALL_ACCESS, inherit)) return false;
+  std::error_code ec;
+  for (fs::recursive_directory_iterator it(root, fs::directory_options::none, ec), end; it != end && !ec; it.increment(ec)) {
+    const DWORD attrs = GetFileAttributesW(it->path().c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+    if (!grantPath(it->path(), sid, FILE_ALL_ACCESS, fs::is_directory(it->path(), ec) ? inherit : NO_INHERITANCE)) return false;
+  }
+  return !ec;
+}
+int wmain(int argc, wchar_t** argv) {
+  if (argc < 6 || std::wstring(argv[1]) != L"--run") { std::wcerr << L"Usage: kernel-appcontainer.exe --run <profile> <workspace> <timeout-ms> <executable> [args...]\n"; return 125; }
+  const std::wstring profile = argv[2]; const fs::path workspace = fs::absolute(argv[3]);
+  wchar_t* end = nullptr; const unsigned long timeout = wcstoul(argv[4], &end, 10);
+  if (!end || *end || timeout < 1 || timeout > 300000 || !fs::is_directory(workspace)) { std::wcerr << L"Invalid workspace or timeout.\n"; return 125; }
+  PSID appSid = nullptr;
+  HRESULT hr = CreateAppContainerProfile(profile.c_str(), L"Kernel Axiom Execution", L"Isolated execution with no declared capabilities", nullptr, 0, &appSid);
+  if (FAILED(hr)) {
+    if (hr != HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)) { std::wcerr << L"Unable to create AppContainer profile: " << std::hex << hr << L"\n"; return 125; }
+    hr = DeriveAppContainerSidFromAppContainerName(profile.c_str(), &appSid);
+    if (FAILED(hr)) { std::wcerr << L"Unable to derive AppContainer SID: " << std::hex << hr << L"\n"; return 125; }
+  }
+  bool secured = grantStageTree(workspace, appSid);
+  for (fs::path parent = workspace.parent_path(); secured && !parent.empty(); parent = parent.parent_path()) {
+    secured = grantPath(parent, appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE);
+    if (parent == parent.root_path()) break;
+  }
+  if (!secured) { std::wcerr << L"Unable to grant AppContainer access to staged workspace.\n"; FreeSid(appSid); return 125; }
+
+  std::wstring command = quote(argv[5]); for (int i = 6; i < argc; ++i) command += L" " + quote(argv[i]);
+  std::vector<wchar_t> mutableCommand(command.begin(), command.end()); mutableCommand.push_back(L'\0');
+  SECURITY_CAPABILITIES capabilities{}; capabilities.AppContainerSid = appSid;
+  SIZE_T attributeBytes = 0; InitializeProcThreadAttributeList(nullptr, 2, 0, &attributeBytes);
+  std::vector<BYTE> attributeStorage(attributeBytes);
+  auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
+  if (!InitializeProcThreadAttributeList(attributes, 2, 0, &attributeBytes)) { std::wcerr << L"Unable to initialize process attributes.\n"; FreeSid(appSid); return 125; }
+  HANDLE inherited[3] = { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) };
+  const BOOL capsOk = UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, &capabilities, sizeof(capabilities), nullptr, nullptr);
+  const BOOL handlesOk = UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited), nullptr, nullptr);
+  if (!capsOk || !handlesOk) { std::wcerr << L"Unable to configure restricted process attributes.\n"; DeleteProcThreadAttributeList(attributes); FreeSid(appSid); return 125; }
+  STARTUPINFOEXW startup{}; startup.StartupInfo.cb = sizeof(startup); startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  startup.StartupInfo.hStdInput = inherited[0]; startup.StartupInfo.hStdOutput = inherited[1]; startup.StartupInfo.hStdError = inherited[2]; startup.lpAttributeList = attributes;
+  PROCESS_INFORMATION process{}; const std::wstring cwd = workspace.wstring();
+  const BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &startup.StartupInfo, &process);
+  DeleteProcThreadAttributeList(attributes);
+  if (!created) { std::wcerr << L"AppContainer process creation failed: " << GetLastError() << L"\n"; FreeSid(appSid); return 125; }
+
+  HANDLE job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+  limits.BasicLimitInformation.ActiveProcessLimit = 64;
+  if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) || !AssignProcessToJobObject(job, process.hProcess)) {
+    std::wcerr << L"Unable to apply process-tree job limits: " << GetLastError() << L"\n"; TerminateProcess(process.hProcess, 125);
+    if (job) CloseHandle(job); CloseHandle(process.hThread); CloseHandle(process.hProcess); FreeSid(appSid); return 125;
+  }
+  if (ResumeThread(process.hThread) == static_cast<DWORD>(-1)) {
+    std::wcerr << L"Unable to resume isolated process: " << GetLastError() << L"\n"; TerminateJobObject(job, 125);
+    CloseHandle(job); CloseHandle(process.hThread); CloseHandle(process.hProcess); FreeSid(appSid); return 125;
+  }
+  const DWORD wait = WaitForSingleObject(process.hProcess, timeout); DWORD exitCode = 125;
+  if (wait == WAIT_TIMEOUT) { std::wcerr << L"Isolated process timed out; terminating its Job Object.\n"; TerminateJobObject(job, 124); WaitForSingleObject(process.hProcess, INFINITE); exitCode = 124; }
+  else if (wait == WAIT_OBJECT_0) { if (!GetExitCodeProcess(process.hProcess, &exitCode)) exitCode = 125; }
+  else { std::wcerr << L"Waiting for isolated process failed: " << GetLastError() << L"\n"; TerminateJobObject(job, 125); }
+  CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); FreeSid(appSid); return static_cast<int>(exitCode);
+}
