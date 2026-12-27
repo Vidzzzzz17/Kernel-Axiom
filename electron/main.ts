@@ -317,7 +317,8 @@ handle("ws:run", "process.execute-code", async (event, code: string, lang: strin
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
   const grant = executionGrants.issue(taskToken, "process.execute-code");
   if (!(await approveLocalExecution("Approve code execution", code))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
-  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken) || !executionGrants.consume(grant, taskToken, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
+  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
+  if (!executionGrants.consume(grant, taskToken, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
   return ws.run(code, lang);
 });
 handle("ws:cmd", "process.execute-command", async (event, command: string, runToken: string, taskToken: string) => {
@@ -325,7 +326,8 @@ handle("ws:cmd", "process.execute-command", async (event, command: string, runTo
   if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
   const grant = executionGrants.issue(taskToken, "process.execute-command");
   if (!(await approveLocalExecution("Approve command execution", command))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
-  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken) || !executionGrants.consume(grant, taskToken, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
+  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
+  if (!executionGrants.consume(grant, taskToken, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
   return ws.cmd(command);
 });
 

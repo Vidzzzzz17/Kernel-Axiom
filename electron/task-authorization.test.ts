@@ -31,6 +31,13 @@ describe("TaskAuthorizationStore", () => {
     expect(() => store.beginTask(7, "missing", "task")).toThrow("Unknown or unowned task run");
   });
 
+  it("limits leaked or concurrent runs per renderer", () => {
+    const store = new TaskAuthorizationStore();
+    for (let index = 0; index < 8; index++) store.beginRun(7);
+    expect(() => store.beginRun(7)).toThrow("Too many active task runs");
+    expect(store.beginRun(8)).toBeTruthy();
+  });
+
   it("revokes active tasks when a run or renderer ends", () => {
     const store = new TaskAuthorizationStore();
     const runA = store.beginRun(7);

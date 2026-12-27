@@ -10,6 +10,9 @@ export class TaskAuthorizationStore {
 
   beginRun(ownerId: number): string {
     if (!Number.isInteger(ownerId) || ownerId < 0) throw new Error("Invalid task owner.");
+    let ownerRuns = 0;
+    for (const run of this.runs.values()) if (run.ownerId === ownerId) ownerRuns++;
+    if (ownerRuns >= 8) throw new Error("Too many active task runs for this renderer.");
     const token = randomUUID();
     this.runs.set(token, { ownerId, activeTaskToken: null });
     return token;
