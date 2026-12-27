@@ -30,6 +30,42 @@ static bool grantPath(const fs::path& path, PSID sid, DWORD permissions, DWORD i
   if (status == ERROR_SUCCESS) status = SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, newDacl, nullptr);
   if (newDacl) LocalFree(newDacl); if (descriptor) LocalFree(descriptor); return status == ERROR_SUCCESS;
 }
+
+static void removeSidAccess(const fs::path& path, PSID sid) {
+  PACL oldDacl = nullptr; PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &oldDacl, nullptr, &descriptor) != ERROR_SUCCESS) return;
+  if (!oldDacl) { if (descriptor) LocalFree(descriptor); return; }
+  ACL_SIZE_INFORMATION info{};
+  if (!GetAclInformation(oldDacl, &info, sizeof(info), AclSizeInformation)) { LocalFree(descriptor); return; }
+  std::vector<BYTE> storage(oldDacl->AclSize + 1024);
+  PACL replacement = reinterpret_cast<PACL>(storage.data());
+  if (!InitializeAcl(replacement, static_cast<DWORD>(storage.size()), ACL_REVISION)) { LocalFree(descriptor); return; }
+  for (DWORD i = 0; i < info.AceCount; ++i) {
+    LPVOID rawAce = nullptr;
+    if (!GetAce(oldDacl, i, &rawAce)) continue;
+    auto header = static_cast<ACE_HEADER*>(rawAce);
+    bool ours = false;
+    if (header->AceType == ACCESS_ALLOWED_ACE_TYPE) {
+      auto ace = static_cast<ACCESS_ALLOWED_ACE*>(rawAce);
+      ours = EqualSid(static_cast<PSID>(&ace->SidStart), sid) != FALSE;
+    }
+    if (!ours) AddAce(replacement, ACL_REVISION, MAXDWORD, rawAce, header->AceSize);
+  }
+  SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, replacement, nullptr);
+  LocalFree(descriptor);
+}
+
+struct ProfileCleanup {
+  std::wstring name;
+  PSID sid = nullptr;
+  std::vector<fs::path> aclPaths;
+  ~ProfileCleanup() {
+    for (auto it = aclPaths.rbegin(); it != aclPaths.rend(); ++it) removeSidAccess(*it, sid);
+    DeleteAppContainerProfile(name.c_str());
+    if (sid) FreeSid(sid);
+  }
+};
+
 static bool grantStageTree(const fs::path& root, PSID sid) {
   const DWORD inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
   if (!grantPath(root, sid, FILE_ALL_ACCESS, inherit)) return false;
@@ -53,9 +89,13 @@ int wmain(int argc, wchar_t** argv) {
     hr = DeriveAppContainerSidFromAppContainerName(profile.c_str(), &appSid);
     if (FAILED(hr)) { std::wcerr << L"Unable to derive AppContainer SID: " << std::hex << hr << L"\n"; return 125; }
   }
+  ProfileCleanup cleanup{ profile, appSid, {} };
   bool secured = grantStageTree(workspace, appSid);
-  if (secured) secured = grantPath(workspace.parent_path(), appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE);
-  if (!secured) { std::wcerr << L"Unable to grant AppContainer access to staged workspace.\n"; FreeSid(appSid); return 125; }
+  if (secured) {
+    secured = grantPath(workspace.parent_path(), appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE);
+    if (secured) cleanup.aclPaths.push_back(workspace.parent_path());
+  }
+  if (!secured) { std::wcerr << L"Unable to grant AppContainer access to staged workspace.\n"; return 125; }
 
   std::vector<wchar_t> resolvedBuffer(32768);
   const DWORD resolvedLength = SearchPathW(nullptr, argv[6], L".exe", static_cast<DWORD>(resolvedBuffer.size()), resolvedBuffer.data(), nullptr);
@@ -114,5 +154,5 @@ int wmain(int argc, wchar_t** argv) {
   else if (wait == WAIT_TIMEOUT) { std::wcerr << L"Isolated process timed out; terminating its Job Object.\n"; TerminateJobObject(job, 124); WaitForSingleObject(process.hProcess, INFINITE); exitCode = 124; }
   else if (wait == WAIT_OBJECT_0 + 1) { std::wcerr << L"Electron exited; terminating isolated process tree.\n"; TerminateJobObject(job, 125); WaitForSingleObject(process.hProcess, INFINITE); }
   else { std::wcerr << L"Waiting for isolated process failed: " << GetLastError() << L"\n"; TerminateJobObject(job, 125); }
-  CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); CloseHandle(parentProcess); FreeSid(appSid); return static_cast<int>(exitCode);
+  CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); CloseHandle(parentProcess); return static_cast<int>(exitCode);
 }
