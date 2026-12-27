@@ -61,9 +61,8 @@ function terminateProcessTree(pid: number, child: ReturnType<typeof spawn>) {
 }
 
 /**
- * Run an approved local process with bounded output, a hard timeout, and a reduced
- * environment. This is defense-in-depth, not an OS sandbox: child processes retain
- * the current user's filesystem permissions and can access resources outside cwd.
+ * Non-Windows development fallback only. It has no OS sandbox and retains the current
+ * user's filesystem/network permissions; Windows always uses the AppContainer path below.
  */
 function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}, taskToken?: string): Promise<RunResult> {
   return new Promise((resolve) => {
