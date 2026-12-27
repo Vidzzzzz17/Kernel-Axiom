@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import net from "node:net";
+import { stageWorkspace } from "./windows-isolation";
 import { afterAll, describe, expect, it } from "vitest";
 import { resolveInWorkspace, runProcess, stopAllWorkspaceProcesses, stopWorkspaceTask, workspaceApi } from "./workspace";
 
@@ -70,4 +72,63 @@ describe("desktop safe folder", () => {
     expect(result.code).toBe(-1);
     expect(result.stderr).toContain("timed out");
   });
+  it("stages workspace files and only syncs changes back after execution", async () => {
+    await fs.promises.writeFile(path.join(root, "stage-source.txt"), "before");
+    const stage = await stageWorkspace(root);
+    try {
+      expect(await fs.promises.readFile(path.join(stage.root, "stage-source.txt"), "utf8")).toBe("before");
+      await fs.promises.writeFile(path.join(stage.root, "stage-source.txt"), "after");
+      expect(await fs.promises.readFile(path.join(root, "stage-source.txt"), "utf8")).toBe("before");
+      expect(await stage.syncBack()).toEqual({ written: 1, conflicts: 0 });
+      expect(await fs.promises.readFile(path.join(root, "stage-source.txt"), "utf8")).toBe("after");
+    } finally { await stage.dispose(); }
+  });
+  it("does not overwrite workspace files changed concurrently during isolated execution", async () => {
+    await fs.promises.writeFile(path.join(root, "concurrent.txt"), "baseline");
+    const stage = await stageWorkspace(root);
+    try {
+      await fs.promises.writeFile(path.join(stage.root, "concurrent.txt"), "isolated");
+      await fs.promises.writeFile(path.join(root, "concurrent.txt"), "user-change");
+      expect(await stage.syncBack()).toEqual({ written: 0, conflicts: 1 });
+      expect(await fs.promises.readFile(path.join(root, "concurrent.txt"), "utf8")).toBe("user-change");
+    } finally { await stage.dispose(); }
+  });
+  it("refuses to stage symbolic links", async () => {
+    const linkRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-link-"));
+    try {
+      fs.symlinkSync(outside, path.join(linkRoot, "external"), "junction");
+      await expect(stageWorkspace(linkRoot)).rejects.toThrow(/symbolic links/);
+    } finally { fs.rmSync(linkRoot, { recursive: true, force: true }); }
+  });
+  if (process.platform === "win32") {
+    it("runs Windows commands inside AppContainer and syncs permitted workspace writes", async () => {
+      const code = "require('node:fs').writeFileSync('appcontainer-output.txt','isolated')";
+      const result = await runProcess(process.execPath, ["-e", code], root, 15_000);
+      expect(result.code).toBe(0);
+      expect(await fs.promises.readFile(path.join(root, "appcontainer-output.txt"), "utf8")).toBe("isolated");
+    });
+    it("denies AppContainer reads outside the staged workspace", async () => {
+      const secret = path.join(outside, "appcontainer-private.txt");
+      await fs.promises.writeFile(secret, "must-not-be-readable");
+      const code = "try { require('node:fs').readFileSync(" + JSON.stringify(secret) + ", 'utf8'); console.log('UNRESTRICTED'); } catch { console.log('BLOCKED'); }";
+      const result = await runProcess(process.execPath, ["-e", code], root, 15_000);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("BLOCKED");
+      expect(result.stdout).not.toContain("UNRESTRICTED");
+    });
+    it("denies loopback network access without AppContainer network capabilities", async () => {
+      const server = net.createServer();
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Unable to bind loopback test server.");
+      try {
+        const code = "const s=require('node:net').createConnection({host:'127.0.0.1',port:" + address.port + "});s.once('connect',()=>{console.log('CONNECTED');process.exit(0)});s.once('error',()=>{console.log('BLOCKED');process.exit(0)});setTimeout(()=>process.exit(2),3000);";
+        const result = await runProcess(process.execPath, ["-e", code], root, 10_000);
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain("BLOCKED");
+        expect(result.stdout).not.toContain("CONNECTED");
+      } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
+    });
+  }
+
 });
