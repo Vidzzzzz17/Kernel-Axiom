@@ -60,7 +60,16 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (!secured) { std::wcerr << L"Unable to grant AppContainer access to staged workspace.\n"; FreeSid(appSid); return 125; }
 
-  std::wstring command = quote(argv[5]); for (int i = 6; i < argc; ++i) command += L" " + quote(argv[i]);
+  std::vector<wchar_t> resolvedBuffer(32768);
+  const DWORD resolvedLength = SearchPathW(nullptr, argv[5], nullptr, static_cast<DWORD>(resolvedBuffer.size()), resolvedBuffer.data(), nullptr);
+  if (!resolvedLength || resolvedLength >= resolvedBuffer.size()) { std::wcerr << L"Unable to resolve executable: " << GetLastError() << L"\\n"; FreeSid(appSid); return 125; }
+  const fs::path executable(resolvedBuffer.data());
+  if (!grantPath(executable, appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) { std::wcerr << L"Unable to grant executable read access.\\n"; FreeSid(appSid); return 125; }
+  for (fs::path parent = executable.parent_path(); !parent.empty(); parent = parent.parent_path()) {
+    if (!grantPath(parent, appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE)) { std::wcerr << L"Unable to grant executable path traversal.\\n"; FreeSid(appSid); return 125; }
+    if (parent == parent.root_path()) break;
+  }
+  std::wstring command = quote(executable.wstring()); for (int i = 6; i < argc; ++i) command += L" " + quote(argv[i]);
   std::vector<wchar_t> mutableCommand(command.begin(), command.end()); mutableCommand.push_back(L'\0');
   SECURITY_CAPABILITIES capabilities{}; capabilities.AppContainerSid = appSid;
   SIZE_T attributeBytes = 0; InitializeProcThreadAttributeList(nullptr, 2, 0, &attributeBytes);
