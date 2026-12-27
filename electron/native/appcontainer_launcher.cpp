@@ -50,6 +50,26 @@ static bool grantPath(const fs::path& path, PSID sid, DWORD permissions, DWORD i
   return status == ERROR_SUCCESS;
 }
 
+
+static bool startsWithPath(const std::wstring& candidate, const std::wstring& root) {
+  if (candidate.size() < root.size()) return false;
+  if (CompareStringOrdinal(candidate.c_str(), static_cast<int>(root.size()), root.c_str(), static_cast<int>(root.size()), TRUE) != CSTR_EQUAL) return false;
+  return candidate.size() == root.size() || candidate[root.size()] == L'\\' || candidate[root.size()] == L'/';
+}
+static bool isPlatformRuntimePath(const fs::path& value) {
+  const std::wstring candidate = fs::absolute(value).lexically_normal().wstring();
+  const wchar_t* names[] = { L"SystemRoot", L"ProgramFiles", L"ProgramFiles(x86)" };
+  for (const wchar_t* name : names) {
+    DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
+    if (!size) continue;
+    std::vector<wchar_t> buffer(size);
+    if (!GetEnvironmentVariableW(name, buffer.data(), size)) continue;
+    const std::wstring root = fs::path(buffer.data()).lexically_normal().wstring();
+    if (startsWithPath(candidate, root)) return true;
+  }
+  return false;
+}
+
 static void removeSidAccess(const fs::path& path, PSID sid) {
   PACL oldDacl = nullptr;
   PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -162,34 +182,36 @@ int wmain(int argc, wchar_t** argv) {
     return 125;
   }
   const fs::path executable(resolvedBuffer.data());
-  if (!grantPath(executable, appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
-    std::wcerr << L"Unable to grant executable read access.\n";
-    return 125;
-  }
-  cleanup.aclPaths.push_back(executable);
-  if (!grantPath(executable.parent_path(), appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE)) {
-    std::wcerr << L"Unable to grant executable path traversal.\n";
-    return 125;
-  }
-  cleanup.aclPaths.push_back(executable.parent_path());
-
-  // Allow adjacent runtime DLLs only; do not grant access to the surrounding user profile.
-  std::error_code runtimeError;
-  for (fs::directory_iterator it(executable.parent_path(), runtimeError), end;
-       it != end && !runtimeError; it.increment(runtimeError)) {
-    const DWORD attrs = GetFileAttributesW(it->path().c_str());
-    if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY) &&
-        !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
-      if (!grantPath(it->path(), appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
-        std::wcerr << L"Unable to grant runtime dependency access.\n";
-        return 125;
-      }
-      cleanup.aclPaths.push_back(it->path());
+  if (!isPlatformRuntimePath(executable)) {
+    if (!grantPath(executable, appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
+      std::wcerr << L"Unable to grant executable read access.\n";
+      return 125;
     }
-  }
-  if (runtimeError) {
-    std::wcerr << L"Unable to inspect executable runtime directory.\n";
-    return 125;
+    cleanup.aclPaths.push_back(executable);
+    if (!grantPath(executable.parent_path(), appSid, FILE_TRAVERSE | FILE_READ_ATTRIBUTES, NO_INHERITANCE)) {
+      std::wcerr << L"Unable to grant executable path traversal.\n";
+      return 125;
+    }
+    cleanup.aclPaths.push_back(executable.parent_path());
+
+    // Permit adjacent runtime DLLs without granting access to the surrounding user profile.
+    std::error_code runtimeError;
+    for (fs::directory_iterator it(executable.parent_path(), runtimeError), end;
+         it != end && !runtimeError; it.increment(runtimeError)) {
+      const DWORD attrs = GetFileAttributesW(it->path().c_str());
+      if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+          !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (!grantPath(it->path(), appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
+          std::wcerr << L"Unable to grant runtime dependency access.\n";
+          return 125;
+        }
+        cleanup.aclPaths.push_back(it->path());
+      }
+    }
+    if (runtimeError) {
+      std::wcerr << L"Unable to inspect executable runtime directory.\n";
+      return 125;
+    }
   }
 
   HANDLE parentProcess = OpenProcess(SYNCHRONIZE, FALSE, parentPid);
