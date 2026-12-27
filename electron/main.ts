@@ -47,6 +47,7 @@ function showComputerOverlay() {
   createdOverlay.on("close", (event) => {
     if (computer.status().enabled) { event.preventDefault(); createdOverlay.show(); }
   });
+  createdOverlay.webContents.on("render-process-gone", () => stopComputer());
   createdOverlay.on("closed", () => {
     if (overlayWin !== createdOverlay) return;
     overlayWin = null;
