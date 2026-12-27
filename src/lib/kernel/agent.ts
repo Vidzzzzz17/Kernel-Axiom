@@ -2,7 +2,8 @@ import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from ".
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { validateTaskPlan } from "./taskPlan";
+import { validateTaskPlan, type ValidatedTaskPlan } from "./taskPlan";
+import { blockDependents, completeTask, createExecutionSnapshot, failTask, startNextTask, type TaskExecutionSnapshot } from "./taskExecution";
 
 export interface RunAgentInput {
   prompt: string;
@@ -147,7 +148,9 @@ const COMPUTER_TOOLS = [
 ];
 
 const TOOLS: ToolDef[] = [
-  fn("plan", "Create a dependency-aware execution plan before multi-step work. Each task needs an id, title, and optional dependsOn task IDs. Dependencies are validated before execution.", { tasks: { type: "array", items: { type: "object", properties: { id: str, title: str, dependsOn: { type: "array", items: str } }, required: ["id", "title"], additionalProperties: false } } }, ["tasks"]),
+  fn("plan", "Create the dependency-aware execution plan before multi-step work. Each task needs an id, title, and optional dependsOn task IDs.", { tasks: { type: "array", items: { type: "object", properties: { id: str, title: str, dependsOn: { type: "array", items: str } }, required: ["id", "title"], additionalProperties: false } } }, ["tasks"]),
+  fn("complete_task", "Mark the currently assigned planned subtask complete only after its work is finished and verified. The scheduler then assigns the next dependency-ready subtask.", {}, []),
+  fn("fail_task", "Mark the currently assigned planned subtask failed when it cannot be completed safely or verification fails. Dependent subtasks are blocked automatically.", { reason: str }, ["reason"]),
   fn("list_files", "List files in a folder of the user's workspace (desktop) or their saved notes (browser).", { dir: str }, ["dir"]),
   fn("read_file", "Read a text file from the workspace or notes.", { path: str }, ["path"]),
   fn("write_file", "Create or overwrite a text file in the workspace (also saved to notes). The user must approve.", { path: str, content: str }, ["path", "content"]),
@@ -162,7 +165,7 @@ const TOOLS: ToolDef[] = [
 ];
 
 const SYSTEM = `You are Kernel Axiom, a calm, precise autonomous agent running on the user's own computer.
-Work agentically: for anything beyond a one-line answer, call "plan" first with task objects (id, title, optional dependsOn), then execute in dependency-safe order. Do not run dependent tasks before prerequisites succeed. Check results, pause downstream work on failure, and continue only when safe. Prefer doing over asking.
+Work agentically: for any tool-based task, call "plan" first. The runtime assigns exactly one subtask at a time. Work only on the currently assigned subtask; do not start another yourself. After completing and verifying it, call "complete_task". If it cannot be completed safely or verification fails, call "fail_task" with the reason. The runtime blocks dependent subtasks and assigns only dependency-ready work. Never claim a subtask is complete without checking its result. Prefer doing over asking.
 Tools: plan, web_search, fetch_url, list_files, read_file, write_file, run_command, open_url, copy_to_clipboard, share, notify, remember. For research, search first, then read 2-3 good results before answering, and cite URLs. Writes, commands and memory need the user's approval, which the app requests automatically; if denied, adapt and continue without it.
 When finished, reply with a short summary of what you did and where results are. Be concise, no emojis.`;
 const COMPUTER_SYSTEM = `
@@ -188,6 +191,23 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     { role: "user", content: prompt },
   ];
 
+  let activePlan: ValidatedTaskPlan | null = null;
+  let execution: TaskExecutionSnapshot | null = null;
+  let activeTaskId: string | null = null;
+  const taskById = (id: string) => activePlan?.tasks.find((task) => task.id === id);
+  const publishTaskState = (id: string, status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled", error?: string) => {
+    const task = taskById(id);
+    if (task) emit({ type: "task-state", taskId: id, title: task.title, status, ...(error ? { error } : {}) });
+  };
+  const startReadyTask = (): string | null => {
+    if (!activePlan || !execution) return null;
+    const next = startNextTask(activePlan, execution);
+    execution = next.snapshot;
+    activeTaskId = next.taskId ?? null;
+    if (activeTaskId) publishTaskState(activeTaskId, "running");
+    return activeTaskId;
+  };
+
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
     emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
@@ -200,6 +220,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    if (name !== "plan" && name !== "complete_task" && name !== "fail_task" && !activePlan) return "Create and validate a plan before using tools.";
+    if (name !== "plan" && name !== "complete_task" && name !== "fail_task" && activePlan && !activeTaskId) return "There is no active subtask. Wait for the scheduler or report that the plan is blocked/completed.";
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -227,7 +249,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     switch (name) {
       case "plan": {
         try {
+          if (activePlan) return "A plan already exists for this run. Complete or fail its assigned subtasks; do not replace the plan.";
           const plan = validateTaskPlan(a["tasks"]);
+          activePlan = plan;
+          execution = createExecutionSnapshot(plan);
+          for (const task of plan.tasks) publishTaskState(task.id, "pending");
+          const firstTaskId = startReadyTask();
           const byId = new Map(plan.tasks.map((task) => [task.id, task]));
           const lines = plan.orderedIds.map((id, index) => {
             const task = byId.get(id)!;
@@ -237,10 +264,31 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           emit({ type: "plan-created", tasks: plan.tasks, orderedIds: plan.orderedIds });
           const p = st.start("Validated task plan", `${plan.tasks.length} tasks · ${plan.orderedIds.length} ordered`);
           st.finish(p, { detail: lines.join("\n") });
-          return `Plan validated. Execute tasks in this dependency-safe order:\n${lines.join("\n")}\nDo not start a task until all listed dependencies have completed successfully. If a dependency fails or is stopped, pause dependent tasks and report the blocker.`;
+          return `Plan validated. The runtime assigned [${firstTaskId}] ${taskById(firstTaskId!)?.title}. Work only on that subtask now. When verified, call complete_task; if blocked or unsafe, call fail_task. The runtime will assign the next eligible task. Full plan:\n${lines.join("\n")}`;
         } catch (error) {
           return `Plan rejected: ${(error as Error).message}. Submit a corrected plan before proceeding.`;
         }
+      }
+      case "complete_task": {
+        if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
+        const completedId = activeTaskId;
+        execution = completeTask(execution, completedId);
+        publishTaskState(completedId, "completed");
+        activeTaskId = null;
+        const nextId = startReadyTask();
+        return nextId ? `Subtask ${completedId} completed. Next assigned subtask: [${nextId}] ${taskById(nextId)?.title}. Work only on this subtask.` : "Subtask completed. No further dependency-ready subtasks remain; provide the final result and mention any blocked work.";
+      }
+      case "fail_task": {
+        if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
+        const failedId = activeTaskId;
+        const reason = s(a["reason"]).slice(0, 240) || "Subtask could not be completed.";
+        execution = failTask(execution, failedId, reason);
+        publishTaskState(failedId, "failed", reason);
+        execution = blockDependents(activePlan, execution, failedId);
+        for (const task of activePlan.tasks) if (execution.tasks[task.id]?.status === "blocked") publishTaskState(task.id, "blocked", execution.tasks[task.id]?.error);
+        activeTaskId = null;
+        const nextId = startReadyTask();
+        return nextId ? `Subtask ${failedId} failed: ${reason}. Its dependents are blocked. Next independent subtask assigned: [${nextId}] ${taskById(nextId)?.title}.` : `Subtask ${failedId} failed: ${reason}. Dependent work was blocked; no other ready subtasks remain. Report the blocker.`;
       }
       case "list_files": {
         emit({ type: "status", orb: "looking", label: "Looking around" });
@@ -401,9 +449,14 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     if (res.text) emit({ type: "text", delta: "\n\n" });
     messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.length ? res.toolCalls : undefined });
     if (!res.toolCalls.length) {
+      if (activePlan && activeTaskId) {
+        messages.push({ role: "user", content: `The assigned subtask [${activeTaskId}] ${taskById(activeTaskId)?.title} is still running. Continue its work, then call complete_task after verification or fail_task if it cannot be completed safely. Do not provide a final answer yet.` });
+        continue;
+      }
       emit({ type: "status", orb: "done", label: "Done" });
       return;
     }
+    let transitioned = false;
     for (const call of res.toolCalls) {
       let args: Args = {};
       try {
@@ -412,7 +465,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         /* empty */
       }
       signal.throwIfAborted();
+      if (transitioned) {
+        messages.push({ role: "tool", tool_call_id: call.id, content: "A task transition already occurred in this tool batch. Wait for the scheduler assignment before issuing another tool call." });
+        continue;
+      }
       const result = await exec(call.function.name, args);
+      if (call.function.name === "complete_task" || call.function.name === "fail_task") transitioned = true;
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
   }
