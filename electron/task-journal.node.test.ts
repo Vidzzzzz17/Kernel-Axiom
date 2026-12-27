@@ -53,6 +53,16 @@ test("persists a bounded dependency-aware task plan", async () => {
     orderedIds: ["other"],
   }));
 });
+test("persists subtask scheduler transitions without storing task content", async () => {
+  const directory = await tempDirectory();
+  await appendTaskEvent(directory, { taskId: "scheduled", kind: "subtask-state", subtaskId: "research", title: "Research sources", status: "running" });
+  await appendTaskEvent(directory, { taskId: "scheduled", kind: "subtask-state", subtaskId: "research", title: "Research sources", status: "completed" });
+  await appendTaskEvent(directory, { taskId: "scheduled", kind: "subtask-state", subtaskId: "write", title: "Write summary", status: "blocked", error: "Blocked by failed prerequisite research." });
+  const events = await readTaskEvents(directory, "scheduled");
+  assert.deepEqual(events.map((event) => event.kind === "subtask-state" ? [event.subtaskId, event.status] : []), [["research", "running"], ["research", "completed"], ["write", "blocked"]]);
+  await assert.rejects(appendTaskEvent(directory, { taskId: "scheduled", kind: "subtask-state", subtaskId: "../bad", title: "Invalid", status: "running" }));
+});
+
 test("rejects invalid identifiers and unsupported event types", async () => {
   const directory = await tempDirectory();
   await assert.rejects(appendTaskEvent(directory, { taskId: "../secrets", kind: "task-started" }));
