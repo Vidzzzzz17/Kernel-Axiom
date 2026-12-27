@@ -273,8 +273,32 @@ handle("ws:root", () => workspaceRoot);
 handle("ws:read", (_e, rel: string) => ws.read(rel));
 handle("ws:write", (_e, rel: string, content: string) => ws.write(rel, content));
 handle("ws:list", (_e, rel: string) => ws.list(rel));
-handle("ws:run", (_e, code: string, lang: string) => ws.run(code, lang));
-handle("ws:cmd", (_e, command: string) => ws.cmd(command));
+async function approveLocalExecution(title: string, command: string) {
+  if (!win || win.isDestroyed()) throw new Error("The desktop window is unavailable.");
+  const preview = command.length > 3_000 ? command.slice(0, 3_000) + "\\n…(truncated)" : command;
+  const answer = await dialog.showMessageBox(win, {
+    type: "warning",
+    buttons: ["Cancel", "Run once"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    title,
+    message: "This code will run with your Windows account permissions.",
+    detail: "The selected workspace is only a working directory, not a security sandbox. This process may read or change files elsewhere and access network resources. Only continue if you trust the command.\\n\\n" + preview,
+  });
+  return answer.response === 1;
+}
+handle("ws:run", async (_e, code: string, lang: string) => {
+  if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
+  if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
+  if (!(await approveLocalExecution("Approve code execution", code))) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
+  return ws.run(code, lang);
+});
+handle("ws:cmd", async (_e, command: string) => {
+  if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
+  if (!(await approveLocalExecution("Approve command execution", command))) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
+  return ws.cmd(command);
+});
 
 
 handle("tasks:record-event", (_event, event: unknown) => appendTaskEvent(path.join(userData(), "task-journal"), event));
