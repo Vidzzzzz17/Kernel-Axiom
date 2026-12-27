@@ -41,8 +41,8 @@ function validateEvent(input: unknown): TaskJournalEvent {
       for (const item of e.tasks) {
         if (!item || typeof item !== "object" || Array.isArray(item)) { tasks.length = 0; break; }
         const task = item as Record<string, unknown>;
-        if (typeof task.id !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(task.id) || typeof task.title !== "string" || !task.title.trim() || task.title.length > 120 || !Array.isArray(task.dependsOn) || task.dependsOn.length > 12 || task.dependsOn.some((id) => typeof id !== "string" || id.length > 40)) { tasks.length = 0; break; }
-        tasks.push({ id: task.id, title: task.title, dependsOn: [...task.dependsOn] as string[] });
+        if (typeof task["id"] !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(task["id"]) || typeof task["title"] !== "string" || !task["title"].trim() || task["title"].length > 120 || !Array.isArray(task["dependsOn"]) || task["dependsOn"].length > 12 || task["dependsOn"].some((id) => typeof id !== "string" || id.length > 40)) { tasks.length = 0; break; }
+        tasks.push({ id: task["id"], title: task["title"], dependsOn: [...task["dependsOn"]] as string[] });
       }
       if (tasks.length !== e.tasks.length || e.orderedIds.some((id) => typeof id !== "string" || id.length > 40)) break;
       return { taskId: e.taskId, kind: "plan-created", tasks, orderedIds: [...e.orderedIds] as string[], at };
