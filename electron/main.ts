@@ -39,11 +39,12 @@ function showComputerOverlay() {
     "<script>const api=window.kernelOverlay;document.getElementById('steer').addEventListener('submit',e=>{e.preventDefault();const el=document.getElementById('note');const value=el.value.trim();if(value){api.steer(value);el.value='';}});document.getElementById('stop').addEventListener('click',()=>api.stop());</script></body></html>"
   ].join("");
   overlayWin = new BrowserWindow({ width: 410, height: 146, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, frame: false, show: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: "#f7f6f3", webPreferences: { preload: path.join(__dirname, "overlay-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  overlayWin.setAlwaysOnTop(true, "screen-saver");
+  overlayWin.setAlwaysOnTop(true);
   overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlayWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   overlayWin.webContents.on("will-navigate", (event) => event.preventDefault());
-  overlayWin.on("closed", () => { overlayWin = null; });
+  const createdOverlay = overlayWin;
+  overlayWin.on("closed", () => { if (overlayWin === createdOverlay) overlayWin = null; });
   void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => overlayWin?.show());
 }
 
