@@ -47,8 +47,12 @@ function showComputerOverlay() {
   createdOverlay.on("close", (event) => {
     if (computer.status().enabled) { event.preventDefault(); createdOverlay.show(); }
   });
-  createdOverlay.on("closed", () => { if (overlayWin === createdOverlay) overlayWin = null; });
-  void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => overlayWin?.show());
+  createdOverlay.on("closed", () => {
+    if (overlayWin !== createdOverlay) return;
+    overlayWin = null;
+    if (computer.status().enabled) stopComputer();
+  });
+  void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => overlayWin?.show()).catch(() => stopComputer());
 }
 
 function assertOverlaySender(event: Electron.IpcMainEvent) {
