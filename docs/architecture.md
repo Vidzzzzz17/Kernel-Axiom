@@ -65,3 +65,6 @@ A future planner/executor/assessor split should not imply unrestricted autonomou
 - [Security model](security.md)
 - [Roadmap](roadmap.md)
 - [Contributing](../CONTRIBUTING.md)
+
+The plan lifecycle is explicit: a bounded plan is validated before tools are exposed, one step must be marked running before tools may execute, and each step must be completed or failed through a separate transition. Local traces retain run, status, step, and approval-decision metadata; they intentionally omit approval previews and user workspace contents.
+
