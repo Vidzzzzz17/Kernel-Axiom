@@ -39,9 +39,9 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 The workspace is only the starting directory for shell commands. A command may access files and resources outside the selected workspace with the permissions of the application user. Approval does not make a command safe. Do not run untrusted commands. A true isolation boundary (for example, a restricted OS account or disposable VM/container with enforced filesystem and network policy) is required before describing this capability as sandboxed.
 
-### Computer interaction is not visually grounded
+### Visual inspection is one-shot, not continuous
 
-The current Windows helper uses accessibility information, not continuous screenshot/video understanding. Apps that expose incomplete or misleading accessibility data may be difficult to operate. User approval and post-action inspection reduce risk but do not eliminate mistakes.
+Windows PC control can capture a compressed screenshot of one selected app window after a separate user approval. Accessibility-exposed password controls are obscured, but other visible sensitive information may remain in the image and is sent to the selected model. Visual clicks use screenshot-relative coordinates, are bounds-checked, and trigger a fresh native capture whose local image fingerprint must match the observed frame. This freshness check reduces stale-target errors but does not prove the model selected the semantically correct target. The product does not provide continuous screen video or a live desktop stream. User approval and post-action inspection reduce risk but do not eliminate mistakes.
 
 ### Provider data leaves the device
 
