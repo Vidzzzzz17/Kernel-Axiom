@@ -157,7 +157,7 @@ export function VoiceMode({
           className="min-h-11 flex-1 bg-transparent px-4 text-sm outline-none"
         />
         <button type="submit" aria-label="Send instruction" disabled={!typed.trim()} className="grid size-11 place-items-center rounded-full bg-foreground text-background disabled:opacity-40">
-          <Search className="size-4" aria-hidden />
+          <Send className="size-4" aria-hidden />
         </button>
       </form>
 
