@@ -23,14 +23,78 @@ export function resolveInWorkspace(root: string | null, rel: string) {
 }
 
 export type RunResult = { stdout: string; stderr: string; code: number };
+
+const OUTPUT_LIMITS = { stdout: 20_000, stderr: 8_000 };
+const EXECUTION_ENV_KEYS = process.platform === "win32"
+  ? ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
+  : ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"];
+
+/** Pass only the OS variables needed to launch ordinary tools; never inherit app/provider secrets. */
+function executionEnvironment(extra: Record<string, string>) {
+  const env: Record<string, string> = {};
+  for (const key of EXECUTION_ENV_KEYS) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return { ...env, ...extra };
+}
+
+function appendBounded(current: string, chunk: Buffer, limit: number) {
+  const next = current + chunk.toString("utf8");
+  return next.length > limit ? next.slice(-limit) : next;
+}
+
+function terminateProcessTree(pid: number, child: ReturnType<typeof spawn>) {
+  if (process.platform === "win32") {
+    const killer = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => child.kill("SIGKILL"));
+  } else {
+    try { process.kill(-pid, "SIGKILL"); }
+    catch { child.kill("SIGKILL"); }
+  }
+}
+
+/**
+ * Run an approved local process with bounded output, a hard timeout, and a reduced
+ * environment. This is defense-in-depth, not an OS sandbox: child processes retain
+ * the current user's filesystem permissions and can access resources outside cwd.
+ */
 export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<RunResult> {
   return new Promise((resolve) => {
-    const p = args ? spawn(cmd, args, { cwd, timeout, windowsHide: true, env: { ...process.env, ...extraEnv } }) : spawn(cmd, { cwd, shell: true, timeout, windowsHide: true });
-    let stdout = "", stderr = "";
-    p.stdout?.on("data", (d) => (stdout += d));
-    p.stderr?.on("data", (d) => (stderr += d));
-    p.on("close", (c) => resolve({ stdout: stdout.slice(-20000), stderr: stderr.slice(-8000), code: c ?? -1 }));
-    p.on("error", (err) => resolve({ stdout, stderr: String(err), code: -1 }));
+    const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
+    const options = {
+      cwd,
+      windowsHide: true,
+      detached: process.platform !== "win32",
+      env: executionEnvironment(extraEnv),
+    };
+    const p = args ? spawn(cmd, args, options) : spawn(cmd, { ...options, shell: true });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let settled = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (p.pid) terminateProcessTree(p.pid, p);
+      else p.kill("SIGKILL");
+    }, safeTimeout);
+    timer.unref();
+
+    const finish = (result: RunResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    p.stdout?.on("data", (chunk: Buffer) => { stdout = appendBounded(stdout, chunk, OUTPUT_LIMITS.stdout); });
+    p.stderr?.on("data", (chunk: Buffer) => { stderr = appendBounded(stderr, chunk, OUTPUT_LIMITS.stderr); });
+    p.on("close", (code) => finish({
+      stdout,
+      stderr: timedOut ? (stderr + `\nProcess timed out after ${safeTimeout} ms.`).slice(-OUTPUT_LIMITS.stderr) : stderr,
+      code: timedOut ? -1 : code ?? -1,
+    }));
+    p.on("error", (error) => finish({ stdout, stderr: String(error), code: -1 }));
   });
 }
 
