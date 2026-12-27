@@ -85,6 +85,20 @@ describe("computer tool approval boundaries", () => {
     const toolResult = mocks.streamChat.mock.calls[2]![0].messages.find((message: any) => message.role === "tool" && typeof message.content === "string" && message.content.includes("snapshotId"));
     expect(toolResult?.content).not.toContain("screenshotDataUrl");
   });
+  it("falls back to accessibility when the selected model rejects screenshot input", async () => {
+    mocks.execute.mockResolvedValueOnce({ target: { title: "Notepad" }, snapshotId: "123e4567-e89b-12d3-a456-426614174000", screenshotDataUrl: "data:image/jpeg;base64,ZmFrZQ==" });
+    mocks.streamChat.mockReset()
+      .mockResolvedValueOnce({ text: "", toolCalls: [planCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [visualInspectCall] })
+      .mockRejectedValueOnce(new Error("Unsupported image_url content"))
+      .mockResolvedValueOnce({ text: "", toolCalls: [completeCall] })
+      .mockResolvedValue({ text: "Finished", toolCalls: [] });
+    await runAgent(input());
+    const retryMessages = mocks.streamChat.mock.calls[3]![0].messages;
+    expect(retryMessages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", content: expect.stringContaining("rejected image input") })]));
+    expect(JSON.stringify(retryMessages)).not.toContain("data:image/jpeg;base64,ZmFrZQ==");
+    expect(retryMessages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "system", content: expect.stringContaining("Do not call computer_visual_click") })]));
+  });
   it("does not offer or execute computer tools when control is disabled", async () => {
     mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
     mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall] }).mockResolvedValueOnce({ text: "", toolCalls: [call] }).mockResolvedValueOnce({ text: "", toolCalls: [failCall] }).mockResolvedValue({ text: "Finished", toolCalls: [] });
