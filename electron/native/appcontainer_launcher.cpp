@@ -94,7 +94,7 @@ int wmain(int argc, wchar_t** argv) {
   PROCESS_INFORMATION process{}; const std::wstring cwd = workspace.wstring();
   const BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, nullptr, cwd.c_str(), &startup.StartupInfo, &process);
   DeleteProcThreadAttributeList(attributes);
-  if (!created) { std::wcerr << L"AppContainer process creation failed: " << GetLastError() << L"\n"; FreeSid(appSid); return 125; }
+  if (!created) { std::wcerr << L"AppContainer process creation failed: " << GetLastError() << L"\n"; CloseHandle(parentProcess); FreeSid(appSid); return 125; }
 
   HANDLE job = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
   limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
@@ -107,9 +107,12 @@ int wmain(int argc, wchar_t** argv) {
     std::wcerr << L"Unable to resume isolated process: " << GetLastError() << L"\n"; TerminateJobObject(job, 125);
     CloseHandle(job); CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(parentProcess); FreeSid(appSid); return 125;
   }
-  const DWORD wait = WaitForSingleObject(process.hProcess, timeout); DWORD exitCode = 125;
-  if (wait == WAIT_TIMEOUT) { std::wcerr << L"Isolated process timed out; terminating its Job Object.\n"; TerminateJobObject(job, 124); WaitForSingleObject(process.hProcess, INFINITE); exitCode = 124; }
-  else if (wait == WAIT_OBJECT_0) { if (!GetExitCodeProcess(process.hProcess, &exitCode)) exitCode = 125; }
+  HANDLE waits[2] = { process.hProcess, parentProcess };
+  const DWORD wait = WaitForMultipleObjects(2, waits, FALSE, timeout);
+  DWORD exitCode = 125;
+  if (wait == WAIT_OBJECT_0) { if (!GetExitCodeProcess(process.hProcess, &exitCode)) exitCode = 125; }
+  else if (wait == WAIT_TIMEOUT) { std::wcerr << L"Isolated process timed out; terminating its Job Object.\n"; TerminateJobObject(job, 124); WaitForSingleObject(process.hProcess, INFINITE); exitCode = 124; }
+  else if (wait == WAIT_OBJECT_0 + 1) { std::wcerr << L"Electron exited; terminating isolated process tree.\n"; TerminateJobObject(job, 125); WaitForSingleObject(process.hProcess, INFINITE); }
   else { std::wcerr << L"Waiting for isolated process failed: " << GetLastError() << L"\n"; TerminateJobObject(job, 125); }
-  CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); FreeSid(appSid); return static_cast<int>(exitCode);
+  CloseHandle(process.hThread); CloseHandle(process.hProcess); CloseHandle(job); CloseHandle(parentProcess); FreeSid(appSid); return static_cast<int>(exitCode);
 }
