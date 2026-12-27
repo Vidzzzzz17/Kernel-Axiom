@@ -34,9 +34,9 @@ React UI
 
 ## Current computer interaction
 
-The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. The agent reinspects after actions to check outcomes.
+The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. When accessibility is insufficient, it can capture one selected app window after separate approval and send that screenshot to an image-capable configured model. Visual clicks are mapped from screenshot coordinates, bounds-checked, and rejected if a fresh native capture no longer matches the observed image fingerprint. The agent reinspects after actions to check outcomes.
 
-This is not a continuous screen-video pipeline, visual grounding model, or multi-machine runtime. Some apps do not expose usable accessibility information.
+This is a bounded one-shot visual inspection path, not a continuous screen-video pipeline, live desktop stream, multi-agent runtime, or multi-machine controller. Some apps do not expose usable accessibility information; image-capable model support varies by provider.
 
 ## Target architecture
 
