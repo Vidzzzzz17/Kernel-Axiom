@@ -14,6 +14,7 @@ const planCall = { id: "plan-1", type: "function", function: { name: "plan", arg
 const call = { id: "call-1", type: "function", function: { name: "computer_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
 const visualInspectCall = { id: "visual-inspect-1", type: "function", function: { name: "computer_visual_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
 const visualClickCall = { id: "visual-click-1", type: "function", function: { name: "computer_visual_click", arguments: JSON.stringify({ snapshotId: "123e4567-e89b-12d3-a456-426614174000", x: 180, y: 90, targetDescription: "Settings icon", confidence: "high" }) } };
+const lowConfidenceVisualClickCall = { id: "visual-click-low", type: "function", function: { name: "computer_visual_click", arguments: JSON.stringify({ snapshotId: "123e4567-e89b-12d3-a456-426614174000", x: 180, y: 90, targetDescription: "Settings icon", confidence: "low" }) } };
 const completeCall = { id: "complete-1", type: "function", function: { name: "complete_task", arguments: JSON.stringify({ summary: "Inspected the target window.", verification: "The returned target title is Notepad." }) } };
 const failCall = { id: "fail-1", type: "function", function: { name: "fail_task", arguments: JSON.stringify({ reason: "The requested inspection could not be completed." }) } };
 function input(signal = new AbortController().signal, requestApproval = vi.fn(async () => true)) {
@@ -84,6 +85,19 @@ describe("computer tool approval boundaries", () => {
     expect(visualMessage?.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image_url", image_url: expect.objectContaining({ url: "data:image/jpeg;base64,ZmFrZQ==" }) })]));
     const toolResult = mocks.streamChat.mock.calls[2]![0].messages.find((message: any) => message.role === "tool" && typeof message.content === "string" && message.content.includes("snapshotId"));
     expect(toolResult?.content).not.toContain("screenshotDataUrl");
+  });
+  it("rejects low-confidence visual clicks before asking for approval", async () => {
+    const request = input();
+    mocks.execute.mockResolvedValueOnce({ target: { title: "Notepad" }, snapshotId: "123e4567-e89b-12d3-a456-426614174000", screenshotDataUrl: "data:image/jpeg;base64,ZmFrZQ==" });
+    mocks.streamChat.mockReset()
+      .mockResolvedValueOnce({ text: "", toolCalls: [planCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [visualInspectCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [lowConfidenceVisualClickCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [completeCall] })
+      .mockResolvedValue({ text: "Finished", toolCalls: [] });
+    await runAgent(request);
+    expect(request.requestApproval).toHaveBeenCalledOnce();
+    expect(mocks.execute).toHaveBeenCalledTimes(1);
   });
   it("falls back to accessibility when the selected model rejects screenshot input", async () => {
     mocks.execute.mockResolvedValueOnce({ target: { title: "Notepad" }, snapshotId: "123e4567-e89b-12d3-a456-426614174000", screenshotDataUrl: "data:image/jpeg;base64,ZmFrZQ==" });
