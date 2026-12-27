@@ -26,7 +26,7 @@ const { spawn } = require('node:child_process');
     const modal = page.getByRole('dialog', { name: 'Set up your assistant' });
     await modal.waitFor();
     if (!await modal.getByRole('button', { name: 'Enable PC control' }).isDisabled()) throw new Error('Demo mode must not enable PC control');
-    await modal.getByRole('button', { name: 'Local (Ollama)', exact: true }).click();
+    await modal.getByLabel('Model provider').selectOption('ollama');
     await modal.getByRole('button', { name: 'Save', exact: true }).click();
     await modal.getByText('Model saved.', { exact: true }).waitFor();
     if (!await modal.getByRole('button', { name: 'Enable PC control' }).isEnabled()) throw new Error('Desktop bridge is not available');
