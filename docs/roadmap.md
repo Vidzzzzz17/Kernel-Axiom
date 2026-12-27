@@ -12,11 +12,14 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 
 ## Stage 2 — Establish a secure agent runtime
 
-- Separate planning, execution, and assessment responsibilities.
-- Introduce explicit capability manifests for each tool adapter.
-- Add bounded task plans, local event traces, and clear failure states.
-- Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
-- Preserve user interruption and least-privilege permissions as runtime invariants.
+**Progress:** bounded dependency-aware plans, serial subtask scheduling, completion/failure transitions, dependent-task blocking, local metadata journaling, and interruption detection are implemented. This is a model-guided single-run scheduler, not a parallel multi-agent runtime or automatic resume system.
+
+- [x] Add bounded task plans, dependency validation, local event traces, and explicit failure states.
+- [x] Preserve user interruption; cancellation marks the active subtask and does not replay work.
+- [ ] Separate planning, execution, and assessment into independently enforced runtime roles.
+- [ ] Introduce explicit capability manifests for each tool adapter.
+- [ ] Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
+- [ ] Move authorization enforcement for all consequential tools into a trusted runtime boundary.
 
 ## Stage 3 — Improve desktop perception and interaction
 
