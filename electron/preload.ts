@@ -11,6 +11,11 @@ contextBridge.exposeInMainWorld("kernel", {
       ipcRenderer.on("computer:stopped", listener);
       return () => ipcRenderer.removeListener("computer:stopped", listener);
     },
+    onSteer: (cb: (text: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, text: string) => cb(text);
+      ipcRenderer.on("computer:steer", listener);
+      return () => ipcRenderer.removeListener("computer:steer", listener);
+    },
   },
   taskJournal: {
     record: (event: unknown) => ipcRenderer.invoke("tasks:record-event", event),
