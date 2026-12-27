@@ -195,6 +195,14 @@ export function KernelApp() {
               recordTaskEvent({ taskId, kind: "approval", approvalId: e.record.id, action: e.record.title, decision: e.record.decision });
             }
             if (e.type === "plan-created") recordTaskEvent({ taskId, kind: "plan-created", tasks: e.tasks, orderedIds: e.orderedIds });
+            if (e.type === "task-state") {
+              recordTaskEvent({ taskId, kind: "subtask-state", subtaskId: e.taskId, title: e.title, status: e.status, ...(e.error ? { error: e.error } : {}) });
+              const stepStatus = e.status === "running" ? "running" : e.status === "pending" ? "pending" : e.status === "completed" ? "done" : "failed";
+              const existing = state.steps.find((step) => step.id === `subtask:${e.taskId}`);
+              const taskStep: Step = { id: `subtask:${e.taskId}`, title: e.title, detail: e.error, status: stepStatus, ...(existing?.startedAt ? { startedAt: existing.startedAt } : e.status === "running" ? { startedAt: Date.now() } : {}), ...(stepStatus === "done" || stepStatus === "failed" ? { endedAt: Date.now() } : {}) };
+              const index = state.steps.findIndex((step) => step.id === taskStep.id);
+              if (index >= 0) state.steps[index] = taskStep; else state.steps.push(taskStep);
+            }
             if (e.type === "workspace") {
               setView((v) => ({ ...v, ...e.patch }));
               if (e.patch.url && !isMobile) setWsOpen(true);
