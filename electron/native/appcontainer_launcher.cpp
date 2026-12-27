@@ -300,6 +300,10 @@ int wmain(int argc, wchar_t** argv) {
     WaitForSingleObject(process.hProcess, INFINITE);
     std::error_code ignored;
     fs::remove_all(workspace.parent_path(), ignored);
+  } else if (wait == WAIT_OBJECT_0 + 2) {
+    std::wcerr << L"Task cancellation requested; terminating isolated process tree.\n";
+    TerminateJobObject(job, 125);
+    WaitForSingleObject(process.hProcess, INFINITE);
   } else {
     std::wcerr << L"Waiting for isolated process failed: " << GetLastError() << L"\n";
     TerminateJobObject(job, 125);
