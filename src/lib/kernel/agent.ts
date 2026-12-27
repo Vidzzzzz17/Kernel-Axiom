@@ -219,11 +219,18 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return activeTaskId;
   };
 
-  signal.addEventListener("abort", () => {
+  const cancelActiveTask = () => {
     if (!activeTaskId) return;
     publishTaskState(activeTaskId, "cancelled", "The run was stopped before this subtask completed.");
+    const cancelledTaskToken = activeTaskToken;
     activeTaskId = null;
-  }, { once: true });
+    activeTaskToken = null;
+    if (taskRunToken) {
+      if (cancelledTaskToken) void window.kernel!.taskJournal!.endTask(taskRunToken, cancelledTaskToken).catch(() => false);
+      void window.kernel!.taskJournal!.endRun(taskRunToken).catch(() => false);
+    }
+  };
+  signal.addEventListener("abort", cancelActiveTask, { once: true });
 
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
@@ -545,6 +552,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   emit({ type: "text", delta: "\n\nReached the 24-step limit. Review the results before asking me to continue." });
   emit({ type: "status", orb: "paused", label: "Step limit reached" });
   } finally {
+    signal.removeEventListener("abort", cancelActiveTask);
     if (taskRunToken) {
       if (activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken).catch(() => false);
       await window.kernel!.taskJournal!.endRun(taskRunToken).catch(() => false);
