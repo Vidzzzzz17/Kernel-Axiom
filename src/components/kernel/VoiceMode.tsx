@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Mic, MicOff, Search, X } from "lucide-react";
+import { Mic, MicOff, Search, Send, X } from "lucide-react";
 import type { OrbState } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
 import { Orb } from "./Orb";
@@ -38,7 +38,8 @@ export function VoiceMode({
   const [captions, setCaptions] = useState(true);
   const [typed, setTyped] = useState("");
   const [speechError, setSpeechError] = useState("");
-  const recRef = useRef<SR | null>(null);
+  const onSendRef = useRef(onSend);
+  useEffect(() => { onSendRef.current = onSend; }, [onSend]);
   const supported =
     typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 
@@ -65,15 +66,13 @@ export function VoiceMode({
       setInterim(tmp);
     };
     rec.onend = () => {
-      recRef.current = null;
       setListening(false);
-      if (acc.trim()) onSend(acc.trim());
+      if (acc.trim()) onSendRef.current(acc.trim());
     };
     rec.onerror = (event) => {
       setSpeechError(event.error || "Speech recognition failed.");
       setListening(false);
     };
-    recRef.current = rec;
     try {
       rec.start();
     } catch {
@@ -82,9 +81,8 @@ export function VoiceMode({
     }
     return () => {
       rec.stop();
-      recRef.current = null;
     };
-  }, [supported, listening, onSend]);
+  }, [supported, listening]);
 
   const words = reply.split(/(\s+)/);
   useEffect(() => {
