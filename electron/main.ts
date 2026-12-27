@@ -32,10 +32,10 @@ function showComputerOverlay() {
   const html = [
     "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
     "<style>*{box-sizing:border-box}body{margin:0;background:#f7f6f3;color:#20201f;font:13px Segoe UI,Arial,sans-serif;-webkit-app-region:drag}.panel{padding:14px 16px;border:1px solid #dedbd5;border-radius:14px}.top{display:flex;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;background:#27966b}.name{font-weight:650;flex:1}.muted{color:#777;font-size:11px;margin-top:5px}.actions{display:flex;gap:8px;margin-top:12px;-webkit-app-region:no-drag}input{min-width:0;flex:1;border:1px solid #dedbd5;border-radius:8px;padding:9px;background:#fff;color:#222;outline:none}button{border:0;border-radius:8px;padding:8px 11px;font-weight:600;cursor:pointer;background:#262626;color:white}button.stop{background:#a83232}button.hide{background:transparent;color:#666;padding:5px 7px;-webkit-app-region:no-drag}</style></head>",
-    "<body><main class='panel'><div class='top'><span class='dot'></span><span class='name'>Kernel Axiom · PC control active</span><button class='hide' id='hide' aria-label='Hide overlay'>—</button></div>",
-    "<div class='muted'>Computer actions still require your approval. Steer the current task or stop control at any time.</div>",
+    "<body><main class='panel'><div class='top'><span class='dot'></span><span class='name'>Kernel Axiom · PC control active</span></div>",
+    "<div class='muted'>Computer actions still require your approval. Steer the active task, start a task, or stop PC control at any time.</div>",
     "<form class='actions' id='steer'><input id='note' maxlength='500' placeholder='Steer the current task…' aria-label='Steering instruction'><button type='submit'>Send</button><button type='button' class='stop' id='stop'>Stop</button></form></main>",
-    "<script>const api=window.kernelOverlay;document.getElementById('steer').addEventListener('submit',e=>{e.preventDefault();const el=document.getElementById('note');const value=el.value.trim();if(value){api.steer(value);el.value='';}});document.getElementById('stop').addEventListener('click',()=>api.stop());document.getElementById('hide').addEventListener('click',()=>api.hide());</script></body></html>"
+    "<script>const api=window.kernelOverlay;document.getElementById('steer').addEventListener('submit',e=>{e.preventDefault();const el=document.getElementById('note');const value=el.value.trim();if(value){api.steer(value);el.value='';}});document.getElementById('stop').addEventListener('click',()=>api.stop());</script></body></html>"
   ].join("");
   overlayWin = new BrowserWindow({ width: 410, height: 146, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, frame: false, show: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: "#f7f6f3", webPreferences: { preload: path.join(__dirname, "overlay-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   overlayWin.setAlwaysOnTop(true, "screen-saver");
@@ -210,7 +210,6 @@ handle("computer:enable", async () => {
 });
 handle("computer:stop", () => stopComputer());
 ipcMain.on("computer:overlay-stop", (event) => { assertOverlaySender(event); stopComputer(); });
-ipcMain.on("computer:overlay-hide", (event) => { assertOverlaySender(event); overlayWin?.hide(); });
 ipcMain.on("computer:overlay-steer", (event, value: unknown) => {
   assertOverlaySender(event);
   if (typeof value !== "string" || !value.trim() || value.length > 500) return;
