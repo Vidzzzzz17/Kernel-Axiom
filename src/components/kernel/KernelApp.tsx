@@ -321,13 +321,13 @@ export function KernelApp() {
             </div>
           </header>
 
-          {activeId && interruptedTaskIds.includes(activeId) && (
+          {!running && activeId && interruptedTaskIds.includes(activeId) && (
             <div role="status" className="mx-2 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
               This task was interrupted when the app closed. No actions were resumed automatically. Review the previous steps, then send a new instruction when you are ready to continue.
             </div>
           )}
 
-                    {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
+          {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
             <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
