@@ -20,7 +20,7 @@ describe("task execution state", () => {
     state = completeTask(first.snapshot, "prepare");
     const second = startNextTask(plan, state);
     expect(second.taskId).toBe("build");
-    expect(second.snapshot.tasks.docs.status).toBe("pending");
+    expect(second.snapshot.tasks["docs"]?.status).toBe("pending");
   });
 
   it("pauses scheduling and resumes without losing task states", () => {
@@ -36,9 +36,9 @@ describe("task execution state", () => {
     state = startNextTask(plan, state).snapshot;
     state = failTask(state, "prepare", "verification failed");
     state = blockDependents(plan, state, "prepare");
-    expect(state.tasks.build.status).toBe("blocked");
-    expect(state.tasks.test.status).toBe("blocked");
-    expect(state.tasks.docs.status).toBe("blocked");
+    expect(state.tasks["build"]?.status).toBe("blocked");
+    expect(state.tasks["test"]?.status).toBe("blocked");
+    expect(state.tasks["docs"]?.status).toBe("blocked");
   });
 
   it("does not complete a task that is not running", () => {
