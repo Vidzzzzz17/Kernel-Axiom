@@ -97,9 +97,7 @@ function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, time
       if (settled) return;
       settled = true;
       activeProcesses.delete(p);
-      activeCancelHandlers.delete(p);
       if (taskToken) {
-        taskCancellation.delete(taskToken);
         const owned = taskProcesses.get(taskToken);
         owned?.delete(p);
         if (owned?.size === 0) taskProcesses.delete(taskToken);
@@ -204,7 +202,9 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
       settled = true;
       clearTimeout(timer);
       activeProcesses.delete(p);
+      activeCancelHandlers.delete(p);
       if (taskToken) {
+        taskCancellation.delete(taskToken);
         const owned = taskProcesses.get(taskToken);
         owned?.delete(p);
         if (owned?.size === 0) taskProcesses.delete(taskToken);
