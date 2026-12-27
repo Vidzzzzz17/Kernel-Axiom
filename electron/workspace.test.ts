@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { resolveInWorkspace, workspaceApi } from "./workspace";
+import { resolveInWorkspace, runProcess, workspaceApi } from "./workspace";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-ws-"));
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-out-"));
@@ -33,5 +33,27 @@ describe("desktop safe folder", () => {
     const c = await ws.cmd("echo hi");
     expect(c.stdout.trim()).toBe("hi");
   });
+  it("does not pass unrelated application secrets into child processes", async () => {
+    const key = "KERNEL_TEST_PRIVATE_VALUE";
+    const previous = process.env[key];
+    process.env[key] = "must-not-leak";
+    try {
+      const result = await runProcess(process.execPath, ["-e", `process.stdout.write(process.env.${key} || "not-exposed")`], root, 5_000);
+      expect(result.stdout).toBe("not-exposed");
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+  it("bounds captured stdout and stderr", async () => {
+    const result = await runProcess(process.execPath, ["-e", 'process.stdout.write("o".repeat(50000)); process.stderr.write("e".repeat(30000))'], root, 5_000);
+    expect(result.stdout).toHaveLength(20_000);
+    expect(result.stderr).toHaveLength(8_000);
+    expect(result.code).toBe(0);
+  });
+  it("terminates a process that exceeds its timeout", async () => {
+    const result = await runProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, 150);
+    expect(result.code).toBe(-1);
+    expect(result.stderr).toContain("timed out");
+  });
 });
-
