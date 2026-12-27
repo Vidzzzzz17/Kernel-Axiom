@@ -46,7 +46,7 @@ describe("TaskAuthorizationStore", () => {
     const taskB = store.beginTask(8, runB, "b");
     expect(store.endRun(7, runA)).toBe(true);
     expect(store.resolve(7, runA, taskA)).toBeNull();
-    store.revokeOwner(8);
+    expect(store.revokeOwner(8)).toEqual([taskB]);
     expect(store.resolve(8, runB, taskB)).toBeNull();
     expect(store.runCount).toBe(0);
     expect(store.taskCount).toBe(0);

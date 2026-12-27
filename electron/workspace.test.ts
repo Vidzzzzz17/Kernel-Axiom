@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { resolveInWorkspace, runProcess, stopAllWorkspaceProcesses, workspaceApi } from "./workspace";
+import { resolveInWorkspace, runProcess, stopAllWorkspaceProcesses, stopWorkspaceTask, workspaceApi } from "./workspace";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-ws-"));
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), "kernel-out-"));
@@ -55,6 +55,13 @@ describe("desktop safe folder", () => {
     const pending = runProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, 10_000);
     await new Promise((resolve) => setTimeout(resolve, 100));
     stopAllWorkspaceProcesses();
+    const result = await pending;
+    expect(result.code).not.toBe(0);
+  });
+  it("terminates processes when their task scope is revoked", async () => {
+    const pending = runProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], root, 10_000, {}, "task-scope-1");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    stopWorkspaceTask("task-scope-1");
     const result = await pending;
     expect(result.code).not.toBe(0);
   });

@@ -26,6 +26,7 @@ export type RunResult = { stdout: string; stderr: string; code: number };
 
 const OUTPUT_LIMITS = { stdout: 20_000, stderr: 8_000 };
 const activeProcesses = new Set<ChildProcess>();
+const taskProcesses = new Map<string, Set<ChildProcess>>();
 const EXECUTION_ENV_KEYS = process.platform === "win32"
   ? ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
   : ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"];
@@ -60,7 +61,7 @@ function terminateProcessTree(pid: number, child: ReturnType<typeof spawn>) {
  * environment. This is defense-in-depth, not an OS sandbox: child processes retain
  * the current user's filesystem permissions and can access resources outside cwd.
  */
-export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<RunResult> {
+export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}, taskToken?: string): Promise<RunResult> {
   return new Promise((resolve) => {
     const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
     const options = {
@@ -71,6 +72,11 @@ export function runProcess(cmd: string, args: string[] | null, cwd: string, time
     };
     const p = args ? spawn(cmd, args, options) : spawn(cmd, { ...options, shell: true });
     activeProcesses.add(p);
+    if (taskToken) {
+      const owned = taskProcesses.get(taskToken) ?? new Set<ChildProcess>();
+      owned.add(p);
+      taskProcesses.set(taskToken, owned);
+    }
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -86,6 +92,11 @@ export function runProcess(cmd: string, args: string[] | null, cwd: string, time
       if (settled) return;
       settled = true;
       activeProcesses.delete(p);
+      if (taskToken) {
+        const owned = taskProcesses.get(taskToken);
+        owned?.delete(p);
+        if (owned?.size === 0) taskProcesses.delete(taskToken);
+      }
       clearTimeout(timer);
       resolve(result);
     };
@@ -99,6 +110,14 @@ export function runProcess(cmd: string, args: string[] | null, cwd: string, time
     }));
     p.on("error", (error) => finish({ stdout, stderr: String(error), code: -1 }));
   });
+}
+
+/** Stop all child processes belonging to one main-process task scope. */
+export function stopWorkspaceTask(taskToken: string) {
+  for (const child of taskProcesses.get(taskToken) ?? []) {
+    if (child.pid) terminateProcessTree(child.pid, child);
+    else child.kill("SIGKILL");
+  }
 }
 
 /** Revoke every outstanding local process when the desktop app exits. */
@@ -121,11 +140,11 @@ export const workspaceApi = (getRoot: () => string | null) => ({
     const entries = await fs.promises.readdir(resolveInWorkspace(getRoot(), rel || "."), { withFileTypes: true });
     return entries.slice(0, 500).map((d) => ({ name: d.name, dir: d.isDirectory() }));
   },
-  run: (code: string, lang: string) => {
+  run: (code: string, lang: string, taskToken?: string) => {
     const py = /py/i.test(lang);
     const cmd = py ? (process.platform === "win32" ? "python" : "python3") : process.execPath;
     // JS runs on the app's own runtime, so Node does not need to be installed separately.
-    return runProcess(cmd, [py ? "-c" : "-e", String(code)], resolveInWorkspace(getRoot(), "."), 60_000, py ? {} : { ELECTRON_RUN_AS_NODE: "1" });
+    return runProcess(cmd, [py ? "-c" : "-e", String(code)], resolveInWorkspace(getRoot(), "."), 60_000, py ? {} : { ELECTRON_RUN_AS_NODE: "1" }, taskToken);
   },
-  cmd: (command: string) => runProcess(command, null, resolveInWorkspace(getRoot(), "."), 120_000),
+  cmd: (command: string, taskToken?: string) => runProcess(command, null, resolveInWorkspace(getRoot(), "."), 120_000, {}, taskToken),
 });

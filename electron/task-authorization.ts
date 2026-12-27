@@ -45,6 +45,11 @@ export class TaskAuthorizationStore {
     return true;
   }
 
+  activeTaskToken(ownerId: number, runToken: string): string | null {
+    const run = this.runs.get(runToken);
+    return run?.ownerId === ownerId ? run.activeTaskToken : null;
+  }
+
   endRun(ownerId: number, runToken: string): boolean {
     const run = this.runs.get(runToken);
     if (!run || run.ownerId !== ownerId) return false;
@@ -53,8 +58,14 @@ export class TaskAuthorizationStore {
     return true;
   }
 
-  revokeOwner(ownerId: number): void {
-    for (const [token, run] of this.runs) if (run.ownerId === ownerId) this.endRun(ownerId, token);
+  revokeOwner(ownerId: number): string[] {
+    const revoked: string[] = [];
+    for (const [token, run] of this.runs) {
+      if (run.ownerId !== ownerId) continue;
+      if (run.activeTaskToken) revoked.push(run.activeTaskToken);
+      this.endRun(ownerId, token);
+    }
+    return revoked;
   }
 
   get runCount(): number { return this.runs.size; }

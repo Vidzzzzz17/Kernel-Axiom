@@ -3,7 +3,7 @@ import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { workspaceApi, stopAllWorkspaceProcesses } from "./workspace";
+import { workspaceApi, stopAllWorkspaceProcesses, stopWorkspaceTask } from "./workspace";
 import { computerApi } from "./computer";
 import { validateSteeringNote } from "./computer-policy";
 import { proxyApi } from "./api-proxy";
@@ -24,6 +24,9 @@ let quitting = false;
 let workspaceRoot: string | null = null;
 const executionGrants = new ExecutionGrantStore();
 const taskAuthorizations = new TaskAuthorizationStore();
+function revokeTaskScopes(ownerId: number) {
+  for (const token of taskAuthorizations.revokeOwner(ownerId)) stopWorkspaceTask(token);
+}
 const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid);
 let controlEpoch = 0;
 function closeComputerOverlay() {
@@ -153,7 +156,7 @@ function createWindow() {
       openExternal(url);
     }
   });
-  win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) { taskAuthorizations.revokeOwner(win!.webContents.id); stopComputer(); } });
+  win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) { revokeTaskScopes(win!.webContents.id); stopComputer(); } });
   win.webContents.on("render-process-gone", () => { taskAuthorizations.revokeOwner(win!.webContents.id); stopComputer(); });
   win.loadURL(isDev ? new URL(APP_PATH, DEV_URL).toString() : `app://kernel${APP_PATH}`);
 }
@@ -201,7 +204,7 @@ app.whenReady().then(() => {
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
-app.on("before-quit", () => { quitting = true; if (win && !win.isDestroyed()) taskAuthorizations.revokeOwner(win.webContents.id); stopComputer(); stopAllWorkspaceProcesses(); });
+app.on("before-quit", () => { quitting = true; if (win && !win.isDestroyed()) revokeTaskScopes(win.webContents.id); stopComputer(); stopAllWorkspaceProcesses(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   /* stay in tray */
@@ -309,8 +312,16 @@ async function approveLocalExecution(title: string, command: string) {
 }
 handle("tasks:begin-run", "tasks.begin-run", (event) => taskAuthorizations.beginRun(event.sender.id));
 handle("tasks:begin-task", "tasks.begin-task", (event, runToken: string, taskId: string) => taskAuthorizations.beginTask(event.sender.id, runToken, taskId));
-handle("tasks:end-task", "tasks.end-task", (event, runToken: string, taskToken: string) => taskAuthorizations.endTask(event.sender.id, runToken, taskToken));
-handle("tasks:end-run", "tasks.end-run", (event, runToken: string) => taskAuthorizations.endRun(event.sender.id, runToken));
+handle("tasks:end-task", "tasks.end-task", (event, runToken: string, taskToken: string) => {
+  const ended = taskAuthorizations.endTask(event.sender.id, runToken, taskToken);
+  if (ended) stopWorkspaceTask(taskToken);
+  return ended;
+});
+handle("tasks:end-run", "tasks.end-run", (event, runToken: string) => {
+  const activeToken = taskAuthorizations.activeTaskToken(event.sender.id, runToken);
+  if (activeToken) stopWorkspaceTask(activeToken);
+  return taskAuthorizations.endRun(event.sender.id, runToken);
+});
 handle("ws:run", "process.execute-code", async (event, code: string, lang: string, runToken: string, taskToken: string) => {
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
   if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
@@ -319,7 +330,7 @@ handle("ws:run", "process.execute-code", async (event, code: string, lang: strin
   if (!(await approveLocalExecution("Approve code execution", code))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
   if (!executionGrants.consume(grant, taskToken, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
-  return ws.run(code, lang);
+  return ws.run(code, lang, taskToken);
 });
 handle("ws:cmd", "process.execute-command", async (event, command: string, runToken: string, taskToken: string) => {
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
@@ -328,7 +339,7 @@ handle("ws:cmd", "process.execute-command", async (event, command: string, runTo
   if (!(await approveLocalExecution("Approve command execution", command))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
   if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) { executionGrants.revoke(grant); throw new Error("Execution authorization expired or was revoked."); }
   if (!executionGrants.consume(grant, taskToken, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
-  return ws.cmd(command);
+  return ws.cmd(command, taskToken);
 });
 
 
