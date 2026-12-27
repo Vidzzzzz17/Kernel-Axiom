@@ -23,6 +23,7 @@ export class ExecutionGrantStore {
     return grant.taskId === taskId && grant.capability === capability && grant.expiresAt > Date.now();
   }
 
+  revoke(id: string): void { this.grants.delete(id); }
   revokeAll(): void { this.grants.clear(); }
   get size(): number { return this.grants.size; }
 }
