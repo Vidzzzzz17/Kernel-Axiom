@@ -28,6 +28,31 @@ test("persists validated task metadata and reads events by task", async () => {
   assert.equal(JSON.stringify(events).includes("private user content"), false);
 });
 
+test("persists a bounded dependency-aware task plan", async () => {
+  const directory = await tempDirectory();
+  await appendTaskEvent(directory, {
+    taskId: "planned",
+    kind: "plan-created",
+    tasks: [
+      { id: "research", title: "Research", dependsOn: [] },
+      { id: "write", title: "Write summary", dependsOn: ["research"] },
+    ],
+    orderedIds: ["research", "write"],
+  });
+  const events = await readTaskEvents(directory, "planned");
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.kind, "plan-created");
+  if (events[0]?.kind === "plan-created") {
+    assert.deepEqual(events[0].orderedIds, ["research", "write"]);
+    assert.equal(events[0].tasks[1]?.dependsOn[0], "research");
+  }
+  await assert.rejects(appendTaskEvent(directory, {
+    taskId: "bad-plan",
+    kind: "plan-created",
+    tasks: [{ id: "bad", title: "Bad", dependsOn: [] }],
+    orderedIds: ["other"],
+  }));
+});
 test("rejects invalid identifiers and unsupported event types", async () => {
   const directory = await tempDirectory();
   await assert.rejects(appendTaskEvent(directory, { taskId: "../secrets", kind: "task-started" }));
