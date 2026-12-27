@@ -97,9 +97,9 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: Run
   emit({ type: "status", orb: "writing-code", label: "Running code" });
   const code = `# verify.py\nsources = ["source-1", "source-2", "source-3"]\nfor s in sources:\n    print(s, "ok")\n`;
   emit({ type: "workspace", patch: { code, status: "Running code" } });
-  const run = st.start("Running code in sandbox", "verify.py");
+  const run = st.start("Running code in workspace process", "verify.py");
   await sleep(1500, signal);
-  st.finish(run, { title: "Ran code in sandbox" });
+  st.finish(run, { title: "Ran code in workspace process" });
 
   emit({ type: "status", orb: "speaking", label: "Writing" });
   await streamText(
