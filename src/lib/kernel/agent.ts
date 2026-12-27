@@ -371,7 +371,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!(await ensureWorkspace())) return "No workspace folder chosen.";
         emit({ type: "status", orb: "writing-code", label: "Running code" });
         const step = st.start("Running command", command.slice(0, 60));
-        const r = await window.kernel!.workspace!.runCommand(command);
+        const r = await window.kernel!.workspace!.runCommand(command, activeTaskId!);
         emit({ type: "workspace", patch: { code: `$ ${command}\n${r.stdout}${r.stderr}`.slice(0, 6000), status: "Running code" } });
         st.finish(step, { title: r.code === 0 ? "Ran command" : `Command exited ${r.code}`, status: r.code === 0 ? "done" : "failed" });
         return JSON.stringify(r).slice(0, 12000);
