@@ -59,8 +59,16 @@ const { spawn } = require('node:child_process');
       fixture.once('error', error => { clearTimeout(timeout); reject(error); });
       fixture.once('exit', code => { clearTimeout(timeout); reject(new Error('Fixture exited before readiness: ' + code)); });
     });
+    const overlayReady = app.waitForEvent("window", { timeout: 10000 });
     const enabled = await page.evaluate(() => window.kernel.computer.enable());
     if (!enabled.enabled) throw new Error('Native PC session did not enable');
+    const overlay = await overlayReady;
+    await overlay.getByText("Kernel Axiom · PC control active", { exact: true }).waitFor();
+    await page.evaluate(() => { window.__overlaySteerPromise = new Promise(resolve => window.kernel.computer.onSteer(resolve)); });
+    await overlay.getByLabel("Steering instruction").fill("Check the current window before continuing.");
+    await overlay.getByRole("button", { name: "Send", exact: true }).click();
+    const steeringNote = await page.evaluate(() => window.__overlaySteerPromise);
+    if (steeringNote !== "Check the current window before continuing.") throw new Error("Overlay steering was not delivered to the app renderer");
     const act = action => page.evaluate(value => window.kernel.computer.execute(value), action);
     const listing = await act({ action: 'inspect', windowId: fixtureWindowId });
     const target = listing.windows.find(window => window.title === 'Axiom Automation Fixture');
@@ -86,12 +94,13 @@ const { spawn } = require('node:child_process');
     await act({ action: 'type', snapshotId: snapshot.snapshotId, text: 'Unicode: नमस्ते' });
     snapshot = await inspect();
     if (!snapshot.controls.some(control => control.name === 'Unicode: नमस्ते')) throw new Error('Unicode typing or keyboard shortcut failed: ' + JSON.stringify(snapshot.controls));
-    await page.evaluate(() => window.kernel.computer.stop());
+    await overlay.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.waitForFunction(async () => !(await window.kernel.computer.status()).enabled);
     let rejected = false;
     try { await act({ action: 'type', snapshotId: snapshot.snapshotId, text: 'Must not run' }); } catch { rejected = true; }
     if (!rejected) throw new Error('Input was allowed after stop');
     if (errors.length) throw new Error('Renderer errors: ' + errors.join('; '));
-    console.log('Packaged desktop smoke test passed: onboarding, branding, setup, persistence, native inspection, clicking, typing, Unicode, shortcuts and stop.');
+    console.log('Packaged desktop smoke test passed: onboarding, branding, setup, persistence, overlay visibility, text steering, independent stop, native inspection, clicking, typing, Unicode and shortcuts.');
   } catch (error) {
     fs.mkdirSync('release/smoke', { recursive: true });
     if (page) {
