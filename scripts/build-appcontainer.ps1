@@ -9,7 +9,8 @@ $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
 $out = Join-Path $root "build\kernel-appcontainer.exe"
 New-Item -ItemType Directory -Force (Split-Path -Parent $out) | Out-Null
 $source = Join-Path $root "electron\native\appcontainer_launcher.cpp"
-$command = 'call "' + $vcvars + '" && cl.exe /nologo /std:c++17 /EHsc /O2 /DUNICODE /D_UNICODE "' + $source + '" /link /OUT:"' + $out + '" userenv.lib advapi32.lib'
+$object = Join-Path $root "build\appcontainer_launcher.obj"
+$command = 'call "' + $vcvars + '" && cl.exe /nologo /std:c++17 /EHsc /O2 /DUNICODE /D_UNICODE "' + $source + '" /Fo:"' + $object + '" /link /OUT:"' + $out + '" userenv.lib advapi32.lib'
 cmd.exe /d /c $command
 if ($LASTEXITCODE -ne 0 -or !(Test-Path $out)) { throw "AppContainer launcher compilation failed." }
 Write-Output "Built $out"
