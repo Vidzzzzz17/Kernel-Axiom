@@ -77,14 +77,7 @@ function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, time
     };
     const p = args ? spawn(cmd, args, options) : spawn(cmd, { ...options, shell: true });
     activeProcesses.add(p);
-    const cancel = () => {
-      const cancellation = spawn(helper, ["--cancel", profile], { windowsHide: true, stdio: "ignore" });
-      cancellation.on("error", () => { if (p.pid) terminateProcessTree(p.pid, p); });
-      cancellation.on("close", (code) => { if (code !== 0 && p.pid) terminateProcessTree(p.pid, p); });
-    };
-    activeCancelHandlers.set(p, cancel);
     if (taskToken) {
-      taskCancellation.set(taskToken, cancel);
       const owned = taskProcesses.get(taskToken) ?? new Set<ChildProcess>();
       owned.add(p);
       taskProcesses.set(taskToken, owned);
@@ -186,7 +179,14 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
       cwd: stage.root, windowsHide: true, env: executionEnvironment({ ...extraEnv, ...stage.environment }), stdio: ["ignore", "pipe", "pipe"],
     });
     activeProcesses.add(p);
+    const cancel = () => {
+      const cancellation = spawn(helper, ["--cancel", profile], { windowsHide: true, stdio: "ignore" });
+      cancellation.on("error", () => { if (p.pid) terminateProcessTree(p.pid, p); });
+      cancellation.on("close", (code) => { if (code !== 0 && p.pid) terminateProcessTree(p.pid, p); });
+    };
+    activeCancelHandlers.set(p, cancel);
     if (taskToken) {
+      taskCancellation.set(taskToken, cancel);
       const owned = taskProcesses.get(taskToken) ?? new Set<ChildProcess>();
       owned.add(p);
       taskProcesses.set(taskToken, owned);
