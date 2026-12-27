@@ -173,6 +173,7 @@ export function KernelApp() {
               state.approvals.push(e.record);
               recordTaskEvent({ taskId, kind: "approval", approvalId: e.record.id, action: e.record.title, decision: e.record.decision });
             }
+            if (e.type === "plan-created") recordTaskEvent({ taskId, kind: "plan-created", tasks: e.tasks, orderedIds: e.orderedIds });
             if (e.type === "workspace") {
               setView((v) => ({ ...v, ...e.patch }));
               if (e.patch.url && !isMobile) setWsOpen(true);
