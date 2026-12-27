@@ -178,9 +178,12 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
     });
     activeProcesses.add(p);
     const cancel = () => {
+      const fallbackKill = () => {
+        if (p.pid && p.exitCode === null && p.signalCode === null) terminateProcessTree(p.pid, p);
+      };
       const cancellation = spawn(helper, ["--cancel", profile], { windowsHide: true, stdio: "ignore" });
-      cancellation.on("error", () => { if (p.pid) terminateProcessTree(p.pid, p); });
-      cancellation.on("close", (code) => { if (code !== 0 && p.pid) terminateProcessTree(p.pid, p); });
+      cancellation.on("error", fallbackKill);
+      cancellation.on("close", (code) => { if (code !== 0) fallbackKill(); });
     };
     activeCancelHandlers.set(p, cancel);
     if (taskToken) {
