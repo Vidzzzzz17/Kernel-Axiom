@@ -23,6 +23,8 @@ React UI
 ### Main boundaries
 
 - **UI and orchestration:** agent work enters through `runAgent()`. The UI supplies cancellation, approval callbacks, and user steering.
+- **Task scheduler:** tool-based runs validate one bounded dependency-aware plan, then assign one eligible subtask at a time. Tools are gated to the active subtask; completion requires a result summary and verification note. Failed prerequisites block descendants, while independent tasks may continue.
+- **Task journal:** Electron stores bounded plan and subtask lifecycle metadata in an append-only local journal. It excludes prompts and generated response bodies. Startup can flag an interrupted run for review, but it never replays or automatically resumes side effects.
 - **Model providers:** `modelClient.ts` handles the provider protocol. Provider settings remain swappable; hosted gateway credentials stay server-side.
 - **Local data:** Dexie stores tasks, messages, memory notes, and settings in IndexedDB.
 - **Secrets:** the bridge uses Electron `safeStorage` on desktop and memory-only storage in a regular browser session.
