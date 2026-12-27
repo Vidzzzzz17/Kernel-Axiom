@@ -12,6 +12,10 @@ const run = (cmd, args, env = {}) => {
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 
+if (process.platform === "win32" && !existsSync("build/kernel-appcontainer.exe")) {
+  run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-appcontainer.ps1"]);
+}
+
 await build({
   entryPoints: ["electron/main.ts", "electron/preload.ts", "electron/overlay-preload.ts"],
   bundle: true,
