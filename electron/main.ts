@@ -157,7 +157,7 @@ function createWindow() {
     }
   });
   win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) { revokeTaskScopes(win!.webContents.id); stopComputer(); } });
-  win.webContents.on("render-process-gone", () => { taskAuthorizations.revokeOwner(win!.webContents.id); stopComputer(); });
+  win.webContents.on("render-process-gone", () => { revokeTaskScopes(win!.webContents.id); stopComputer(); });
   win.loadURL(isDev ? new URL(APP_PATH, DEV_URL).toString() : `app://kernel${APP_PATH}`);
 }
 
