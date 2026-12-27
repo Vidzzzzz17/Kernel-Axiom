@@ -138,8 +138,13 @@ export function stopAllWorkspaceProcesses() {
 
 /** Windows execution always goes through the native AppContainer launcher; missing helpers fail closed. */
 async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string>, taskToken?: string): Promise<RunResult> {
-  const helper = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe");
-  if (!fs.existsSync(helper)) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; rebuild the desktop app.");
+  const helperCandidates = [
+    path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe"),
+    path.resolve(process.cwd(), "build", "kernel-appcontainer.exe"),
+    path.resolve(process.cwd(), "dist-electron", "kernel-appcontainer.exe"),
+  ];
+  const helper = helperCandidates.find((candidate) => fs.existsSync(candidate));
+  if (!helper) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; build the native helper first.");
   const stagingControl = { cancelled: false };
   activeStagingTasks.add(stagingControl);
   if (taskToken) stagingTasks.set(taskToken, stagingControl);
