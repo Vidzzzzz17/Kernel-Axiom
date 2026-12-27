@@ -45,7 +45,6 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
   const copyTree = async (source: string, destination: string, relative: string): Promise<void> => {
     const info = await assertRegularTreeEntry(source);
     if (relative && ++entries > MAX_STAGE_ENTRIES) throw new Error("Workspace is too large to stage safely.");
-    if (!relative && process.platform === "win32" && (await fs.readdir(root)).some((name) => name.toLowerCase() === ".kernel-isolation")) throw new Error("The workspace contains a reserved .kernel-isolation directory.");
     if (info.isDirectory()) {
       await fs.mkdir(destination, { recursive: true });
       const children = await fs.readdir(source);
@@ -83,7 +82,7 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
   const environment = { TEMP: tempRoot, TMP: tempRoot, USERPROFILE: userRoot, APPDATA: roaming, LOCALAPPDATA: local, HOMEDRIVE: drive, HOMEPATH: userRoot.slice(drive.length) };
 
   const syncBack = async () => {
-    let written = 0, conflicts = 0;
+    let written = 0, conflicts = 0, outputBytes = 0, outputEntries = 0;
     const walk = async (directory: string, relative = ""): Promise<void> => {
       for (const name of await fs.readdir(directory)) {
         if (!relative && name.toLowerCase() === ".kernel-isolation") continue;
@@ -91,6 +90,9 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
         const staged = path.join(directory, name);
         const info = await assertRegularTreeEntry(staged);
         if (info.isDirectory()) { await walk(staged, rel); continue; }
+        outputEntries++;
+        outputBytes += info.size;
+        if (outputEntries > MAX_STAGE_ENTRIES || outputBytes > MAX_STAGE_BYTES) throw new Error("Isolated output exceeds workspace sync limits.");
 
         const original = path.join(root, rel);
         const stagedHash = await hashFile(staged);
@@ -115,7 +117,7 @@ export async function stageWorkspace(sourceRoot: string): Promise<WorkspaceStage
           ancestor = path.dirname(ancestor);
         }
         await fs.mkdir(path.dirname(original), { recursive: true });
-        const temporary = original + "." + process.pid + ".axiom-tmp";
+        const temporary = original + "." + path.basename(stageParent) + ".axiom-tmp";
         await fs.copyFile(staged, temporary);
         await fs.rename(temporary, original);
         written++;
