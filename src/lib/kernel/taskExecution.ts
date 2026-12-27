@@ -27,7 +27,9 @@ export function resumeExecution(snapshot: TaskExecutionSnapshot): TaskExecutionS
 
 /** Only one ready task is started at a time; prerequisites must all be completed. */
 export function startNextTask(plan: ValidatedTaskPlan, snapshot: TaskExecutionSnapshot): { snapshot: TaskExecutionSnapshot; taskId?: string } {
-  if (snapshot.paused) return { snapshot };
+  if (snapshot.paused || Object.values(snapshot.tasks).some((task) => task.status === "running")) {
+    return { snapshot };
+  }
   const task = plan.orderedIds
     .map((id) => plan.tasks.find((candidate) => candidate.id === id)!)
     .find((candidate) => {

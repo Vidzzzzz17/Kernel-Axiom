@@ -23,7 +23,9 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Current safeguards
 
-- Local shell/code execution requires a native main-process confirmation for each invocation; renderer-side approval alone is not treated as the security boundary.\n- Active local child processes are terminated when the desktop app exits, subject to OS process-tree termination behavior.\n- Computer control must be explicitly enabled for a session.
+- Local shell/code execution requires a native main-process confirmation for each invocation; renderer-side approval alone is not treated as the security boundary.
+- Active local child processes are terminated when the desktop app exits, subject to OS process-tree termination behavior.
+- Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
 - Observations expire after two minutes and are consumed by one action.
 - Stop, app close/reload, and the emergency shortcut revoke the computer session.
@@ -41,7 +43,7 @@ The workspace is only the starting directory for shell commands. A command may a
 
 ### Visual inspection is one-shot, not continuous
 
-Windows PC control can capture a compressed screenshot of one selected app window after a separate user approval. Accessibility-exposed password controls are obscured, but other visible sensitive information may remain in the image and is sent to the selected model. Visual clicks use screenshot-relative coordinates, are bounds-checked, and trigger a fresh native capture whose local image fingerprint must match the observed frame. This freshness check reduces stale-target errors but does not prove the model selected the semantically correct target. The product does not provide continuous screen video or a live desktop stream. User approval and post-action inspection reduce risk but do not eliminate mistakes. While PC control is enabled, a separate always-on-top panel provides an independent stop control and a bounded text-steering channel. Hiding the panel does not disable PC control; the Stop button or emergency shortcut does. Voice recognition is opt-in and may be processed by the browser's speech service.
+Windows PC control can capture a compressed screenshot of one selected app window after a separate user approval. Accessibility-exposed password controls are obscured, but other visible sensitive information may remain in the image and is sent to the selected model. Visual clicks use screenshot-relative coordinates, are bounds-checked, and trigger a fresh native capture whose local image fingerprint must match the observed frame. This freshness check reduces stale-target errors but does not prove the model selected the semantically correct target. The product does not provide continuous screen video or a live desktop stream. User approval and post-action inspection reduce risk but do not eliminate mistakes. While PC control is enabled, a separate always-on-top panel provides an independent stop control and a bounded text-steering channel. Hiding the panel does not disable PC control; the Stop button or emergency shortcut does. Voice recognition is opt-in and may be processed by the browser speech service.
 
 ### Provider data leaves the device
 
@@ -64,4 +66,4 @@ The current app is a single-user desktop application, not a controller for isola
 
 ## Safe testing
 
-Use disposable test accounts, test files, and non-sensitive applications. Do not test against another person's computer or data without their explicit permission. Never include API keys, private content, or personal information in test fixtures or issue reports.
+Use disposable test accounts, test files, and non-sensitive applications. Do not test against another person’s computer or data without their explicit permission. Never include API keys, private content, or personal information in test fixtures or issue reports.

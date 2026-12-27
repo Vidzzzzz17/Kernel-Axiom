@@ -21,6 +21,9 @@ describe("task execution state", () => {
     const second = startNextTask(plan, state);
     expect(second.taskId).toBe("build");
     expect(second.snapshot.tasks["docs"]?.status).toBe("pending");
+    const whileBuildRuns = startNextTask(plan, second.snapshot);
+    expect(whileBuildRuns.taskId).toBeUndefined();
+    expect(whileBuildRuns.snapshot).toBe(second.snapshot);
   });
 
   it("pauses scheduling and resumes without losing task states", () => {
@@ -44,4 +47,4 @@ describe("task execution state", () => {
   it("does not complete a task that is not running", () => {
     expect(() => completeTask(createExecutionSnapshot(plan), "build")).toThrow("not running");
   });
-});
+}
