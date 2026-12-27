@@ -58,6 +58,7 @@ export function KernelApp() {
     ) ?? [];
 
   const [run, setRun] = useState<RunState | null>(null);
+  const [interruptedTaskIds, setInterruptedTaskIds] = useState<string[]>([]);
   const [pending, setPending] = useState<{ req: ApprovalRequest; resolve: (ok: boolean) => void } | null>(null);
   const [view, setView] = useState<WorkspaceView>(EMPTY_VIEW);
   const [wsOpen, setWsOpen] = useState(false);
@@ -87,6 +88,25 @@ export function KernelApp() {
       abortRef.current?.abort();
     });
   }, []);
+
+  // Detect runs interrupted by app shutdown; never restart side effects automatically.
+  useEffect(() => {
+    let cancelled = false;
+    const inspect = async () => {
+      const journal = window.kernel?.taskJournal;
+      if (!journal || tasks.length === 0) { setInterruptedTaskIds([]); return; }
+      const recent = await Promise.all(tasks.slice(0, 50).map(async (task) => {
+        try {
+          const events = await journal.read(task.id, 200);
+          const lifecycle = events.filter((event) => event.kind === "task-started" || event.kind === "task-finished" || event.kind === "task-stopped" || event.kind === "task-failed");
+          return lifecycle.at(-1)?.kind === "task-started" ? task.id : null;
+        } catch { return null; }
+      }));
+      if (!cancelled) setInterruptedTaskIds(recent.filter((id): id is string => id !== null));
+    };
+    void inspect().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [tasks]);
 
   // ticking clock while running
   useEffect(() => {
@@ -301,7 +321,13 @@ export function KernelApp() {
             </div>
           </header>
 
-          {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
+          {activeId && interruptedTaskIds.includes(activeId) && (
+            <div role="status" className="mx-2 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
+              This task was interrupted when the app closed. No actions were resumed automatically. Review the previous steps, then send a new instruction when you are ready to continue.
+            </div>
+          )}
+
+                    {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
             <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
               <Orb size={96} state="looking" follow className="sm:hidden" />
               <Orb size={128} state="looking" follow className="hidden sm:block" />
