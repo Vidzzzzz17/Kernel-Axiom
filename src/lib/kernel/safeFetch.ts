@@ -73,6 +73,7 @@ export function readablePage(html: string) {
       .trim() ?? "";
   const text = html
     .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<title[^>]*>[\s\S]*?<\/title>/gi, " ")
     .replace(/<(script|style|noscript|svg|template)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;|&#160;/gi, " ")
