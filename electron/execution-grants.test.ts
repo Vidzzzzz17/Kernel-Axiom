@@ -22,6 +22,13 @@ describe("ExecutionGrantStore", () => {
     expect(store.consume(grant, "task_1", "process.execute-command")).toBe(false);
   });
 
+  it("supports explicit single-grant revocation", () => {
+    const store = new ExecutionGrantStore();
+    const grant = store.issue("task_1", "process.execute-code");
+    store.revoke(grant);
+    expect(store.consume(grant, "task_1", "process.execute-code")).toBe(false);
+  });
+
   it("expires grants and revokes all outstanding grants", async () => {
     const store = new ExecutionGrantStore();
     const expired = store.issue("task_1", "process.execute-code", 1);
