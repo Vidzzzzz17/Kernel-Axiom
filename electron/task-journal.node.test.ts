@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { appendTaskEvent, readTaskEvents } from "./task-journal.ts";
@@ -33,6 +33,38 @@ test("rejects invalid identifiers and unsupported event types", async () => {
   await assert.rejects(appendTaskEvent(directory, { taskId: "../secrets", kind: "task-started" }));
   await assert.rejects(appendTaskEvent(directory, { taskId: "task_1", kind: "raw-prompt", prompt: "private" }));
   await assert.rejects(readTaskEvents(directory, "../secrets"));
+});
+
+test("serializes concurrent appends without losing events", async () => {
+  const directory = await tempDirectory();
+  await Promise.all(Array.from({ length: 200 }, (_, index) =>
+    appendTaskEvent(directory, { taskId: "parallel", kind: "step", stepId: String(index), title: "Concurrent write", status: "done" }),
+  ));
+  const events = await readTaskEvents(directory, "parallel", 200);
+  assert.equal(events.length, 200);
+  assert.equal(new Set(events.map((event) => event.kind === "step" ? event.stepId : "")).size, 200);
+});
+
+test("rotates the journal at its size limit and keeps recent complete events", async () => {
+  const directory = await tempDirectory();
+  const title = "x".repeat(240);
+  for (let index = 0; index < 16_000; index++) {
+    await appendTaskEvent(directory, {
+      taskId: "rotating",
+      kind: "step",
+      stepId: String(index),
+      title,
+      status: "completed",
+      at: index,
+    });
+  }
+
+  const journal = await stat(path.join(directory, "events.jsonl"));
+  assert.ok(journal.size <= 5 * 1024 * 1024);
+  const events = await readTaskEvents(directory, "rotating", 1_000);
+  assert.ok(events.length > 0);
+  assert.equal(events.at(-1)?.kind === "step" ? events.at(-1)?.stepId : undefined, "15999");
+  assert.equal(events.some((event) => event.kind === "step" && event.stepId === "0"), false);
 });
 
 test("returns an empty list when no journal exists", async () => {
