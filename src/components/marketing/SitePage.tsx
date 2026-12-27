@@ -8,6 +8,7 @@ const nav = [
   { label: "Agents", to: "/agents" as const },
   { label: "Memory", to: "/memory" as const },
   { label: "Security", to: "/security" as const },
+  { label: "Pricing", to: "/pricing" as const },
 ];
 const content: Record<Exclude<Page, "home">, { eyebrow: string; title: string; intro: string; sections: { title: string; body: string; points: string[] }[] }> = {
   features: {
