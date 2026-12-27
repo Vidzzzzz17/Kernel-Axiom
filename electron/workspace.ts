@@ -29,6 +29,7 @@ export type RunResult = { stdout: string; stderr: string; code: number };
 const OUTPUT_LIMITS = { stdout: 20_000, stderr: 8_000 };
 const activeProcesses = new Set<ChildProcess>();
 const taskProcesses = new Map<string, Set<ChildProcess>>();
+const stagingTasks = new Map<string, { cancelled: boolean }>();
 const EXECUTION_ENV_KEYS = process.platform === "win32"
   ? ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMDRIVE", "COMSPEC", "PATHEXT"]
   : ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM"];
@@ -116,6 +117,8 @@ function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, time
 
 /** Stop all child processes belonging to one main-process task scope. */
 export function stopWorkspaceTask(taskToken: string) {
+  const staging = stagingTasks.get(taskToken);
+  if (staging) staging.cancelled = true;
   for (const child of taskProcesses.get(taskToken) ?? []) {
     if (child.pid) terminateProcessTree(child.pid, child);
     else child.kill("SIGKILL");
@@ -124,6 +127,7 @@ export function stopWorkspaceTask(taskToken: string) {
 
 /** Revoke every outstanding local process when the desktop app exits. */
 export function stopAllWorkspaceProcesses() {
+  for (const staging of stagingTasks.values()) staging.cancelled = true;
   for (const child of activeProcesses) {
     if (child.pid) terminateProcessTree(child.pid, child);
     else child.kill("SIGKILL");
@@ -135,7 +139,20 @@ export function stopAllWorkspaceProcesses() {
 async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string>, taskToken?: string): Promise<RunResult> {
   const helper = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe");
   if (!fs.existsSync(helper)) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; rebuild the desktop app.");
-  const stage = await stageWorkspace(cwd);
+  const stagingControl = { cancelled: false };
+  if (taskToken) stagingTasks.set(taskToken, stagingControl);
+  let stage;
+  try {
+    stage = await stageWorkspace(cwd);
+  } catch (error) {
+    if (taskToken && stagingTasks.get(taskToken) === stagingControl) stagingTasks.delete(taskToken);
+    throw error;
+  }
+  if (taskToken && stagingTasks.get(taskToken) === stagingControl) stagingTasks.delete(taskToken);
+  if (stagingControl.cancelled) {
+    await stage.dispose();
+    return { stdout: "", stderr: "Cancelled before isolated process launch.", code: -1 };
+  }
   const profile = "KernelAxiom.Execution." + randomUUID();
   const executable = args ? cmd : (process.env.ComSpec || path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"));
   const childArgs = args ?? ["/d", "/s", "/c", cmd];
@@ -143,7 +160,7 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
 
   return new Promise((resolve) => {
     const p = spawn(helper, ["--run", profile, stage.root, String(safeTimeout), String(process.pid), executable, ...childArgs], {
-      cwd: stage.root, windowsHide: true, env: executionEnvironment(extraEnv), stdio: ["ignore", "pipe", "pipe"],
+      cwd: stage.root, windowsHide: true, env: executionEnvironment({ ...extraEnv, ...stage.environment }), stdio: ["ignore", "pipe", "pipe"],
     });
     activeProcesses.add(p);
     if (taskToken) {
