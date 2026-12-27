@@ -199,7 +199,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let pendingVisualImage: WireContentPart | null = null;
   let activePlan: ValidatedTaskPlan | null = null;
   let execution: TaskExecutionSnapshot | null = null;
-  const taskRunToken = desktop ? await window.kernel!.taskJournal!.beginRun() : null;
+  const taskRunToken = desktop && window.kernel?.taskJournal ? await window.kernel.taskJournal.beginRun() : null;
   let activeTaskId: string | null = null;
   let activeTaskToken: string | null = null;
   const taskById = (id: string) => activePlan?.tasks.find((task) => task.id === id);
@@ -378,13 +378,18 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         emit({ type: "workspace", patch: { code: "$ " + command, status: "Waiting for approval" } });
         if (!command.trim() || command.length > 20_000) return "The command is empty or exceeds the execution limit.";
         if (!(await ensureWorkspace())) return "No workspace folder chosen.";
+        if (!taskRunToken || !activeTaskToken) return "Command execution requires a live main-process task scope. No command was run.";
         emit({ type: "status", orb: "writing-code", label: "Running code" });
         const step = st.start("Running command", command.slice(0, 60));
-        if (!taskRunToken || !activeTaskToken) return "Command execution requires a live main-process task scope. No command was run.";
-        const r = await window.kernel!.workspace!.runCommand(command, taskRunToken, activeTaskToken);
-        emit({ type: "workspace", patch: { code: `$ ${command}\n${r.stdout}${r.stderr}`.slice(0, 6000), status: "Running code" } });
-        st.finish(step, { title: r.code === 0 ? "Ran command" : `Command exited ${r.code}`, status: r.code === 0 ? "done" : "failed" });
-        return JSON.stringify(r).slice(0, 12000);
+        try {
+          const r = await window.kernel!.workspace!.runCommand(command, taskRunToken, activeTaskToken);
+          emit({ type: "workspace", patch: { code: `$ ${command}\\n${r.stdout}${r.stderr}`.slice(0, 6000), status: "Running code" } });
+          st.finish(step, { title: r.code === 0 ? "Ran command" : `Command exited ${r.code}`, status: r.code === 0 ? "done" : "failed" });
+          return JSON.stringify(r).slice(0, 12000);
+        } catch (error) {
+          st.finish(step, { title: "Command execution was blocked", status: "failed" });
+          return `Command was not run: ${error instanceof Error ? error.message : String(error)}`;
+        }
       }
       case "fetch_url": {
         const url = s(a["url"]);
