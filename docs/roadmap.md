@@ -23,11 +23,14 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 
 ## Stage 3 — Improve desktop perception and interaction
 
-- Combine accessibility metadata with carefully scoped visual context.
-- Improve target grounding and uncertainty reporting.
-- Explore continuous/low-latency interaction while preserving user visibility and interrupt priority.
-- Add visual guidance only where it helps users understand what the agent is doing.
-- Keep consequential actions behind explicit confirmation.
+**Progress:** one-shot approved screenshot inspection, multimodal delivery to the selected model, screenshot-relative visual clicks, bounds checks, and stale-frame fingerprint rejection are implemented for Windows. This is not continuous desktop streaming or full visual-agent parity.
+
+- [x] Combine accessibility metadata with carefully scoped, user-approved visual context.
+- [x] Ground visual clicks in the inspected screenshot and reject stale frames before input.
+- [ ] Improve target grounding and calibrated uncertainty reporting through evaluation.
+- [ ] Explore continuous/low-latency interaction while preserving user visibility and interrupt priority.
+- [ ] Add persistent visual guidance/overlays only where they help users understand what the agent is doing.
+- [x] Keep consequential computer actions behind explicit confirmation.
 
 ## Stage 4 — Expand platform coverage
 
