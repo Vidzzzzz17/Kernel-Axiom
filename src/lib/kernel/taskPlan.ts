@@ -26,9 +26,9 @@ export function validateTaskPlan(value: unknown): ValidatedTaskPlan {
       throw new Error("Each planned task must be an object.");
     }
     const raw = item as Record<string, unknown>;
-    const id = typeof raw.id === "string" ? raw.id.trim() : "";
-    const title = typeof raw.title === "string" ? raw.title.trim() : "";
-    const dependencies = raw.dependsOn === undefined ? [] : raw.dependsOn;
+    const id = typeof raw["id"] === "string" ? raw["id"].trim() : "";
+    const title = typeof raw["title"] === "string" ? raw["title"].trim() : "";
+    const dependencies = raw["dependsOn"] === undefined ? [] : raw["dependsOn"];
     if (!ID_PATTERN.test(id)) throw new Error("Task IDs must be 1–40 letters, numbers, underscores, or hyphens.");
     if (byId.has(id)) throw new Error(`Duplicate task ID: ${id}`);
     if (!title || title.length > 120) throw new Error(`Task ${id} needs a title of 1–120 characters.`);
