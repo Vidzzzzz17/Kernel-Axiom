@@ -3,7 +3,7 @@ import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { workspaceApi } from "./workspace";
+import { workspaceApi, stopAllWorkspaceProcesses } from "./workspace";
 import { computerApi } from "./computer";
 import { validateSteeringNote } from "./computer-policy";
 import { proxyApi } from "./api-proxy";
@@ -196,7 +196,7 @@ app.whenReady().then(() => {
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
-app.on("before-quit", () => { quitting = true; stopComputer(); });
+app.on("before-quit", () => { quitting = true; stopComputer(); stopAllWorkspaceProcesses(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   /* stay in tray */
