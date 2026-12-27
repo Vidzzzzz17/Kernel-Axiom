@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, AudioLines, Bot, Check, ChevronRight, CircleDot, Command, Fingerprint, Layers3, Monitor, MousePointer2, ShieldCheck, Sparkles, Workflow, Zap } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, CircleDot, Fingerprint, Layers3, Monitor, ShieldCheck, Sparkles, Workflow, Zap } from "lucide-react";
 
 type Page = "home" | "features" | "computer" | "security" | "pricing" | "about";
 const nav = [
