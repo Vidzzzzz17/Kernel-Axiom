@@ -9,6 +9,7 @@ import { validateSteeringNote } from "./computer-policy";
 import { proxyApi } from "./api-proxy";
 import { appendTaskEvent, readTaskEvents } from "./task-journal";
 import { ExecutionGrantStore } from "./execution-grants";
+import { TaskAuthorizationStore } from "./task-authorization";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const APP_PATH = "/app";
@@ -22,6 +23,7 @@ let tray: Tray | null = null;
 let quitting = false;
 let workspaceRoot: string | null = null;
 const executionGrants = new ExecutionGrantStore();
+const taskAuthorizations = new TaskAuthorizationStore();
 const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid);
 let controlEpoch = 0;
 function closeComputerOverlay() {
@@ -151,8 +153,8 @@ function createWindow() {
       openExternal(url);
     }
   });
-  win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) stopComputer(); });
-  win.webContents.on("render-process-gone", stopComputer);
+  win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) { taskAuthorizations.revokeOwner(win!.webContents.id); stopComputer(); } });
+  win.webContents.on("render-process-gone", () => { taskAuthorizations.revokeOwner(win!.webContents.id); stopComputer(); });
   win.loadURL(isDev ? new URL(APP_PATH, DEV_URL).toString() : `app://kernel${APP_PATH}`);
 }
 
@@ -199,7 +201,7 @@ app.whenReady().then(() => {
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
-app.on("before-quit", () => { quitting = true; stopComputer(); stopAllWorkspaceProcesses(); });
+app.on("before-quit", () => { quitting = true; if (win && !win.isDestroyed()) taskAuthorizations.revokeOwner(win.webContents.id); stopComputer(); stopAllWorkspaceProcesses(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   /* stay in tray */
@@ -212,6 +214,7 @@ const IPC_CAPABILITIES = {
   "ws:choose": "workspace.choose", "ws:root": "workspace.root", "ws:read": "workspace.read", "ws:write": "workspace.write", "ws:list": "workspace.list",
   "ws:run": "process.execute-code", "ws:cmd": "process.execute-command",
   "tasks:record-event": "tasks.record", "tasks:read-events": "tasks.read",
+  "tasks:begin-run": "tasks.begin-run", "tasks:begin-task": "tasks.begin-task", "tasks:end-task": "tasks.end-task", "tasks:end-run": "tasks.end-run",
 } as const;
 type IpcCapability = typeof IPC_CAPABILITIES[keyof typeof IPC_CAPABILITIES];
 const assertIpcCapability = (channel: string, capability: IpcCapability) => {
@@ -304,21 +307,25 @@ async function approveLocalExecution(title: string, command: string) {
   });
   return answer.response === 1;
 }
-handle("ws:run", "process.execute-code", async (_e, code: string, lang: string, taskId: string) => {
-  if (typeof taskId !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(taskId)) throw new Error("A valid active task ID is required.");
+handle("tasks:begin-run", "tasks.begin-run", (event) => taskAuthorizations.beginRun(event.sender.id));
+handle("tasks:begin-task", "tasks.begin-task", (event, runToken: string, taskId: string) => taskAuthorizations.beginTask(event.sender.id, runToken, taskId));
+handle("tasks:end-task", "tasks.end-task", (event, runToken: string, taskToken: string) => taskAuthorizations.endTask(event.sender.id, runToken, taskToken));
+handle("tasks:end-run", "tasks.end-run", (event, runToken: string) => taskAuthorizations.endRun(event.sender.id, runToken));
+handle("ws:run", "process.execute-code", async (event, code: string, lang: string, runToken: string, taskToken: string) => {
+  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
   if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
-  const grant = executionGrants.issue(taskId, "process.execute-code");
+  const grant = executionGrants.issue(taskToken, "process.execute-code");
   if (!(await approveLocalExecution("Approve code execution", code))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
-  if (!executionGrants.consume(grant, taskId, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
+  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken) || !executionGrants.consume(grant, taskToken, "process.execute-code")) throw new Error("Execution authorization expired or was revoked.");
   return ws.run(code, lang);
 });
-handle("ws:cmd", "process.execute-command", async (_e, command: string, taskId: string) => {
-  if (typeof taskId !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(taskId)) throw new Error("A valid active task ID is required.");
+handle("ws:cmd", "process.execute-command", async (event, command: string, runToken: string, taskToken: string) => {
+  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken)) throw new Error("A main-process active task scope is required.");
   if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
-  const grant = executionGrants.issue(taskId, "process.execute-command");
+  const grant = executionGrants.issue(taskToken, "process.execute-command");
   if (!(await approveLocalExecution("Approve command execution", command))) { executionGrants.revoke(grant); return { stdout: "", stderr: "Cancelled by user.", code: -1 }; }
-  if (!executionGrants.consume(grant, taskId, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
+  if (!taskAuthorizations.resolve(event.sender.id, runToken, taskToken) || !executionGrants.consume(grant, taskToken, "process.execute-command")) throw new Error("Execution authorization expired or was revoked.");
   return ws.cmd(command);
 });
 

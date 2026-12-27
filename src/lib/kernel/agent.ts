@@ -199,18 +199,23 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let pendingVisualImage: WireContentPart | null = null;
   let activePlan: ValidatedTaskPlan | null = null;
   let execution: TaskExecutionSnapshot | null = null;
+  const taskRunToken = desktop ? await window.kernel!.taskJournal!.beginRun() : null;
   let activeTaskId: string | null = null;
+  let activeTaskToken: string | null = null;
   const taskById = (id: string) => activePlan?.tasks.find((task) => task.id === id);
   const publishTaskState = (id: string, status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled", error?: string) => {
     const task = taskById(id);
     if (task) emit({ type: "task-state", taskId: id, title: task.title, status, ...(error ? { error } : {}) });
   };
-  const startReadyTask = (): string | null => {
+  const startReadyTask = async (): Promise<string | null> => {
     if (!activePlan || !execution) return null;
     const next = startNextTask(activePlan, execution);
     execution = next.snapshot;
-    activeTaskId = next.taskId ?? null;
-    if (activeTaskId) publishTaskState(activeTaskId, "running");
+    if (!next.taskId) { activeTaskId = null; activeTaskToken = null; return null; }
+    const token = taskRunToken ? await window.kernel!.taskJournal!.beginTask(taskRunToken, next.taskId) : null;
+    activeTaskId = next.taskId;
+    activeTaskToken = token;
+    publishTaskState(activeTaskId, "running");
     return activeTaskId;
   };
 
@@ -283,7 +288,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           activePlan = plan;
           execution = createExecutionSnapshot(plan);
           for (const task of plan.tasks) publishTaskState(task.id, "pending");
-          const firstTaskId = startReadyTask();
+          const firstTaskId = await startReadyTask();
           const byId = new Map(plan.tasks.map((task) => [task.id, task]));
           const lines = plan.orderedIds.map((id, index) => {
             const task = byId.get(id)!;
@@ -302,22 +307,26 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
         if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
         const completedId = activeTaskId;
+        if (taskRunToken && activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken);
+        activeTaskToken = null;
         execution = completeTask(execution, completedId);
         publishTaskState(completedId, "completed");
         activeTaskId = null;
-        const nextId = startReadyTask();
+        const nextId = await startReadyTask();
         return nextId ? `Subtask ${completedId} completed. Next assigned subtask: [${nextId}] ${taskById(nextId)?.title}. Work only on this subtask.` : "Subtask completed. No further dependency-ready subtasks remain; provide the final result and mention any blocked work.";
       }
       case "fail_task": {
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
         const failedId = activeTaskId;
+        if (taskRunToken && activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken);
+        activeTaskToken = null;
         const reason = s(a["reason"]).slice(0, 240) || "Subtask could not be completed.";
         execution = failTask(execution, failedId, reason);
         publishTaskState(failedId, "failed", reason);
         execution = blockDependents(activePlan, execution, failedId);
         for (const task of activePlan.tasks) if (execution.tasks[task.id]?.status === "blocked") publishTaskState(task.id, "blocked", execution.tasks[task.id]?.error);
         activeTaskId = null;
-        const nextId = startReadyTask();
+        const nextId = await startReadyTask();
         return nextId ? `Subtask ${failedId} failed: ${reason}. Its dependents are blocked. Next independent subtask assigned: [${nextId}] ${taskById(nextId)?.title}.` : `Subtask ${failedId} failed: ${reason}. Dependent work was blocked; no other ready subtasks remain. Report the blocker.`;
       }
       case "list_files": {
@@ -371,7 +380,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!(await ensureWorkspace())) return "No workspace folder chosen.";
         emit({ type: "status", orb: "writing-code", label: "Running code" });
         const step = st.start("Running command", command.slice(0, 60));
-        const r = await window.kernel!.workspace!.runCommand(command, activeTaskId!);
+        if (!taskRunToken || !activeTaskToken) return "Command execution requires a live main-process task scope. No command was run.";
+        const r = await window.kernel!.workspace!.runCommand(command, taskRunToken, activeTaskToken);
         emit({ type: "workspace", patch: { code: `$ ${command}\n${r.stdout}${r.stderr}`.slice(0, 6000), status: "Running code" } });
         st.finish(step, { title: r.code === 0 ? "Ran command" : `Command exited ${r.code}`, status: r.code === 0 ? "done" : "failed" });
         return JSON.stringify(r).slice(0, 12000);
@@ -456,6 +466,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
   };
 
+  try {
   for (let turn = 0; turn < 24; turn++) {
     signal.throwIfAborted();
     if (settings.provider === "opensource" && turn > 0) {
@@ -528,5 +539,11 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   }
   emit({ type: "text", delta: "\n\nReached the 24-step limit. Review the results before asking me to continue." });
   emit({ type: "status", orb: "paused", label: "Step limit reached" });
+  } finally {
+    if (taskRunToken) {
+      if (activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken).catch(() => false);
+      await window.kernel!.taskJournal!.endRun(taskRunToken).catch(() => false);
+    }
+  }
 }
 

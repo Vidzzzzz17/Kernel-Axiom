@@ -23,14 +23,18 @@ export interface KernelBridge {
   taskJournal?: {
     record(event: TaskJournalRecord): Promise<void>;
     read(taskId: string, limit?: number): Promise<TaskJournalRecord[]>;
+    beginRun(): Promise<string>;
+    beginTask(runToken: string, taskId: string): Promise<string>;
+    endTask(runToken: string, taskToken: string): Promise<boolean>;
+    endRun(runToken: string): Promise<boolean>;
   };
   window?: { minimize(): void; toggleMaximize(): void; close(): void };
   workspace?: {
     choose(): Promise<string | null>;
     readFile(rel: string): Promise<string>;
     writeFile(rel: string, content: string): Promise<void>;
-    runCode(code: string, lang: string, taskId: string): Promise<{ stdout: string; stderr: string; code: number }>;
-    runCommand(command: string, taskId: string): Promise<{ stdout: string; stderr: string; code: number }>;
+    runCode(code: string, lang: string, runToken: string, taskToken: string): Promise<{ stdout: string; stderr: string; code: number }>;
+    runCommand(command: string, runToken: string, taskToken: string): Promise<{ stdout: string; stderr: string; code: number }>;
     listFiles(rel: string): Promise<{ name: string; dir: boolean }[]>;
     root(): Promise<string | null>;
   };

@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld("kernel", {
   taskJournal: {
     record: (event: unknown) => ipcRenderer.invoke("tasks:record-event", event),
     read: (taskId: string, limit?: number) => ipcRenderer.invoke("tasks:read-events", taskId, limit),
+    beginRun: () => ipcRenderer.invoke("tasks:begin-run"),
+    beginTask: (runToken: string, taskId: string) => ipcRenderer.invoke("tasks:begin-task", runToken, taskId),
+    endTask: (runToken: string, taskToken: string) => ipcRenderer.invoke("tasks:end-task", runToken, taskToken),
+    endRun: (runToken: string) => ipcRenderer.invoke("tasks:end-run", runToken),
   },
   secrets: {
     get: (name: string) => ipcRenderer.invoke("secrets:get", name),
@@ -34,8 +38,8 @@ contextBridge.exposeInMainWorld("kernel", {
     choose: () => ipcRenderer.invoke("ws:choose"),
     readFile: (rel: string) => ipcRenderer.invoke("ws:read", rel),
     writeFile: (rel: string, content: string) => ipcRenderer.invoke("ws:write", rel, content),
-    runCode: (code: string, lang: string, taskId: string) => ipcRenderer.invoke("ws:run", code, lang, taskId),
-    runCommand: (command: string, taskId: string) => ipcRenderer.invoke("ws:cmd", command, taskId),
+    runCode: (code: string, lang: string, runToken: string, taskToken: string) => ipcRenderer.invoke("ws:run", code, lang, runToken, taskToken),
+    runCommand: (command: string, runToken: string, taskToken: string) => ipcRenderer.invoke("ws:cmd", command, runToken, taskToken),
     listFiles: (rel: string) => ipcRenderer.invoke("ws:list", rel),
     root: () => ipcRenderer.invoke("ws:root"),
   },
