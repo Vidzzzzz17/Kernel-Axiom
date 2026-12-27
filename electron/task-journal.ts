@@ -6,7 +6,8 @@ export type TaskJournalEvent =
   | { taskId: string; kind: "status"; label: string; state: string; at?: number }
   | { taskId: string; kind: "step"; stepId: string; title: string; status: string; at?: number }
   | { taskId: string; kind: "approval"; approvalId: string; action: string; decision: "allowed" | "denied"; at?: number }
-  | { taskId: string; kind: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[]; at?: number };
+  | { taskId: string; kind: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[]; at?: number }
+  | { taskId: string; kind: "subtask-state"; subtaskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string; at?: number };
 
 const MAX_LINE_BYTES = 8_192;
 const MAX_READ_EVENTS = 1_000;
@@ -35,6 +36,9 @@ function validateEvent(input: unknown): TaskJournalEvent {
     case "approval":
       if (typeof e.approvalId !== "string" || typeof e.action !== "string" || (e.decision !== "allowed" && e.decision !== "denied")) break;
       return { taskId: e.taskId, kind: "approval", approvalId: e.approvalId.slice(0, 128), action: e.action.slice(0, 160), decision: e.decision, at };
+    case "subtask-state":
+      if (typeof e.subtaskId !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(e.subtaskId) || typeof e.title !== "string" || !e.title.trim() || e.title.length > 120 || !["pending", "running", "completed", "failed", "blocked", "cancelled"].includes(String(e.status)) || (e.error !== undefined && typeof e.error !== "string")) break;
+      return { taskId: e.taskId, kind: "subtask-state", subtaskId: e.subtaskId, title: e.title, status: e.status as "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled", ...(typeof e.error === "string" ? { error: e.error.slice(0, 240) } : {}), at };
     case "plan-created": {
       if (!Array.isArray(e.tasks) || e.tasks.length < 1 || e.tasks.length > 12 || !Array.isArray(e.orderedIds) || e.orderedIds.length !== e.tasks.length) break;
       const tasks: { id: string; title: string; dependsOn: string[] }[] = [];
