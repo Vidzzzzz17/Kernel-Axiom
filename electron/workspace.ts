@@ -144,7 +144,7 @@ export function stopAllWorkspaceProcesses() {
 /** Windows execution always goes through the native AppContainer launcher; missing helpers fail closed. */
 async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string>, taskToken?: string): Promise<RunResult> {
   const helperCandidates = [
-    path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe"),
+    ...(typeof __dirname === "string" ? [path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe")] : []),
     path.resolve(process.cwd(), "build", "kernel-appcontainer.exe"),
     path.resolve(process.cwd(), "dist-electron", "kernel-appcontainer.exe"),
   ];
