@@ -141,7 +141,7 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
   if (!fs.existsSync(helper)) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; rebuild the desktop app.");
   const stagingControl = { cancelled: false };
   if (taskToken) stagingTasks.set(taskToken, stagingControl);
-  let stage;
+  let stage: Awaited<ReturnType<typeof stageWorkspace>>;
   try {
     stage = await stageWorkspace(cwd);
   } catch (error) {
