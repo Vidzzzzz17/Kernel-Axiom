@@ -242,6 +242,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
       const actionName = name.slice("computer_".length);
       if (!["inspect", "visual_inspect", "visual_click", "click", "type", "key", "scroll"].includes(actionName)) return "Unknown computer tool.";
+      if (actionName === "visual_click" && (a["confidence"] !== "high" && a["confidence"] !== "medium" || !s(a["targetDescription"]).trim())) return "A visual click needs a clear target description and high or medium confidence. Inspect again; no action was performed.";
       const action = actionName === "inspect" || actionName === "visual_inspect" ? { action: "inspect", ...(s(a["windowId"]) ? { windowId: s(a["windowId"]) } : {}), ...(actionName === "visual_inspect" ? { visual: true } : {}) } : { ...a, action: actionName };
       const preview = actionName === "inspect"
         ? `Read visible app names, labels and controls and send that text to ${settings.provider}/${settings.model}. Password fields are excluded. Other sensitive visible text may be included.`
