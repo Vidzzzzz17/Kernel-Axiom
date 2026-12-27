@@ -122,6 +122,28 @@ static bool grantStageTree(const fs::path& root, PSID sid) {
   return !ec;
 }
 
+
+static bool grantRuntimeTree(const fs::path& root, PSID sid, std::vector<fs::path>& cleanupPaths) {
+  const DWORD directoryRights = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES;
+  if (!grantPath(root, sid, directoryRights, CONTAINER_INHERIT_ACE)) return false;
+  cleanupPaths.push_back(root);
+  std::error_code ec;
+  size_t entries = 0;
+  for (fs::recursive_directory_iterator it(root, fs::directory_options::none, ec), end;
+       it != end && !ec; it.increment(ec)) {
+    if (++entries > 100000) return false;
+    const DWORD attrs = GetFileAttributesW(it->path().c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+    if (attrs & FILE_ATTRIBUTE_DIRECTORY) {
+      if (!grantPath(it->path(), sid, directoryRights, CONTAINER_INHERIT_ACE)) return false;
+    } else if (!grantPath(it->path(), sid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
+      return false;
+    }
+    cleanupPaths.push_back(it->path());
+  }
+  return !ec;
+}
+
 int wmain(int argc, wchar_t** argv) {
   if (argc == 3 && std::wstring(argv[1]) == L"--cancel") {
     const std::wstring eventName = L"Local\\KernelAxiomCancel-" + std::wstring(argv[2]);
@@ -194,23 +216,31 @@ int wmain(int argc, wchar_t** argv) {
     }
     cleanup.aclPaths.push_back(executable.parent_path());
 
-    // Permit adjacent runtime DLLs without granting access to the surrounding user profile.
-    std::error_code runtimeError;
-    for (fs::directory_iterator it(executable.parent_path(), runtimeError), end;
-         it != end && !runtimeError; it.increment(runtimeError)) {
-      const DWORD attrs = GetFileAttributesW(it->path().c_str());
-      if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY) &&
-          !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
-        if (!grantPath(it->path(), appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
-          std::wcerr << L"Unable to grant runtime dependency access.\n";
-          return 125;
-        }
-        cleanup.aclPaths.push_back(it->path());
+    const std::wstring executableName = executable.filename().wstring();
+    if (executableName.size() >= 6 && CompareStringOrdinal(executableName.c_str(), 6, L"python", 6, TRUE) == CSTR_EQUAL) {
+      if (!grantRuntimeTree(executable.parent_path(), appSid, cleanup.aclPaths)) {
+        std::wcerr << L"Unable to grant read-only access to the Python runtime tree.\n";
+        return 125;
       }
-    }
-    if (runtimeError) {
-      std::wcerr << L"Unable to inspect executable runtime directory.\n";
-      return 125;
+    } else {
+      // Permit adjacent runtime DLLs without granting access to the surrounding user profile.
+      std::error_code runtimeError;
+      for (fs::directory_iterator it(executable.parent_path(), runtimeError), end;
+           it != end && !runtimeError; it.increment(runtimeError)) {
+        const DWORD attrs = GetFileAttributesW(it->path().c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+            !(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+          if (!grantPath(it->path(), appSid, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, NO_INHERITANCE)) {
+            std::wcerr << L"Unable to grant runtime dependency access.\n";
+            return 125;
+          }
+          cleanup.aclPaths.push_back(it->path());
+        }
+      }
+      if (runtimeError) {
+        std::wcerr << L"Unable to inspect executable runtime directory.\n";
+        return 125;
+      }
     }
   }
 
