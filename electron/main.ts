@@ -41,12 +41,14 @@ function showComputerOverlay() {
   overlayWin = new BrowserWindow({ width: 410, height: 146, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, frame: false, show: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: "#f7f6f3", webPreferences: { preload: path.join(__dirname, "overlay-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   overlayWin.setAlwaysOnTop(true, "screen-saver");
   overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  overlayWin.webContents.on("will-navigate", (event) => event.preventDefault());
   overlayWin.on("closed", () => { overlayWin = null; });
   void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => overlayWin?.show());
 }
 
 function assertOverlaySender(event: Electron.IpcMainEvent) {
-  if (!overlayWin || event.sender !== overlayWin.webContents || overlayWin.isDestroyed()) throw new Error("Untrusted overlay request.");
+  if (!overlayWin || event.sender !== overlayWin.webContents || event.senderFrame !== overlayWin.webContents.mainFrame || overlayWin.isDestroyed()) throw new Error("Untrusted overlay request.");
 }
 
 function stopComputer() {
