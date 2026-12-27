@@ -142,7 +142,7 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
   const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
 
   return new Promise((resolve) => {
-    const p = spawn(helper, ["--run", APPCONTAINER_PROFILE, stage.root, String(safeTimeout), executable, ...childArgs], {
+    const p = spawn(helper, ["--run", APPCONTAINER_PROFILE, stage.root, String(safeTimeout), String(process.pid), executable, ...childArgs], {
       cwd: stage.root, windowsHide: true, env: executionEnvironment(extraEnv), stdio: ["ignore", "pipe", "pipe"],
     });
     activeProcesses.add(p);
