@@ -81,12 +81,12 @@ export function KernelApp() {
   const recordTaskEvent = (event: TaskJournalRecord) => {
     void window.kernel?.taskJournal?.record(event).catch(() => undefined);
   };
-  const enqueueSteer = (value: string) => {
+  const enqueueSteer = useCallback((value: string) => {
     const note = value.trim().slice(0, 500);
     if (!note) return;
     if (steerRef.current.length >= 20) steerRef.current.shift();
     steerRef.current.push(note);
-  };
+  }, []);
   useEffect(() => {
     void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
     const unsubscribeStopped = window.kernel?.computer?.onStopped(() => {
@@ -243,7 +243,7 @@ export function KernelApp() {
       setTimeout(() => setRestOrb("idle"), 2400);
       composerRef.current?.focus();
     },
-    [running, settings, activeId, isMobile],
+    [running, settings, activeId, isMobile, enqueueSteer],
   );
 
   useEffect(() => {
