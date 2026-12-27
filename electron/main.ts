@@ -203,10 +203,23 @@ app.on("window-all-closed", () => {
 });
 
 /* ---------- IPC ---------- */
-const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
-  ipcMain.handle(channel, (event, ...args) => { assertSender(event); return listener(event, ...args); });
-handle("computer:status", () => computer.status());
-handle("computer:enable", async () => {
+const IPC_CAPABILITIES = {
+  "computer:status": "computer.status", "computer:enable": "computer.enable", "computer:stop": "computer.stop", "computer:execute": "computer.execute",
+  "secrets:get": "secrets.read", "secrets:set": "secrets.write",
+  "ws:choose": "workspace.choose", "ws:root": "workspace.root", "ws:read": "workspace.read", "ws:write": "workspace.write", "ws:list": "workspace.list",
+  "ws:run": "process.execute-code", "ws:cmd": "process.execute-command",
+  "tasks:record-event": "tasks.record", "tasks:read-events": "tasks.read",
+} as const;
+type IpcCapability = typeof IPC_CAPABILITIES[keyof typeof IPC_CAPABILITIES];
+const assertIpcCapability = (channel: string, capability: IpcCapability) => {
+  if (!(channel in IPC_CAPABILITIES) || IPC_CAPABILITIES[channel as keyof typeof IPC_CAPABILITIES] !== capability) {
+    throw new Error(`IPC capability mismatch for ${channel}.`);
+  }
+};
+const handle = (channel: keyof typeof IPC_CAPABILITIES, capability: IpcCapability, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
+  ipcMain.handle(channel, (event, ...args) => { assertSender(event); assertIpcCapability(channel, capability); return listener(event, ...args); });
+handle("computer:status", "computer.status", () => computer.status());
+handle("computer:enable", "computer.enable", async () => {
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
   const epoch = controlEpoch;
   const answer = await dialog.showMessageBox(win!, {
@@ -220,7 +233,7 @@ handle("computer:enable", async () => {
   showComputerOverlay();
   return status;
 });
-handle("computer:stop", () => stopComputer());
+handle("computer:stop", "computer.stop", () => stopComputer());
 ipcMain.on("computer:overlay-stop", (event) => { assertOverlaySender(event); stopComputer(); });
 ipcMain.on("computer:overlay-steer", (event, value: unknown) => {
   assertOverlaySender(event);
@@ -228,7 +241,7 @@ ipcMain.on("computer:overlay-steer", (event, value: unknown) => {
   if (!note) return;
   win?.webContents.send("computer:steer", note);
 });
-handle("computer:execute", async (_event, action: unknown) => {
+handle("computer:execute", "computer.execute", async (_event, action: unknown) => {
   if (!computer.status().enabled) throw new Error("Enable PC control first.");
   if (computer.status().busy) throw new Error("A computer action is already running.");
   const visible = !!win?.isVisible();
@@ -240,12 +253,12 @@ ipcMain.on("win:minimize", (e) => { assertSender(e); win?.minimize(); });
 ipcMain.on("win:toggle-maximize", (e) => { assertSender(e); win?.isMaximized() ? win.unmaximize() : win?.maximize(); });
 ipcMain.on("win:close", (e) => { assertSender(e); win?.close(); });
 
-handle("secrets:get", (_e, name: string) => {
+handle("secrets:get", "secrets.read", (_e, name: string) => {
   const enc = readSecrets()[name];
   if (!enc || !safeStorage.isEncryptionAvailable()) return null;
   return safeStorage.decryptString(Buffer.from(enc, "base64"));
 });
-handle("secrets:set", (_e, name: string, value: string) => {
+handle("secrets:set", "secrets.write", (_e, name: string, value: string) => {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("System encryption is unavailable.");
   const all = readSecrets();
   all[name] = safeStorage.encryptString(value).toString("base64");
@@ -261,7 +274,7 @@ try {
 }
 const ws = workspaceApi(() => workspaceRoot);
 
-handle("ws:choose", async () => {
+handle("ws:choose", "workspace.choose", async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ["openDirectory", "createDirectory"] });
   if (!r.canceled) {
     workspaceRoot = path.resolve(r.filePaths[0]);
@@ -269,10 +282,10 @@ handle("ws:choose", async () => {
   }
   return workspaceRoot;
 });
-handle("ws:root", () => workspaceRoot);
-handle("ws:read", (_e, rel: string) => ws.read(rel));
-handle("ws:write", (_e, rel: string, content: string) => ws.write(rel, content));
-handle("ws:list", (_e, rel: string) => ws.list(rel));
+handle("ws:root", "workspace.root", () => workspaceRoot);
+handle("ws:read", "workspace.read", (_e, rel: string) => ws.read(rel));
+handle("ws:write", "workspace.write", (_e, rel: string, content: string) => ws.write(rel, content));
+handle("ws:list", "workspace.list", (_e, rel: string) => ws.list(rel));
 async function approveLocalExecution(title: string, command: string) {
   if (!win || win.isDestroyed()) throw new Error("The desktop window is unavailable.");
   const preview = command.length > 3_000 ? command.slice(0, 3_000) + "\n…(truncated)" : command;
@@ -288,18 +301,18 @@ async function approveLocalExecution(title: string, command: string) {
   });
   return answer.response === 1;
 }
-handle("ws:run", async (_e, code: string, lang: string) => {
+handle("ws:run", "process.execute-code", async (_e, code: string, lang: string) => {
   if (typeof code !== "string" || code.length > 100_000) throw new Error("Code is invalid or too large.");
   if (lang !== "javascript" && lang !== "js" && lang !== "python" && lang !== "py") throw new Error("Unsupported execution language.");
   if (!(await approveLocalExecution("Approve code execution", code))) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
   return ws.run(code, lang);
 });
-handle("ws:cmd", async (_e, command: string) => {
+handle("ws:cmd", "process.execute-command", async (_e, command: string) => {
   if (typeof command !== "string" || !command.trim() || command.length > 20_000) throw new Error("Command is invalid or too large.");
   if (!(await approveLocalExecution("Approve command execution", command))) return { stdout: "", stderr: "Cancelled by user.", code: -1 };
   return ws.cmd(command);
 });
 
 
-handle("tasks:record-event", (_event, event: unknown) => appendTaskEvent(path.join(userData(), "task-journal"), event));
-handle("tasks:read-events", (_event, taskId: string, limit?: number) => readTaskEvents(path.join(userData(), "task-journal"), taskId, limit));
+handle("tasks:record-event", "tasks.record", (_event, event: unknown) => appendTaskEvent(path.join(userData(), "task-journal"), event));
+handle("tasks:read-events", "tasks.read", (_event, taskId: string, limit?: number) => readTaskEvents(path.join(userData(), "task-journal"), taskId, limit));
