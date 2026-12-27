@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { workspaceApi } from "./workspace";
 import { computerApi } from "./computer";
 import { proxyApi } from "./api-proxy";
+import { appendTaskEvent, readTaskEvents } from "./task-journal";
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const APP_PATH = "/app";
@@ -225,3 +226,6 @@ handle("ws:list", (_e, rel: string) => ws.list(rel));
 handle("ws:run", (_e, code: string, lang: string) => ws.run(code, lang));
 handle("ws:cmd", (_e, command: string) => ws.cmd(command));
 
+
+handle("tasks:record-event", (_event, event: unknown) => appendTaskEvent(path.join(userData(), "task-journal"), event));
+handle("tasks:read-events", (_event, taskId: string, limit?: number) => readTaskEvents(path.join(userData(), "task-journal"), taskId, limit));
