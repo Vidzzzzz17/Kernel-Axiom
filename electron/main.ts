@@ -275,7 +275,7 @@ handle("ws:write", (_e, rel: string, content: string) => ws.write(rel, content))
 handle("ws:list", (_e, rel: string) => ws.list(rel));
 async function approveLocalExecution(title: string, command: string) {
   if (!win || win.isDestroyed()) throw new Error("The desktop window is unavailable.");
-  const preview = command.length > 3_000 ? command.slice(0, 3_000) + "\\n…(truncated)" : command;
+  const preview = command.length > 3_000 ? command.slice(0, 3_000) + "\n…(truncated)" : command;
   const answer = await dialog.showMessageBox(win, {
     type: "warning",
     buttons: ["Cancel", "Run once"],
@@ -284,7 +284,7 @@ async function approveLocalExecution(title: string, command: string) {
     noLink: true,
     title,
     message: "This code will run with your OS account permissions.",
-    detail: "The selected workspace is only a working directory, not a security sandbox. This process may read or change files elsewhere and access network resources. Only continue if you trust the command.\\n\\n" + preview,
+    detail: "The selected workspace is only a working directory, not a security sandbox. This process may read or change files elsewhere and access network resources. Only continue if you trust the command.\n\n" + preview,
   });
   return answer.response === 1;
 }
