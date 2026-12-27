@@ -12,6 +12,8 @@ vi.mock("../lib/kernel/bridge", () => ({ isDesktop: () => true }));
 const settings: Settings = { id: "settings", onboarded: true, provider: "openai", baseUrl: "https://example.invalid/v1", model: "test" };
 const planCall = { id: "plan-1", type: "function", function: { name: "plan", arguments: JSON.stringify({ tasks: [{ id: "inspect", title: "Inspect Notepad" }] }) } };
 const call = { id: "call-1", type: "function", function: { name: "computer_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
+const visualInspectCall = { id: "visual-inspect-1", type: "function", function: { name: "computer_visual_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
+const visualClickCall = { id: "visual-click-1", type: "function", function: { name: "computer_visual_click", arguments: JSON.stringify({ snapshotId: "123e4567-e89b-12d3-a456-426614174000", x: 180, y: 90, targetDescription: "Settings icon", confidence: "high" }) } };
 const completeCall = { id: "complete-1", type: "function", function: { name: "complete_task", arguments: JSON.stringify({ summary: "Inspected the target window.", verification: "The returned target title is Notepad." }) } };
 const failCall = { id: "fail-1", type: "function", function: { name: "fail_task", arguments: JSON.stringify({ reason: "The requested inspection could not be completed." }) } };
 function input(signal = new AbortController().signal, requestApproval = vi.fn(async () => true)) {
@@ -61,6 +63,27 @@ describe("computer tool approval boundaries", () => {
     await runAgent(input());
     expect(mocks.execute).toHaveBeenCalledWith({ action: "inspect", windowId: "123" });
     expect(mocks.streamChat.mock.calls[2]![0].messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "tool", content: expect.stringContaining("Notepad") })]));
+  });
+  it("sends approved screenshots to the model and requires a fresh inspection after visual clicks", async () => {
+    mocks.execute
+      .mockResolvedValueOnce({ target: { title: "Notepad" }, snapshotId: "123e4567-e89b-12d3-a456-426614174000", screenshotDataUrl: "data:image/jpeg;base64,ZmFrZQ==" })
+      .mockResolvedValueOnce({ clicked: true })
+      .mockResolvedValueOnce({ target: { title: "Notepad" }, snapshotId: "123e4567-e89b-12d3-a456-426614174001", controls: [{ name: "Settings" }] });
+    mocks.streamChat.mockReset()
+      .mockResolvedValueOnce({ text: "", toolCalls: [planCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [visualInspectCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [visualClickCall] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [call] })
+      .mockResolvedValueOnce({ text: "", toolCalls: [completeCall] })
+      .mockResolvedValue({ text: "Finished", toolCalls: [] });
+    await runAgent(input());
+    expect(mocks.execute).toHaveBeenNthCalledWith(1, { action: "inspect", windowId: "123", visual: true });
+    expect(mocks.execute).toHaveBeenNthCalledWith(2, expect.objectContaining({ action: "visual_click", targetDescription: "Settings icon", confidence: "high" }));
+    expect(mocks.execute).toHaveBeenNthCalledWith(3, { action: "inspect", windowId: "123" });
+    const visualMessage = mocks.streamChat.mock.calls[2]![0].messages.find((message: any) => message.role === "user" && Array.isArray(message.content));
+    expect(visualMessage?.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image_url", image_url: expect.objectContaining({ url: "data:image/jpeg;base64,ZmFrZQ==" }) })]));
+    const toolResult = mocks.streamChat.mock.calls[2]![0].messages.find((message: any) => message.role === "tool" && typeof message.content === "string" && message.content.includes("snapshotId"));
+    expect(toolResult?.content).not.toContain("screenshotDataUrl");
   });
   it("does not offer or execute computer tools when control is disabled", async () => {
     mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
