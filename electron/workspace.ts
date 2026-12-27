@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { stageWorkspace } from "./windows-isolation";
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
 const inside = (root: string, full: string) => {
@@ -61,7 +62,7 @@ function terminateProcessTree(pid: number, child: ReturnType<typeof spawn>) {
  * environment. This is defense-in-depth, not an OS sandbox: child processes retain
  * the current user's filesystem permissions and can access resources outside cwd.
  */
-export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}, taskToken?: string): Promise<RunResult> {
+function runSpawnedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}, taskToken?: string): Promise<RunResult> {
   return new Promise((resolve) => {
     const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
     const options = {
@@ -126,6 +127,74 @@ export function stopAllWorkspaceProcesses() {
     if (child.pid) terminateProcessTree(child.pid, child);
     else child.kill("SIGKILL");
   }
+}
+
+
+const APPCONTAINER_PROFILE = "KernelAxiom.Execution.v1";
+
+/** Windows execution always goes through the native AppContainer launcher; missing helpers fail closed. */
+async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string>, taskToken?: string): Promise<RunResult> {
+  const helper = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "kernel-appcontainer.exe");
+  if (!fs.existsSync(helper)) throw new Error("Windows AppContainer launcher is missing. Isolated execution is unavailable; rebuild the desktop app.");
+  const stage = await stageWorkspace(cwd);
+  const executable = args ? cmd : (process.env.ComSpec || path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"));
+  const childArgs = args ?? ["/d", "/s", "/c", cmd];
+  const safeTimeout = Math.max(1, Math.min(300_000, Math.floor(timeout)));
+
+  return new Promise((resolve) => {
+    const p = spawn(helper, ["--run", APPCONTAINER_PROFILE, stage.root, String(safeTimeout), executable, ...childArgs], {
+      cwd: stage.root, windowsHide: true, env: executionEnvironment(extraEnv), stdio: ["ignore", "pipe", "pipe"],
+    });
+    activeProcesses.add(p);
+    if (taskToken) {
+      const owned = taskProcesses.get(taskToken) ?? new Set<ChildProcess>();
+      owned.add(p);
+      taskProcesses.set(taskToken, owned);
+    }
+    let stdout = "", stderr = "", timedOut = false, settled = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (p.pid) terminateProcessTree(p.pid, p);
+      else p.kill("SIGKILL");
+    }, safeTimeout + 5_000);
+    timer.unref();
+
+    const finish = async (code: number | null, error?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeProcesses.delete(p);
+      if (taskToken) {
+        const owned = taskProcesses.get(taskToken);
+        owned?.delete(p);
+        if (owned?.size === 0) taskProcesses.delete(taskToken);
+      }
+      let syncNote = "";
+      try {
+        const result = await stage.syncBack();
+        if (result.conflicts) syncNote = "\n" + result.conflicts + " workspace change(s) were not copied back because the original files changed concurrently.";
+      } catch (syncError) {
+        syncNote = "\nWorkspace changes could not be synchronized: " + String(syncError);
+      } finally {
+        await stage.dispose().catch(() => undefined);
+      }
+      const helperTimedOut = code === 124;
+      resolve({
+        stdout,
+        stderr: (error ? String(error) : stderr) + (timedOut || helperTimedOut ? "\nProcess timed out after " + safeTimeout + " ms." : "") + syncNote,
+        code: timedOut || helperTimedOut || !!error ? -1 : code ?? -1,
+      });
+    };
+    p.stdout?.on("data", (chunk: Buffer) => { stdout = appendBounded(stdout, chunk, OUTPUT_LIMITS.stdout); });
+    p.stderr?.on("data", (chunk: Buffer) => { stderr = appendBounded(stderr, chunk, OUTPUT_LIMITS.stderr); });
+    p.on("close", (code) => { void finish(code); });
+    p.on("error", (error) => { void finish(-1, error); });
+  });
+}
+
+export function runProcess(cmd: string, args: string[] | null, cwd: string, timeout: number, extraEnv: Record<string, string> = {}, taskToken?: string): Promise<RunResult> {
+  if (process.platform === "win32") return runWindowsIsolatedProcess(cmd, args, cwd, timeout, extraEnv, taskToken);
+  return runSpawnedProcess(cmd, args, cwd, timeout, extraEnv, taskToken);
 }
 
 export const workspaceApi = (getRoot: () => string | null) => ({
