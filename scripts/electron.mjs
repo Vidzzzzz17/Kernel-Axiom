@@ -4,7 +4,7 @@
 //   node scripts/electron.mjs build     -> SPA web build + compile + electron-builder (win x64)
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 
 const mode = process.argv[2] ?? "compile";
 const run = (cmd, args, env = {}) => {
@@ -12,7 +12,10 @@ const run = (cmd, args, env = {}) => {
   if (r.status !== 0) process.exit(r.status ?? 1);
 };
 
-if (process.platform === "win32" && !existsSync("build/kernel-appcontainer.exe")) {
+const nativeBinary = "build/kernel-appcontainer.exe";
+const nativeSource = "electron/native/appcontainer_launcher.cpp";
+const nativeNeedsBuild = !existsSync(nativeBinary) || statSync(nativeSource).mtimeMs > statSync(nativeBinary).mtimeMs;
+if (process.platform === "win32" && nativeNeedsBuild) {
   run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-appcontainer.ps1"]);
 }
 
