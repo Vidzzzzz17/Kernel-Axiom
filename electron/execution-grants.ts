@@ -8,7 +8,7 @@ export class ExecutionGrantStore {
   private readonly grants = new Map<string, Grant>();
 
   issue(taskId: string, capability: ExecutionCapability, ttlMs = 30_000): string {
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(taskId)) throw new Error("Invalid task identifier.");
+    if (typeof taskId !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(taskId)) throw new Error("Invalid task identifier.");
     if (capability !== "process.execute-code" && capability !== "process.execute-command") throw new Error("Invalid execution capability.");
     const ttl = Math.max(1, Math.min(30_000, Math.floor(ttlMs)));
     const id = randomUUID();
@@ -17,6 +17,7 @@ export class ExecutionGrantStore {
   }
 
   consume(id: string, taskId: string, capability: ExecutionCapability): boolean {
+    if (typeof id !== "string" || typeof taskId !== "string") return false;
     const grant = this.grants.get(id);
     if (!grant) return false;
     this.grants.delete(id);
