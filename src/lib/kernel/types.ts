@@ -57,6 +57,16 @@ export interface MemoryNote {
   updatedAt: number;
 }
 
+export interface AgentActionRecord {
+  id: string;
+  runId: string;
+  toolName: string;
+  status: "pending" | "completed" | "uncertain";
+  result?: string;
+  createdAt: number;
+  completedAt?: number;
+}
+
 export interface AgentTraceRecord {
   id: string;
   runId: string;
