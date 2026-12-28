@@ -161,16 +161,16 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer, runId
     st.finish(s, { title: "Adjusted to your note" });
   }
 
-  emit({ type: "status", orb: "writing-code", label: "Running code" });
+  emit({ type: "status", orb: "thinking", label: "Preparing example" });
   const code = `# verify.py\nsources = ["source-1", "source-2", "source-3"]\nfor s in sources:\n    print(s, "ok")\n`;
-  emit({ type: "workspace", patch: { code, status: "Running code" } });
-  const run = st.start("Running code in sandbox", "verify.py");
+  emit({ type: "workspace", patch: { code, status: "Example only · not executed" } });
+  const run = st.start("Preparing an example (not executed)", "Demo mode does not execute code.");
   await sleep(1500, signal);
-  st.finish(run, { title: "Ran code in sandbox" });
+  st.finish(run, { title: "Prepared an illustrative example" });
 
   emit({ type: "status", orb: "speaking", label: "Writing" });
   await streamText(
-    `I went through three sources and checked the findings with a short script. Saving the summary writes a file, so I need your approval first.`,
+    `Demo mode simulated three sources and prepared an illustrative snippet; it did not perform live research or execute code. Saving the sample summary writes a file, so I need your approval first.`,
     emit,
     signal,
   );
