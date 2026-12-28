@@ -422,7 +422,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       case "fetch_url": {
         const url = s(a["url"]);
         emit({ type: "status", orb: "searching", label: "Browsing" });
-        emit({ type: "workspace", patch: { url: url.replace(/^https?:\\/\\//, ""), status: "Reading", readingLine: -1 } });
+        emit({ type: "workspace", patch: { url: url.replace(/^https?:\/\//, ""), status: "Reading", readingLine: -1 } });
         const step = st.start("Reading a page", url.replace(/^https?:\\/\\//, "").slice(0, 60));
         let line = 0;
         const t = setInterval(() => emit({ type: "workspace", patch: { readingLine: (line += 2) % 10 } }), 260);
