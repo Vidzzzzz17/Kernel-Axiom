@@ -3,6 +3,8 @@ import type { AgentActionRecord } from "./types";
 export interface AgentActionLedger {
   get(id: string): Promise<AgentActionRecord | undefined>;
   add(record: AgentActionRecord): Promise<unknown>;
+  /** Atomically claim the run before starting a side effect; false means another unresolved action owns it. */
+  claim(record: AgentActionRecord): Promise<boolean>;
   put(record: AgentActionRecord): Promise<unknown>;
   listForRun(runId: string): Promise<AgentActionRecord[]>;
 }
@@ -61,18 +63,15 @@ export async function runActionOnce(
     const existing = await ledger.get(id);
     if (existing?.status === "completed") return existing.result ?? "Action already completed; cached result unavailable.";
     if (existing) return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
-    const unresolved = (await ledger.listForRun(runId)).find((row) => row.status === "pending" || row.status === "uncertain");
-    if (unresolved) return `A prior ${unresolved.toolName} action has an unresolved outcome. No further side effects are allowed in this recovery run; inspect current state and ask the user to start a new task if another attempt is needed.`;
     const record: AgentActionRecord = { id, runId, toolName, status: "pending", createdAt: Date.now() };
-    try {
-      await ledger.add(record);
-    } catch (error) {
-      // IndexedDB add is an atomic unique-key claim. If another recovery attempt
-      // won the race, read its state rather than executing the side effect twice.
+    // The database implementation performs the unresolved-run check and insert
+    // in one read/write transaction. This protects separate renderer instances,
+    // not just calls serialized by the in-memory lock above.
+    if (!(await ledger.claim(record))) {
       const raced = await ledger.get(id);
-      if (!raced) throw error;
-      if (raced.status === "completed") return raced.result ?? "Action already completed; cached result unavailable.";
-      return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
+      if (raced?.status === "completed") return raced.result ?? "Action already completed; cached result unavailable.";
+      const unresolved = (await ledger.listForRun(runId)).find((row) => row.status === "pending" || row.status === "uncertain");
+      return `A prior ${unresolved?.toolName ?? toolName} action has an unresolved outcome. No further side effects are allowed in this recovery run; inspect current state and ask the user to start a new task if another attempt is needed.`;
     }
     try {
       const result = await execute();
