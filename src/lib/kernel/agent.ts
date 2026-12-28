@@ -8,6 +8,8 @@ import { runActionOnce } from "./agent-idempotency";
 export interface RunAgentInput {
   /** Internal durable identifier used to deduplicate side effects within this run. */
   runId?: string;
+  /** Owning chat task, used to surface interrupted runs in that conversation. */
+  taskId?: string;
   prompt: string;
   history: ChatMessage[];
   settings: Settings;
@@ -22,10 +24,10 @@ export interface RunAgentInput {
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
-  const runId = uid();
+  const runId = input.runId ?? uid();
   let traceQueue: Promise<void> = Promise.resolve();
   const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
-    const row: AgentTraceRecord = { ...entry, id: uid(), runId, createdAt: Date.now() };
+    const row: AgentTraceRecord = { ...entry, id: uid(), runId, ...(input.taskId ? { taskId: input.taskId } : {}), createdAt: Date.now() };
     traceQueue = traceQueue.then(async () => {
       await db.agentTrace.put(row);
       const count = await db.agentTrace.count();
