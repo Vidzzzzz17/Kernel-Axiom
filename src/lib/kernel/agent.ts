@@ -299,13 +299,14 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     { role: "user", content: prompt },
   ];
 
+  const shareNative = navigator.share;
   const deviceAdapter = createAgentDeviceAdapter({
     signal,
     approve,
     grants,
     open: (url) => { window.open(url, "_blank", "noopener"); },
     clipboard: navigator.clipboard,
-    ...(navigator.share ? { share: (data: { title: string; text: string }) => navigator.share(data) } : {}),
+    ...(shareNative ? { share: (data: { title: string; text: string }) => shareNative(data) } : {}),
     notify: async (title, body) => {
       if (typeof Notification === "undefined") return false;
       const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;

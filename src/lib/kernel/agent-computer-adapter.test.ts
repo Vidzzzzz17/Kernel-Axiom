@@ -45,7 +45,7 @@ describe("agent computer adapter", () => {
     const inspected = await adapter.execute("computer_inspect", { windowId: "123" });
     expect(computer.execute).toHaveBeenNthCalledWith(1, { action: "inspect", windowId: "123" });
     expect(approve).toHaveBeenCalledTimes(1);
-    expect(approve.mock.calls[0]?.[0].title).toBe("Inspect Windows apps");
+    expect(approve.mock.calls[0]?.[0]?.title).toBe("Inspect Windows apps");
 
     await adapter.execute("computer_click", {
       snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
