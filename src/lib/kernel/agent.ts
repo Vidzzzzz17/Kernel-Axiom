@@ -17,6 +17,10 @@ export interface RunAgentInput {
   requestApproval: (req: ApprovalRequest) => Promise<boolean>;
   /** Returns and clears any "steer while it works" notes typed by the user. */
   takeSteer: () => string[];
+  /** Optional task ID for multi-task plan execution. */
+  taskId?: string | undefined;
+  /** Optional run ID for recovery/resumption. */
+  runId?: string | undefined;
 }
 
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */

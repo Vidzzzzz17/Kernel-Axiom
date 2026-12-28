@@ -1,8 +1,8 @@
 /**
- * End-to-end adapter validation.
+ * End-to-end adapter validation — updated for noca-skydive agent architecture.
  *
- * Covers approval flow, grant expiry, idempotency and cross-adapter
- * consistency for the workspace, computer and web adapters.
+ * The noca-skydive agent uses: plan({tasks}) → tool calls → complete_task / fail_task.
+ * Tests cover approval flow, grant expiry, idempotency and cross-adapter consistency.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAgent } from "../lib/kernel/agent";
@@ -18,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   status: vi.fn(),
   writeMemory: vi.fn(),
-  memoryToArray: vi.fn(async () => [] as { path: string; content: string }[]),
   fetch: vi.fn(),
 }));
 
@@ -33,7 +32,7 @@ vi.mock("../lib/kernel/db", () => ({
   db: {
     memory: {
       where: () => ({
-        startsWith: () => ({ toArray: mocks.memoryToArray }),
+        startsWith: () => ({ toArray: async () => [] }),
         equals: () => ({ first: async () => null }),
       }),
       toArray: async () => [],
@@ -55,56 +54,28 @@ const BASE_SETTINGS: Settings = {
   model: "test",
 };
 
-/** Build a tool_calls response from streamChat. */
+const planCall = (taskId = "t1", title = "do it") => ({
+  text: "",
+  toolCalls: [{ id: "plan-1", type: "function" as const, function: { name: "plan", arguments: JSON.stringify({ tasks: [{ id: taskId, title }] }) } }],
+});
+
+const completeCall = () => ({
+  text: "",
+  toolCalls: [{ id: "complete-1", type: "function" as const, function: { name: "complete_task", arguments: JSON.stringify({ summary: "done.", verification: "confirmed." }) } }],
+});
+
 function toolCallReply(name: string, args: Record<string, unknown> = {}) {
   return {
     text: "",
-    toolCalls: [
-      {
-        id: `call-${name}`,
-        type: "function" as const,
-        function: { name, arguments: JSON.stringify(args) },
-      },
-    ],
+    toolCalls: [{ id: `call-${name}`, type: "function" as const, function: { name, arguments: JSON.stringify(args) } }],
   };
 }
 
 const textReply = (text = "Done.") => ({ text, toolCalls: [] });
 
-/** Collect all emitted AgentEvents from a run. */
-async function collectEvents(
-  overrideStreamChat: Array<ReturnType<typeof toolCallReply | typeof textReply>>,
-  requestApproval = vi.fn(async () => true),
-  signal = new AbortController().signal,
-  prompt = "test task",
-): Promise<{ events: AgentEvent[]; approvals: ApprovalRecord[] }> {
-  let callIdx = 0;
-  mocks.streamChat.mockImplementation(async () => {
-    return overrideStreamChat[callIdx++] ?? textReply("Done.");
-  });
-
-  const events: AgentEvent[] = [];
-  const approvals: ApprovalRecord[] = [];
-
-  await runAgent({
-    settings: BASE_SETTINGS,
-    signal,
-    requestApproval,
-    prompt,
-    history: [],
-    emit: (e) => {
-      events.push(e);
-      if (e.type === "approval-result") approvals.push(e.record);
-    },
-    takeSteer: () => [],
-  });
-
-  return { events, approvals };
-}
-
-/** Fake workspace bridge with a simple in-memory store. */
-function makeWorkspaceBridge(files: Record<string, string> = {}) {
-  const store = { ...files };
+/** Make a fake workspace bridge with an in-memory file store. */
+function makeWorkspaceBridge() {
+  const store: Record<string, string> = {};
   return {
     workspace: {
       choose: vi.fn(async () => "/fake/workspace"),
@@ -113,40 +84,55 @@ function makeWorkspaceBridge(files: Record<string, string> = {}) {
       writeFile: vi.fn(async (p: string, c: string) => { store[p] = c; }),
       runCode: vi.fn(async () => ({ stdout: "", stderr: "", code: 0 })),
       runCommand: vi.fn(async () => ({ stdout: "cmd-output", stderr: "", code: 0 })),
-      listFiles: vi.fn(async () => []),
+      listFiles: vi.fn(async () => [] as { name: string; dir: boolean }[]),
     },
-    computer: {
-      status: mocks.status,
-      stop: mocks.stop,
-      execute: mocks.execute,
-    },
-    getStore: () => store,
+    computer: { status: mocks.status, stop: mocks.stop, execute: mocks.execute },
+    store,
   };
+}
+
+/** Run the agent and collect events. */
+async function runAndCollect(
+  replies: Array<{ text: string; toolCalls: { id: string; type: "function"; function: { name: string; arguments: string } }[] }>,
+  requestApproval = vi.fn(async () => true),
+  signal = new AbortController().signal,
+  prompt = "test",
+): Promise<{ events: AgentEvent[]; approvals: ApprovalRecord[] }> {
+  let idx = 0;
+  mocks.streamChat.mockImplementation(async () => replies[idx++] ?? textReply());
+  const events: AgentEvent[] = [];
+  const approvals: ApprovalRecord[] = [];
+  await runAgent({
+    settings: BASE_SETTINGS,
+    signal,
+    requestApproval,
+    prompt,
+    history: [],
+    emit: (e) => { events.push(e); if (e.type === "approval-result") approvals.push(e.record); },
+    takeSteer: () => [],
+  });
+  return { events, approvals };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
   mocks.stop.mockResolvedValue({ supported: true, enabled: false, busy: false });
-  // Default: no network fetch (overridden per test)
   global.fetch = mocks.fetch as unknown as typeof fetch;
   const bridge = makeWorkspaceBridge();
-  Object.defineProperty(window, "kernel", {
-    configurable: true,
-    value: bridge,
-  });
+  Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 });
 
 /* ------------------------------------------------------------------ */
-/* 1. Approval flow: granted                                           */
+/* 1. Approval granted                                                  */
 /* ------------------------------------------------------------------ */
 describe("approval flow", () => {
-  it("1. granted: tool executes and record.decision = 'allowed'", async () => {
+  it("1. granted: tool executes and decision = 'allowed'", async () => {
     const bridge = makeWorkspaceBridge();
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
-    const { approvals } = await collectEvents(
-      [toolCallReply("write_file", { path: "out.txt", content: "hello" }), textReply()],
+    const { approvals } = await runAndCollect(
+      [planCall(), toolCallReply("write_file", { path: "out.txt", content: "hello" }), completeCall(), textReply()],
       vi.fn(async () => true),
     );
 
@@ -155,15 +141,13 @@ describe("approval flow", () => {
     expect(bridge.workspace.writeFile).toHaveBeenCalledWith("out.txt", "hello");
   });
 
-  /* ---------------------------------------------------------------- */
-  /* 2. Approval flow: denied                                         */
-  /* ---------------------------------------------------------------- */
-  it("2. denied: tool skipped and record.decision = 'denied'", async () => {
+  /* 2. Denied */
+  it("2. denied: tool skipped and decision = 'denied'", async () => {
     const bridge = makeWorkspaceBridge();
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
-    const { approvals } = await collectEvents(
-      [toolCallReply("write_file", { path: "out.txt", content: "hello" }), textReply()],
+    const { approvals } = await runAndCollect(
+      [planCall(), toolCallReply("write_file", { path: "out.txt", content: "hello" }), completeCall(), textReply()],
       vi.fn(async () => false),
     );
 
@@ -172,26 +156,21 @@ describe("approval flow", () => {
     expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
   });
 
-  /* ---------------------------------------------------------------- */
-  /* 3. Abort mid-approval                                            */
-  /* ---------------------------------------------------------------- */
-  it("3. abort during approval: AbortError thrown, write not committed", async () => {
+  /* 3. Abort mid-approval */
+  it("3. abort during approval: AbortError, write not committed", async () => {
     const controller = new AbortController();
     const bridge = makeWorkspaceBridge();
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
-    mocks.streamChat.mockResolvedValue(
-      toolCallReply("write_file", { path: "out.txt", content: "x" }),
-    );
+    mocks.streamChat
+      .mockResolvedValueOnce(planCall())
+      .mockResolvedValue(toolCallReply("write_file", { path: "out.txt", content: "x" }));
 
     await expect(
       runAgent({
         settings: BASE_SETTINGS,
         signal: controller.signal,
-        requestApproval: vi.fn(async () => {
-          controller.abort();
-          return true;
-        }),
+        requestApproval: vi.fn(async () => { controller.abort(); return true; }),
         prompt: "write a file",
         history: [],
         emit: vi.fn(),
@@ -211,10 +190,11 @@ describe("grant expiry", () => {
     const bridge = makeWorkspaceBridge();
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
-    // Two back-to-back write_file calls.
     mocks.streamChat
+      .mockResolvedValueOnce(planCall())
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "a.txt", content: "A" }))
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "b.txt", content: "B" }))
+      .mockResolvedValueOnce(completeCall())
       .mockResolvedValue(textReply());
 
     const requestApproval = vi.fn(async () => true);
@@ -228,37 +208,36 @@ describe("grant expiry", () => {
       takeSteer: () => [],
     });
 
-    // Each write_file is a separate approval request.
     expect(requestApproval).toHaveBeenCalledTimes(2);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 5. Idempotency                                                      */
+/* 6–7. Idempotency                                                    */
 /* ------------------------------------------------------------------ */
 describe("idempotency", () => {
-  it("6. writing same file twice succeeds both times (no overwrite error)", async () => {
+  it("6. writing same file twice succeeds both times", async () => {
     const bridge = makeWorkspaceBridge();
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
     mocks.streamChat
+      .mockResolvedValueOnce(planCall())
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "x.txt", content: "same" }))
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "x.txt", content: "same" }))
+      .mockResolvedValueOnce(completeCall())
       .mockResolvedValue(textReply());
 
-    const requestApproval = vi.fn(async () => true);
     const events: AgentEvent[] = [];
     await runAgent({
       settings: BASE_SETTINGS,
       signal: new AbortController().signal,
-      requestApproval,
+      requestApproval: vi.fn(async () => true),
       prompt: "write x.txt twice",
       history: [],
       emit: (e) => events.push(e),
       takeSteer: () => [],
     });
 
-    // Both writes should succeed (no failed steps).
     const failedSteps = events
       .filter((e): e is Extract<AgentEvent, { type: "step" }> => e.type === "step")
       .filter((e) => (e.step as Step).status === "failed");
@@ -266,15 +245,17 @@ describe("idempotency", () => {
     expect(bridge.workspace.writeFile).toHaveBeenCalledTimes(2);
   });
 
-  it("7. two web_search calls both reach the network (no silent cache)", async () => {
+  it("7. two web_search calls both reach the network", async () => {
     mocks.fetch.mockResolvedValue({
       ok: true,
-      json: async () => ({ text: "result 1\nresult 2", urls: ["http://a.com"] }),
+      json: async () => ({ text: "result", urls: ["http://a.com"] }),
     });
 
     mocks.streamChat
+      .mockResolvedValueOnce(planCall())
       .mockResolvedValueOnce(toolCallReply("web_search", { query: "TypeScript" }))
       .mockResolvedValueOnce(toolCallReply("web_search", { query: "TypeScript" }))
+      .mockResolvedValueOnce(completeCall())
       .mockResolvedValue(textReply());
 
     await runAgent({
@@ -287,19 +268,18 @@ describe("idempotency", () => {
       takeSteer: () => [],
     });
 
-    // fetch should be called twice — no silent deduplication.
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 8. Cross-adapter: web_search -> fetch_url -> write_file            */
+/* 8. Cross-adapter: web_search + fetch_url + write_file              */
 /* ------------------------------------------------------------------ */
 describe("cross-adapter integration", () => {
   it("8. web_search and fetch_url need no approval; write_file does", async () => {
     mocks.fetch.mockImplementation(async (url: string) => {
       if (String(url).includes("/search"))
-        return { ok: true, json: async () => ({ text: "found it", urls: ["http://example.com"] }) };
+        return { ok: true, json: async () => ({ text: "found", urls: ["http://example.com"] }) };
       return { ok: true, json: async () => ({ title: "Example", text: "page content" }) };
     });
 
@@ -307,9 +287,11 @@ describe("cross-adapter integration", () => {
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
     mocks.streamChat
+      .mockResolvedValueOnce(planCall())
       .mockResolvedValueOnce(toolCallReply("web_search", { query: "test" }))
       .mockResolvedValueOnce(toolCallReply("fetch_url", { url: "http://example.com" }))
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "result.txt", content: "page content" }))
+      .mockResolvedValueOnce(completeCall())
       .mockResolvedValue(textReply());
 
     const requestApproval = vi.fn(async () => true);
@@ -323,31 +305,29 @@ describe("cross-adapter integration", () => {
       takeSteer: () => [],
     });
 
-    // Only write_file needs approval.
     expect(requestApproval).toHaveBeenCalledTimes(1);
-    expect(requestApproval.mock.calls[0]![0].kind).toBe("write-file");
+    const firstCall = requestApproval.mock.calls[0] as [{ kind: string }] | undefined;
+    expect(firstCall?.[0]?.kind).toBe("write-file");
   });
 
-  /* ---------------------------------------------------------------- */
-  /* 10. remember -> list_files -> read_file consistency              */
-  /* ---------------------------------------------------------------- */
-  it("10. remember saves a fact that is then retrievable via list_files pattern", async () => {
+  /* 10. remember saves a fact */
+  it("10. remember saves a fact that is then retrievable via writeMemory", async () => {
     mocks.streamChat
+      .mockResolvedValueOnce(planCall())
       .mockResolvedValueOnce(toolCallReply("remember", { key: "user-name", fact: "Alice" }))
+      .mockResolvedValueOnce(completeCall())
       .mockResolvedValue(textReply());
 
-    const requestApproval = vi.fn(async () => true);
     await runAgent({
       settings: BASE_SETTINGS,
       signal: new AbortController().signal,
-      requestApproval,
+      requestApproval: vi.fn(async () => true),
       prompt: "remember my name is Alice",
       history: [],
       emit: vi.fn(),
       takeSteer: () => [],
     });
 
-    // writeMemory should have been called with the fact.
     expect(mocks.writeMemory).toHaveBeenCalledWith(
       expect.stringMatching(/^memory\//),
       "Alice",
@@ -356,20 +336,13 @@ describe("cross-adapter integration", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* 11-12. Assessor integration                                        */
+/* 11–12. Assessor integration                                        */
 /* ------------------------------------------------------------------ */
 describe("assessor integration", () => {
   it("11. assessor detects success=false when write confirmed but read empty", async () => {
-    // We test the assessor directly since the agent needs assessor.ts from feat/semantic-assessor.
-    // Import it dynamically so the test gracefully skips if the file doesn't exist yet.
     let assessOutcome: typeof import("../lib/kernel/assessor").assessOutcome | undefined;
-    try {
-      const mod = await import("../lib/kernel/assessor");
-      assessOutcome = mod.assessOutcome;
-    } catch {
-      // assessor.ts not yet present on this branch — skip.
-      return;
-    }
+    try { const mod = await import("../lib/kernel/assessor"); assessOutcome = mod.assessOutcome; }
+    catch { return; }
 
     const result = assessOutcome!(
       "write and verify file",
@@ -385,17 +358,13 @@ describe("assessor integration", () => {
 
   it("12. assessor marks success=false when search returns 0 sources", async () => {
     let assessOutcome: typeof import("../lib/kernel/assessor").assessOutcome | undefined;
-    try {
-      const mod = await import("../lib/kernel/assessor");
-      assessOutcome = mod.assessOutcome;
-    } catch {
-      return;
-    }
+    try { const mod = await import("../lib/kernel/assessor"); assessOutcome = mod.assessOutcome; }
+    catch { return; }
 
     const result = assessOutcome!(
       "search for something",
-      [{ id: "s1", title: "Searched the web · 0 sources", status: "done", startedAt: 0, endedAt: 1 }],
-      ["Searched the web · 0 sources"],
+      [{ id: "s1", title: "Searched · 0 sources", status: "done", startedAt: 0, endedAt: 1 }],
+      ["No results."],
     );
     expect(result.success).toBe(false);
   });

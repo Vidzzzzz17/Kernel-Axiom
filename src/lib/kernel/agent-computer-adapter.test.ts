@@ -15,6 +15,7 @@ function setup() {
         : { action: a.action, ok: true };
     }),
     onStopped: vi.fn(),
+    onSteer: vi.fn(() => () => undefined),
   };
   const approve = vi.fn<(request: Omit<ApprovalRequest, "id">) => Promise<boolean>>(async () => true);
   const controller = new AbortController();

@@ -1,4 +1,5 @@
 import type { PlanStepAction, PlanStepTransition } from "./agent-planner";
+export { MAX_AGENT_PLAN_STEPS, validateAgentPlan } from "./agent-planner";
 
 export const MAX_PLAN_STEP_ATTEMPTS = 3;
 

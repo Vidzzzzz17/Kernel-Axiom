@@ -33,6 +33,7 @@ export interface Step {
   status: StepStatus;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
+  attempts?: number | undefined;
 }
 
 export interface ApprovalRequest {
@@ -69,6 +70,29 @@ export interface MemoryNote {
   path: string;
   content: string;
   updatedAt: number;
+}
+
+export interface AgentActionRecord {
+  id: string;
+  runId: string;
+  toolName: string;
+  status: "pending" | "completed" | "uncertain";
+  result?: string | undefined;
+  createdAt: number;
+  completedAt?: number | undefined;
+}
+
+export interface AgentTraceRecord {
+  id: string;
+  runId: string;
+  taskId?: string | undefined;
+  createdAt: number;
+  kind: "run" | "status" | "step" | "approval";
+  status?: "started" | "completed" | "failed" | "cancelled" | undefined;
+  orb?: OrbState | undefined;
+  label?: string | undefined;
+  step?: Step | undefined;
+  approval?: { id: string; kind: ApprovalRequest["kind"]; title: string; decision: ApprovalRecord["decision"] } | undefined;
 }
 
 export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama";
