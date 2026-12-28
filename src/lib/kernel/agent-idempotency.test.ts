@@ -6,10 +6,6 @@ function ledger() {
   const rows = new Map<string, AgentActionRecord>();
   const store: AgentActionLedger = {
     get: async (id) => rows.get(id),
-    add: async (row) => {
-      if (rows.has(row.id)) throw new Error("ConstraintError");
-      rows.set(row.id, row);
-    },
     claim: async (row) => {
       const unresolved = [...rows.values()].some((item) => item.runId === row.runId && (item.status === "pending" || item.status === "uncertain"));
       if (unresolved || rows.has(row.id)) return false;
