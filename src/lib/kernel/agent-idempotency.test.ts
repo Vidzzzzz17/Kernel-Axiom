@@ -89,18 +89,21 @@ describe("agent side-effect idempotency", () => {
 
   it("serializes different concurrent side effects so an unresolved action blocks the next one", async () => {
     const { store } = ledger();
-    let finishFirst!: (value: string) => void;
-    const firstExecution = vi.fn(() => new Promise<string>((resolve) => { finishFirst = resolve; }));
+    let markStarted!: () => void;
+    let failFirst!: (error: Error) => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const firstExecution = vi.fn(() => new Promise<string>((_resolve, reject) => {
+      failFirst = reject;
+      markStarted();
+    }));
     const secondExecution = vi.fn(async () => "copied");
     const first = runActionOnce(store, "shared-run", "write_file", { path: "a", content: "x" }, firstExecution);
-    // Let the first action claim its durable pending record before queuing the second.
-    await Promise.resolve();
-    await Promise.resolve();
+    await started;
     const second = runActionOnce(store, "shared-run", "copy_to_clipboard", { text: "y" }, secondExecution);
-    finishFirst("written");
-    expect(await first).toBe("written");
-    expect(await second).toBe("copied");
+    failFirst(new Error("interrupted"));
+    await expect(first).rejects.toThrow("interrupted");
+    expect(await second).toContain("No further side effects");
     expect(firstExecution).toHaveBeenCalledOnce();
-    expect(secondExecution).toHaveBeenCalledOnce();
+    expect(secondExecution).not.toHaveBeenCalled();
   });
 });
