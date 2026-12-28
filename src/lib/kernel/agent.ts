@@ -387,6 +387,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           const failed = result.startsWith("Error:");
           st.finish(step, { title: failed ? "Couldn't read page" : "Read a page", detail: title || step.detail, status: failed ? "failed" : "done" });
           return result;
+        } catch (error) {
+          st.finish(step, { title: "Couldn't read page", status: "failed" });
+          throw error;
         } finally {
           clearInterval(t);
         }
