@@ -26,9 +26,9 @@ describe("interrupted agent run recovery", () => {
     expect(findInterruptedAgentRuns(traces, [])[0]?.steps[0]?.status).toBe("done");
   });
 
-  it("does not surface a completed or explicitly cancelled run", () => {
+  it("does not surface completed runs but allows explicit recovery of stopped runs", () => {
     expect(findInterruptedAgentRuns([run("started", 10), run("completed", 20)], [])).toHaveLength(0);
-    expect(findInterruptedAgentRuns([run("started", 10), run("cancelled", 20)], [])).toHaveLength(0);
+    expect(findInterruptedAgentRuns([run("started", 10), run("cancelled", 20)], [])[0]).toMatchObject({ reason: "stopped" });
   });
 
   it("returns unresolved action states without suggesting automatic replay", () => {
