@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_AGENT_PLAN_STEPS, MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, transitionPlanStep, validateAgentPlan } from "./agent-runtime";
+import { MAX_AGENT_PLAN_STEPS, MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, transitionPlanStep, validateAgentPlan, validateStepAssessment } from "./agent-runtime";
 import type { Step } from "./types";
 
 const plan = (): Step[] => [
@@ -61,5 +61,10 @@ describe("agent runtime policy", () => {
     expect(toolRequiresComputerAssessment("write_file", true)).toBe(true);
     expect(toolRequiresComputerAssessment("computer_inspect", true)).toBe(false);
     expect(toolRequiresComputerAssessment("computer_click", false)).toBe(false);
+  });
+  it("requires bounded concrete evidence for semantic outcome assessment", () => {
+    expect(validateStepAssessment("")).toMatchObject({ ok: false });
+    expect(validateStepAssessment("The saved file exists and matches the requested content.")).toMatchObject({ ok: true });
+    expect(validateStepAssessment("x".repeat(1001))).toMatchObject({ ok: false });
   });
 });
