@@ -1,5 +1,6 @@
 import type { ApprovalRequest } from "./types";
 import type { KernelBridge } from "./bridge";
+import type { AgentTaskGrantStore } from "./agent-grants";
 
 export type ComputerToolName = "computer_inspect" | "computer_click" | "computer_type" | "computer_key" | "computer_scroll";
 export type ComputerArgs = Record<string, unknown>;
@@ -7,6 +8,7 @@ export type ComputerArgs = Record<string, unknown>;
 export interface AgentComputerAdapterOptions {
   computer: NonNullable<KernelBridge["computer"]>;
   signal: AbortSignal;
+  grants: AgentTaskGrantStore;
   approve: (request: Omit<ApprovalRequest, "id">) => Promise<boolean>;
   provider: string;
   model: string;
@@ -72,6 +74,10 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
       latestSnapshotId = null;
       throw new Error("The user denied this computer action.");
     }
+
+    const grantResource = "computer:" + actionName;
+    const grant = options.grants.issue(grantResource);
+    if (!options.grants.consume(grant, grantResource)) throw new Error("The task grant expired or was revoked.");
 
     // Approval may take time. Recheck session revocation immediately before IPC.
     await assertSession();
