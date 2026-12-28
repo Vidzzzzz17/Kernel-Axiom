@@ -3,6 +3,7 @@ import { streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { createAgentWebAdapter } from "./agent-web-adapter";
 import { createAgentWorkspaceAdapter } from "./agent-workspace-adapter";
 import { createAgentComputerAdapter, type ComputerToolName } from "./agent-computer-adapter";
+import { createAgentDeviceAdapter } from "./agent-device-adapter";
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
@@ -284,6 +285,21 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return ok;
   };
 
+  const deviceAdapter = createAgentDeviceAdapter({
+    signal,
+    approve,
+    open: (url) => { window.open(url, "_blank", "noopener"); },
+    clipboard: navigator.clipboard,
+    share: navigator.share ? (data) => navigator.share(data) : undefined,
+    notify: async (title, body) => {
+      if (typeof Notification === "undefined") return false;
+      const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== "granted") return false;
+      new Notification(title, { body, icon: "/icon-192.png" });
+      return true;
+    },
+  });
+
   const computer = window.kernel?.computer;
   const computerAdapter = computer ? createAgentComputerAdapter({
     computer,
@@ -420,44 +436,22 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         }
       }
       case "open_url": {
-        const url = s(a["url"]);
-        if (!/^(https?:|tel:|mailto:|sms:|geo:)/i.test(url)) return "Only http(s), tel, mailto, sms and geo links can be opened.";
-        if (!(await approve({ kind: "send-data", title: "Open on your device", preview: `${url}\n\n${s(a["reason"])}` }))) return "The user declined.";
-        const step = st.start("Opened on your device", url.slice(0, 60));
-        window.open(url, "_blank", "noopener");
-        st.finish(step);
-        return "Opened.";
+        const result = await deviceAdapter.openUrl(s(a["url"]), s(a["reason"]));
+        if (result === "Opened.") st.finish(st.start("Opened on your device", s(a["url"]).slice(0, 60)));
+        return result;
       }
       case "copy_to_clipboard": {
-        try {
-          await navigator.clipboard.writeText(s(a["text"]));
-          st.finish(st.start("Copied to clipboard", s(a["text"]).slice(0, 60)));
-          return "Copied.";
-        } catch {
-          return "Clipboard is not available here.";
-        }
+        const result = await deviceAdapter.copy(s(a["text"]));
+        if (result === "Copied.") st.finish(st.start("Copied to clipboard", s(a["text"]).slice(0, 60)));
+        return result;
       }
       case "share": {
-        if (!(await approve({ kind: "send-data", title: "Share to another app", preview: `${s(a["title"])}\n\n${s(a["text"])}` }))) return "The user declined.";
-        if (!navigator.share) {
-          await navigator.clipboard?.writeText(s(a["text"])).catch(() => undefined);
-          return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
-        }
-        try {
-          await navigator.share({ title: s(a["title"]), text: s(a["text"]) });
-          st.finish(st.start("Shared", s(a["title"]).slice(0, 60)));
-          return "Shared.";
-        } catch {
-          return "The user cancelled sharing.";
-        }
+        const result = await deviceAdapter.share(s(a["title"]), s(a["text"]));
+        if (result === "Shared.") st.finish(st.start("Shared", s(a["title"]).slice(0, 60)));
+        return result;
       }
-      case "notify": {
-        if (typeof Notification === "undefined") return "Notifications are not supported here.";
-        const perm = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-        if (perm !== "granted") return "Notifications are blocked.";
-        new Notification(s(a["title"]), { body: s(a["body"]), icon: "/icon-192.png" });
-        return "Notified.";
-      }
+      case "notify":
+        return deviceAdapter.notify(s(a["title"]), s(a["body"]));
       case "remember": {
         const fact = s(a["fact"]);
         if (!(await approve({ kind: "send-data", title: "Remember this about you", preview: fact }))) return "The user declined.";
