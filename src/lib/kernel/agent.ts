@@ -1,6 +1,7 @@
 import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
 import { streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { createAgentWebAdapter } from "./agent-web-adapter";
+import { createAgentWorkspaceAdapter } from "./agent-workspace-adapter";
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
@@ -261,6 +262,16 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   ];
 
   const webAdapter = createAgentWebAdapter(signal);
+  const workspaceAdapter = createAgentWorkspaceAdapter({
+    desktop,
+    ensureWorkspace: async () => !!(await ensureWorkspace()),
+    listWorkspaceFiles: async (directory) => window.kernel!.workspace!.listFiles(directory),
+    readWorkspaceFile: async (path) => window.kernel!.workspace!.readFile(path),
+    writeWorkspaceFile: async (path, content) => window.kernel!.workspace!.writeFile(path, content),
+    listNotePaths: async () => (await db.memory.toArray()).map((note) => note.path),
+    readNote: async (path) => (await db.memory.where("path").equals(path).first())?.content,
+    writeNote: writeMemory,
+  });
 
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
@@ -334,11 +345,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       case "list_files": {
         emit({ type: "status", orb: "looking", label: "Looking around" });
         const step = st.start("Listing files", s(a["dir"]) || ".");
-        let out: string;
-        if (desktop && (await ensureWorkspace())) {
-          const list = await window.kernel!.workspace!.listFiles(s(a["dir"]) || ".");
-          out = list.map((f) => (f.dir ? f.name + "/" : f.name)).join("\n") || "(empty)";
-        } else out = (await db.memory.toArray()).map((m) => m.path).join("\n") || "(no notes yet)";
+        const out = await workspaceAdapter.listFiles(s(a["dir"]) || ".");
         st.finish(step, { title: "Listed files" });
         return out;
       }
@@ -348,12 +355,11 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const step = st.start("Reading a file", path);
         let out: string;
         try {
-          if (desktop && (await ensureWorkspace())) out = await window.kernel!.workspace!.readFile(path);
-          else out = (await db.memory.where("path").equals(path).first())?.content ?? `No file at ${path}`;
+          out = await workspaceAdapter.readFile(path);
           emit({ type: "workspace", patch: { code: out.slice(0, 4000), status: "Reading" } });
           st.finish(step, { title: "Read a file" });
-        } catch (e) {
-          out = `Error: ${(e as Error).message}`;
+        } catch (error) {
+          out = `Error: ${(error as Error).message}`;
           st.finish(step, { title: "Couldn't read file", status: "failed" });
         }
         return out.slice(0, 15000);
@@ -365,13 +371,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         emit({ type: "status", orb: "saving-memory", label: "Saving" });
         const step = st.start("Writing file", path);
         try {
-          if (desktop && (await ensureWorkspace())) await window.kernel!.workspace!.writeFile(path, content);
-          await writeMemory(path, content);
+          await workspaceAdapter.writeFile(path, content);
           st.finish(step, { title: "Wrote file" });
           return `Wrote ${content.length} characters to ${path}.`;
-        } catch (e) {
+        } catch (error) {
           st.finish(step, { title: "Couldn't write file", status: "failed" });
-          return `Error: ${(e as Error).message}`;
+          return `Error: ${(error as Error).message}`;
         }
       }
       case "fetch_url": {
