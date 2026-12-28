@@ -55,6 +55,7 @@ export function computerApi(scriptPath: string, ownPid: number) {
         const observedTarget = {
           ...(result.target as Record<string, unknown>),
           ...(result.visualFrame ? { visualFrame: result.visualFrame } : {}),
+          ...(typeof result.visualHash === "string" ? { visualHash: result.visualHash } : {}),
         };
         session.observe(snapshotId, observedTarget);
         return { ...result, snapshotId };

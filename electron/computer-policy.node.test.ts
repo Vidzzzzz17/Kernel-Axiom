@@ -10,15 +10,20 @@ test("visual inspection is explicit opt-in and rejects malformed flags", () => {
   assert.deepEqual(validateComputerAction({ action: "inspect" }), { action: "inspect" });
   assert.throws(() => validateComputerAction({ action: "inspect", visual: "yes" }));
 });
+test("rejects visual clicks with missing targets or low confidence", () => {
+  assert.throws(() => validateComputerAction({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "Save", confidence: "low" }));
+  assert.throws(() => validateComputerAction({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "", confidence: "high" }));
+  assert.throws(() => validateComputerAction({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "x".repeat(161), confidence: "high" }));
+});
 test("maps screenshot coordinates to physical window coordinates and enforces image bounds", () => {
-  const action = validateComputerAction({ action: "visual_click", snapshotId: id, x: 640, y: 450 });
+  const action = validateComputerAction({ action: "visual_click", snapshotId: id, x: 640, y: 450, targetDescription: "Save button", confidence: "high" });
   assert.deepEqual(mapVisualClickToWindow(action as Extract<typeof action, { action: "visual_click" }>, {
     left: 100, top: 200, right: 1380, bottom: 1100, visualFrame: { width: 1280, height: 900 },
-  }), { action: "click", snapshotId: id, x: 740, y: 650, button: "left", count: 1 });
-  assert.throws(() => mapVisualClickToWindow({ action: "visual_click", snapshotId: id, x: 1280, y: 10 }, {
+  }), { action: "click", snapshotId: id, x: 740, y: 650, button: "left", count: 1, requireVisualMatch: true, visualTarget: "Save button", visualConfidence: "high" });
+  assert.throws(() => mapVisualClickToWindow({ action: "visual_click", snapshotId: id, x: 1280, y: 10, targetDescription: "outside", confidence: "high" }, {
     left: 0, top: 0, right: 1280, bottom: 900, visualFrame: { width: 1280, height: 900 },
   }));
-  assert.throws(() => mapVisualClickToWindow({ action: "visual_click", snapshotId: id, x: 10, y: 10 }, { left: 0, top: 0, right: 10, bottom: 10 }));
+  assert.throws(() => mapVisualClickToWindow({ action: "visual_click", snapshotId: id, x: 10, y: 10, targetDescription: "target", confidence: "high" }, { left: 0, top: 0, right: 10, bottom: 10 }));
 });
 test("preserves literal user text without turning it into shell source", () => {
   const text = "नमस्ते $HOME $(calc) `quotes`\nhello";
