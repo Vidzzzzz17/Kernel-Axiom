@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { findInterruptedAgentRuns } from "./agent-recovery";
 import type { AgentActionRecord, AgentTraceRecord } from "./types";
 
-const run = (status: AgentTraceRecord["status"], createdAt: number): AgentTraceRecord => ({
+const run = (status: NonNullable<AgentTraceRecord["status"]>, createdAt: number): AgentTraceRecord => ({
   id: String(createdAt), runId: "run-1", taskId: "task-1", createdAt, kind: "run", status,
 });
 
