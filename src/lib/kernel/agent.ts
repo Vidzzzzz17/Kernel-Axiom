@@ -4,6 +4,7 @@ import { createAgentWebAdapter } from "./agent-web-adapter";
 import { createAgentWorkspaceAdapter } from "./agent-workspace-adapter";
 import { createAgentComputerAdapter, type ComputerToolName } from "./agent-computer-adapter";
 import { createAgentDeviceAdapter } from "./agent-device-adapter";
+import { createAgentMemoryAdapter } from "./agent-memory-adapter";
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
@@ -256,13 +257,6 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
   const capabilityEnvironment = { desktop, computerSessionEnabled: !!computerReady };
   const availableToolNames = new Set(listAvailableAgentToolNames(capabilityEnvironment));
-  const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
-  const messages: WireMessage[] = [
-    { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes; shell execution is disabled pending isolation"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
-    ...history.map((m) => ({ role: m.role, content: m.content }) as WireMessage),
-    { role: "user", content: prompt },
-  ];
-
   const webAdapter = createAgentWebAdapter(signal);
   const workspaceAdapter = createAgentWorkspaceAdapter({
     desktop,
@@ -284,6 +278,21 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     emit({ type: "approval-result", record: { ...full, decision: ok ? "allowed" : "denied" } });
     return ok;
   };
+
+  const memoryAdapter = createAgentMemoryAdapter({
+    list: async () => db.memory.toArray(),
+    write: writeMemory,
+    approve,
+    signal,
+    createId: uid,
+    onSaving: () => emit({ type: "status", orb: "saving-memory", label: "Remembering" }),
+  });
+  const memories = await memoryAdapter.loadContext();
+  const messages: WireMessage[] = [
+    { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes; shell execution is disabled pending isolation"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
+    ...history.map((m) => ({ role: m.role, content: m.content }) as WireMessage),
+    { role: "user", content: prompt },
+  ];
 
   const deviceAdapter = createAgentDeviceAdapter({
     signal,
@@ -454,12 +463,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         return deviceAdapter.notify(s(a["title"]), s(a["body"]));
       case "remember": {
         const fact = s(a["fact"]);
-        if (!(await approve({ kind: "send-data", title: "Remember this about you", preview: fact }))) return "The user declined.";
-        emit({ type: "status", orb: "saving-memory", label: "Remembering" });
-        await writeMemory(`memory/${s(a["key"]).replace(/[^\w-]+/g, "-") || uid()}`, fact);
-        const step = st.start("Saved to memory", fact.slice(0, 60));
-        st.finish(step);
-        return "Saved.";
+        const result = await memoryAdapter.save(s(a["key"]), fact);
+        if (result === "Saved.") {
+          const step = st.start("Saved to memory", fact.slice(0, 60));
+          st.finish(step);
+        }
+        return result;
       }
       default:
         return `Unknown tool ${name}`;
