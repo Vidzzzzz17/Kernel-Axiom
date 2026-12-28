@@ -28,7 +28,12 @@ describe("interrupted agent run recovery", () => {
 
   it("does not surface completed runs but allows explicit recovery of stopped runs", () => {
     expect(findInterruptedAgentRuns([run("started", 10), run("completed", 20)], [])).toHaveLength(0);
-    expect(findInterruptedAgentRuns([run("started", 10), run("cancelled", 20)], [])[0]).toMatchObject({ reason: "stopped" });
+    const stopped = findInterruptedAgentRuns([
+      run("cancelled", 30),
+      { id: "progress", runId: "run-1", taskId: "task-1", createdAt: 20, kind: "step", step: { id: "s1", title: "Write", status: "running" } },
+      run("started", 10),
+    ], [])[0];
+    expect(stopped).toMatchObject({ reason: "stopped", startedAt: 10, steps: [{ id: "s1", status: "running" }] });
   });
 
   it("returns unresolved action states without suggesting automatic replay", () => {
