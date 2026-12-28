@@ -305,7 +305,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     grants,
     open: (url) => { window.open(url, "_blank", "noopener"); },
     clipboard: navigator.clipboard,
-    share: navigator.share ? (data) => navigator.share(data) : undefined,
+    ...(navigator.share ? { share: (data: { title: string; text: string }) => navigator.share(data) } : {}),
     notify: async (title, body) => {
       if (typeof Notification === "undefined") return false;
       const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
