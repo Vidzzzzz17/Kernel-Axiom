@@ -17,6 +17,15 @@ describe("interrupted agent run recovery", () => {
     expect(result[0]).toMatchObject({ runId: "run-1", startedAt: 10, steps: [{ id: "s1", status: "running" }] });
   });
 
+  it("uses the newest recorded state for each step regardless of database result order", () => {
+    const traces: AgentTraceRecord[] = [
+      { id: "done", runId: "run-1", taskId: "task-1", createdAt: 30, kind: "step", step: { id: "s1", title: "Inspect", status: "done" } },
+      run("started", 10),
+      { id: "running", runId: "run-1", taskId: "task-1", createdAt: 20, kind: "step", step: { id: "s1", title: "Inspect", status: "running" } },
+    ];
+    expect(findInterruptedAgentRuns(traces, [])[0]?.steps[0]?.status).toBe("done");
+  });
+
   it("does not surface a completed or explicitly cancelled run", () => {
     expect(findInterruptedAgentRuns([run("started", 10), run("completed", 20)], [])).toHaveLength(0);
     expect(findInterruptedAgentRuns([run("started", 10), run("cancelled", 20)], [])).toHaveLength(0);
