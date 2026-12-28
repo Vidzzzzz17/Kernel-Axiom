@@ -22,9 +22,11 @@ export function findInterruptedAgentRuns(
       .sort((a, b) => a.createdAt - b.createdAt);
     const latestRun = runEvents[runEvents.length - 1];
     if (!latestRun || (latestRun.status !== "started" && latestRun.status !== "cancelled")) continue;
+    const latestStart = [...runEvents].reverse().find((row) => row.status === "started" && row.createdAt <= latestRun.createdAt);
+    if (!latestStart) continue;
 
     const currentEvents = traces
-      .filter((row) => row.runId === runId && row.createdAt >= latestRun.createdAt)
+      .filter((row) => row.runId === runId && row.createdAt >= latestStart.createdAt && row.createdAt <= latestRun.createdAt)
       .sort((a, b) => a.createdAt - b.createdAt);
     const latestSteps = new Map<string, Step>();
     for (const row of currentEvents) {
@@ -36,7 +38,7 @@ export function findInterruptedAgentRuns(
     interrupted.push({
       runId,
       reason: latestRun.status === "cancelled" ? "stopped" : "interrupted",
-      startedAt: latestRun.createdAt,
+      startedAt: latestStart.createdAt,
       lastActivityAt: Math.max(latestRun.createdAt, ...currentEvents.map((row) => row.createdAt)),
       steps: [...latestSteps.values()],
       uncertainActions: unresolved,
