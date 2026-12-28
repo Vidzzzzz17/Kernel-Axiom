@@ -22,6 +22,14 @@ export function resolveInWorkspace(root: string | null, rel: string) {
 }
 
 export type RunResult = { stdout: string; stderr: string; code: number };
+
+const ISOLATION_REQUIRED = "Code and shell execution are disabled until the Windows AppContainer runner is implemented and validated. File operations remain available.";
+
+/**
+ * Code execution must fail closed. A workspace path check is not a process
+ * sandbox: Node/Python inherit the desktop user's privileges unless launched
+ * with an OS-enforced restricted token and resource limits.
+ */
 export const workspaceApi = (getRoot: () => string | null) => ({
   read: (rel: string) => fs.promises.readFile(resolveInWorkspace(getRoot(), rel), "utf8"),
   write: async (rel: string, content: string) => {
@@ -35,11 +43,9 @@ export const workspaceApi = (getRoot: () => string | null) => ({
     return entries.slice(0, 500).map((d) => ({ name: d.name, dir: d.isDirectory() }));
   },
   run: async (_code: string, _lang: string): Promise<RunResult> => {
-    throw new Error("Code execution is disabled until a Windows AppContainer-backed execution runtime is implemented and validated.");
+    throw new Error(ISOLATION_REQUIRED);
   },
-  // Arbitrary shell commands run with the full privileges of the desktop user.
-  // Keep this capability closed until an OS-enforced isolated runner exists.
   cmd: async (_command: string): Promise<RunResult> => {
-    throw new Error("Shell command execution is disabled until an isolated execution runtime is available.");
+    throw new Error(ISOLATION_REQUIRED);
   },
 });

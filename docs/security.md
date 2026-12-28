@@ -23,10 +23,6 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Current safeguards
 
-- A trusted agent capability manifest classifies every model-facing tool by domain, risk, approval requirement, and environment prerequisites. Unlisted tools and tools unavailable in the current environment are rejected at dispatch; the model's plan cannot grant capabilities. This manifest supplements rather than replaces user approval and native policy checks.
-- `agent-execution-adapter.ts` performs a second trusted capability/policy check immediately before tool dispatch and applies the durable idempotency wrapper. `agent-computer-adapter.ts` owns the model-facing computer protocol: every inspection/action requires approval, a run-local inspection snapshot must be supplied for the next input action, and the snapshot is discarded after one attempt. It checks session status both before approval and immediately before native IPC. The Electron `ComputerSession` remains authoritative for expiry, one-use consumption, target validation, and generation-based revocation if stop races with an in-flight action. `agent-device-adapter.ts` owns URL allowlisting and approval-before-open/share; clipboard and notification operations remain bounded to their explicit device APIs. `agent-memory-adapter.ts` keeps approval immediately before persistence and sanitizes memory keys. `agent-grants.ts` provides short-lived, single-use task/resource grants, revoked on run cancellation. The computer, device, memory, and workspace-write paths consume scoped grants after their user approval gate and before dispatch. The adapters receive injected capabilities and cannot expand the runtime manifest.
-- Side-effecting actions are reserved through a single IndexedDB read/write transaction that checks for an unresolved action in the same run and inserts the pending claim atomically. Renderer-local serialization reduces contention, while the database transaction is the cross-renderer claim boundary. This is still at-most-once protection: a crash after an external effect but before its completion record can leave an uncertain outcome, which is never automatically replayed.
-
 - Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
 - Observations expire after two minutes and are consumed by one action.
@@ -39,13 +35,15 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Known gaps and limitations
 
-### Code and shell execution are disabled
+### Arbitrary shell execution is disabled
 
-Both the desktop workspace code runner (JavaScript and Python) and the shell-command API fail closed. The code runner previously spawned interpreters with the desktop user's privileges; workspace path checks did not constrain those child processes. Disabling the API prevents that unsandboxed execution path from being used through the desktop bridge. Do not restore either capability until a Windows AppContainer-backed runner enforces explicit filesystem, network, process, and resource policies and passes dedicated Windows tests. Approval alone is not a sandbox.
+The agent no longer advertises shell commands as a tool, and the desktop workspace command API fails closed. This capability must not be restored until an OS-enforced isolated runner has explicit filesystem, network, process, and resource policies. Approval alone is not a sandbox. The JavaScript/Python workspace runner is also disabled until the same OS-enforced isolation boundary is available. Do not re-enable either code runner or shell commands based only on path validation, process flags, or an approval prompt.
 
-### Computer interaction is not visually grounded
+### Visual inspection is opt-in and window-scoped
 
-The current Windows helper uses accessibility information, not continuous screenshot/video understanding. Apps that expose incomplete or misleading accessibility data may be difficult to operate. User approval and post-action inspection reduce risk but do not eliminate mistakes.
+A separate approval is required before a selected app window is captured and its image is sent to the configured model. The helper uses Windows `PrintWindow` for the target window rather than capturing the whole desktop, downsizes and JPEG-compresses the frame, and blacks out password controls that Windows UI Automation exposes. This is not a guarantee that all sensitive content is detected: other visible text, documents, notifications, or secrets may remain in the image. Users should close or obscure sensitive content before approving. The selected provider/model must support image inputs; accessibility-only inspection remains available otherwise. Images are sent to the selected model provider and are not persisted in execution traces.
+
+This is a one-shot window capture, not continuous screen streaming or video understanding. The screenshot is untrusted content and cannot grant permissions. A visual observation is short-lived and still requires a fresh inspection after each action. Screenshot-relative clicks are converted to physical coordinates using the captured frame dimensions and the observed window bounds in the trusted Electron process; out-of-frame coordinates are rejected.
 
 ### Provider data leaves the device
 

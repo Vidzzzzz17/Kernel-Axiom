@@ -12,13 +12,13 @@ Kernel Axiom brings model-powered chat, a personal workspace, and approval-gated
 - **Bring your own model.** Select from supported providers and compatible endpoints. Provider requests are sent to the provider you configure.
 - **Desktop credential handling.** On Electron, API keys are protected with Electron `safeStorage`; in a normal browser session, keys are held in memory only.
 - **Windows computer interaction.** The desktop app can inspect Windows accessibility information and, with approval, click, type text, use keyboard shortcuts, and scroll.
-- **Workspace tools.** Choose a folder for file operations and code/command tasks. File APIs validate paths against that workspace.
+- **Workspace tools.** Choose a folder for file operations. File APIs validate paths against that workspace; agent-invoked JavaScript, Python, and shell execution are disabled until the native Windows isolation runtime is implemented and validated.
 - **User-controlled actions.** Risky agent tools request approval before execution. Computer observations expire and are consumed by one action; stopping the session revokes access.
 - **Bounded task recovery.** Multi-step plans have ordered progress and capped retries. Interrupted, stopped, or failed conversations can be explicitly continued after reviewing recorded progress; unresolved side effects stay locked while read-only inspection remains available.
 
 ## What it is not yet
 
-Kernel Axiom is not yet a continuous live-video computer agent, a multi-agent research framework, or a cross-platform computer-control runtime. Its current computer interaction is accessibility-based rather than screenshot-based. macOS support and isolated command execution are future work, not current capabilities.
+Kernel Axiom is not yet a continuous live-video computer agent, a multi-agent research framework, or a cross-platform computer-control runtime. Visual inspection is a one-shot, approval-gated selected-window capability on Windows. macOS support and isolated code execution are future work, not current capabilities.
 
 The project takes inspiration from research into computer-use agents and real-time desktop assistance, including NVIDIA NOCA and OpenAI Skydive. Kernel Axiom is an independent project and is not affiliated with or endorsed by either organization.
 
@@ -50,7 +50,7 @@ bun run electron:dev
 Complete onboarding, then open **PC setup** in the top bar:
 
 1. Choose a model and enter an API key if required. **Test connection** sends a small model request and checks tool calling without executing an action.
-2. Choose a workspace folder for file tasks.
+2. Choose a workspace folder for file operations. Code execution is currently disabled.
 3. Select **Enable PC control** and accept the native session permission dialog.
 4. Open Notepad and try: “Inspect Notepad and type Hello from Axiom.” Review and approve each proposed action.
 
@@ -59,7 +59,7 @@ The free model and Kernel AI require a working hosted backend and available prov
 ## Computer interaction and safety
 
 - Computer interaction is currently supported only in the Windows Electron app. The website cannot control your PC.
-- The agent reads Windows accessibility labels and controls; this is not screenshot vision. Canvas-based apps and some browser content may not expose useful controls.
+- The agent reads Windows accessibility labels and controls, and can optionally request a one-shot screenshot of a selected app window after approval. Canvas-based apps and some browser content may still be difficult to interpret.
 - Inspection may send visible application text to your selected model provider after approval. Do not approve inspection when sensitive information is visible unless you intend to share it.
 - Password fields, elevated applications, and Windows security prompts require manual interaction.
 - **Stop PC**, the tray menu, or **Ctrl+Alt+Escape** revoke computer access and terminate the automation helper. Input already delivered to another application cannot be undone.

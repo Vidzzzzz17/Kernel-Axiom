@@ -27,10 +27,9 @@ describe("desktop safe folder", () => {
   it("refuses everything until a folder is chosen", () => {
     expect(() => resolveInWorkspace(null, "a")).toThrow(/Choose a workspace/);
   });
-  it("refuses code and shell execution until OS-enforced isolation exists", async () => {
-    await expect(ws.run("console.log('should not run')", "javascript")).rejects.toThrow(/AppContainer-backed execution runtime/);
-    await expect(ws.run("print('should not run')", "python")).rejects.toThrow(/AppContainer-backed execution runtime/);
-    await expect(ws.cmd("echo hi")).rejects.toThrow(/disabled until an isolated execution runtime/);
+  it("fails closed for JavaScript, Python and shell until OS isolation is available", async () => {
+    await expect(ws.run("console.log(process.cwd())", "javascript")).rejects.toThrow(/AppContainer runner/);
+    await expect(ws.run("print('hello')", "python")).rejects.toThrow(/AppContainer runner/);
+    await expect(ws.cmd("echo hi")).rejects.toThrow(/AppContainer runner/);
   });
 });
-

@@ -20,8 +20,13 @@ export function resolveBase(base: string) {
 
 export const apiKeyName = (p: ProviderKind) => `apiKey:${p}`;
 
+export type WireContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
+
 export type WireMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | WireContentPart[] }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] | undefined }
   | { role: "tool"; tool_call_id: string; content: string };
 

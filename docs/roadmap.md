@@ -10,14 +10,17 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Improve onboarding, provider diagnostics, and recovery from failed actions.
 - Document limitations and release readiness honestly.
 
-**Phase 1 validation note:** ordered plan steps and local metadata traces are implemented. The test suite exercises plan acceptance, explicit step start/completion, and the requirement that computer actions still receive separate approval.
-
 ## Stage 2 — Establish a secure agent runtime
 
 - Separate planning, execution, and assessment responsibilities.
 - Introduce explicit capability manifests for each tool adapter.
 - Add bounded task plans, local event traces, and clear failure states.
-- Build and test an OS-enforced execution sandbox with process, filesystem, network, and resource limits before restoring agent shell execution.
+- Implement a native Windows AppContainer launcher with a per-run low-privilege identity, explicit filesystem capabilities, no network capability by default, and a kill-on-close Job Object.
+- Stage only approved task inputs into an isolated run directory; do not grant the sandbox access to the user's full workspace or profile.
+- Capture bounded stdout/stderr, enforce wall-clock and memory/process limits, and terminate the complete process tree on cancellation or timeout.
+- Validate the helper's executable path and integrity before launch; fail closed when Windows APIs, policy setup, or the packaged helper are unavailable.
+- Add Windows CI integration tests for AppContainer token identity, denied host/workspace access, permitted staged-file access, denied network access, timeout, cancellation, and cleanup.
+- Keep JavaScript, Python, and shell execution disabled until those tests pass on the packaged desktop build.
 - Preserve user interruption and least-privilege permissions as runtime invariants.
 
 ## Stage 3 — Improve desktop perception and interaction
@@ -48,29 +51,19 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Treating a workspace directory as a security sandbox.
 - Claiming parity with NVIDIA NOCA or OpenAI Skydive without implementing and independently evaluating comparable capabilities.
 
+## Visual computer intelligence — implementation status
+
+The Windows desktop agent now has an explicit, approval-gated visual-inspection tool. It captures only the selected target window, compresses the frame, blacks out password controls exposed by Windows UI Automation, and sends the image to the configured model as multimodal context. The model can click points in that screenshot using a separate approved visual-click action; the native process maps screenshot coordinates to physical window coordinates and rejects points outside the captured frame. A fresh visual inspection can satisfy the post-action assessment gate. A dedicated Windows GitHub Actions workflow now runs policy tests, unit tests, both TypeScript checks, Electron compilation, packaging, PowerShell parsing, and a real screenshot-grounded desktop smoke test on every Phase 2 branch push. This remains one-shot capture, not live video; visual element grounding, confidence scoring, multi-monitor support, screen-change detection, and broad app compatibility remain outstanding.
+
 ## Agent intelligence foundation — implementation status
 
 The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.
 
-This is a foundation, not the full planner/executor/assessor architecture. The current phase includes step completion gated on a bounded evidence statement, a durable action ledger, and a user-initiated recovery path for interrupted tasks. Long-running background execution and a separate independent assessor remain future work.
+This is a foundation, not the full planner/executor/assessor architecture: task resumption after app restart, semantic outcome assessment beyond the current computer-inspection gate, long-running background execution, and cross-tool idempotency are still outstanding.
 
 
-### Phase 1 hardening update
+## Windows execution isolation — implementation status
 
-Side-effecting tools now use a durable at-most-once ledger keyed by run, tool, and a compact deterministic fingerprint of canonical arguments; raw tool arguments are not copied into ledger keys. An atomic unique-key claim prevents concurrent duplicate execution, and completed results are reused instead of repeating the same operation. Demo-mode writes use the same ledger. A ledger entry left pending or uncertain by an interrupted process is not automatically replayed; the agent must inspect the current state and obtain user direction before attempting the action again. Read-only tools are not deduplicated. Plan completion now requires a bounded evidence statement that quotes an exact excerpt from a successful read-only tool observation produced during the active step. Trusted code checks the quote against the captured observation and rejects unsupported claims. This is deterministic evidence binding, not a semantic truth oracle; deeper independent evaluation remains future work. Merely issuing a tool call is not sufficient.
+Agent-invoked JavaScript, Python, and shell execution are currently disabled. The desktop workspace API retains bounded file read/write/list operations, but workspace path validation is not treated as an execution sandbox. Regression tests verify that all three execution entry points fail closed. The latest Windows CI run passed the desktop checks, including installer creation and packaged-app smoke testing.
 
-This is at-most-once protection within a stable run identity, not exactly-once execution. If a process stops mid-action, the outside-world outcome can be indeterminate. The conversation now surfaces interrupted runs and offers an explicit recovery action. Recovery reuses the prior run identity, reviews prior conversation context, and instructs the agent to inspect current state before proceeding; pending or uncertain actions remain blocked from replay for the entire recovery run. If inspection shows an action truly needs another attempt, the user starts a new task so it receives a new run identity and fresh approval. This is safe conversational recovery, not restoration of the exact in-memory model/tool-call state. A separate independent evaluator and background execution remain future work.
-
-
-### Evidence gate update
-
-A plan step can no longer be completed merely by supplying a sufficiently long model-authored statement. The runtime captures successful read-only observations made during the active step (file reads/listings, page fetches/search results, and fresh computer inspections). Completion evidence must contain a quoted excerpt that matches one of those observations. Starting a new step clears the previous step's observations. The gate is deterministic and test-covered; it improves provenance and prevents unsupported completion claims, but it does not independently infer whether the underlying task outcome is correct.
-
-
-### Phase 2 capability-manifest increment
-
-The secure-runtime work now separates bounded plan validation, execution-state transitions, deterministic evidence provenance checks, and trusted tool capability declarations. Every model-facing tool is declared with a domain, risk class, approval requirement, and any desktop/session prerequisites. The model only receives tools available in the current environment, and dispatch independently fails closed for unknown or unavailable names. The manifest does not grant permissions: user approvals, computer-session checks, plan-state checks, and the existing native policies remain authoritative. Side-effect claims now check unresolved run state and insert their pending record in one IndexedDB read/write transaction, protecting separate renderer contexts from independently claiming a run. The lock remains at-most-once, not exactly-once, because a process can stop after an external effect but before recording completion. This is an initial policy boundary, not yet a separate planner/executor/semantic-assessor architecture. OS-enforced execution isolation remains unimplemented and shell execution stays disabled.
-
-### Phase 2 execution-adapter boundary
-
-Model tool calls now pass through `agent-execution-adapter.ts`, which rechecks the trusted capability manifest and live plan/computer policy state immediately before dispatch, then applies the durable at-most-once action ledger. The adapter delegates to domain handlers while preserving their approval callbacks and native enforcement. Focused tests cover unknown-tool rejection, plan gating, the computer-inspection barrier, abort handling, and idempotent writes. Web, workspace/notes, computer control, device actions, and memory context/writes now have dedicated adapters. The computer adapter requires an approved inspection before an input action, tracks the returned snapshot within the current agent run, discards it after one attempt, and rechecks that the native session is still enabled after approval. Native `ComputerSession` continues to enforce snapshot expiry, one-use consumption, target binding, and stop-generation revocation. Device and memory adapters preserve approval and cancellation boundaries. Short-lived single-use grants now bind approved computer, device, memory, and workspace-write operations to the current task and resource. This increment does not enable arbitrary code or shell execution.
+The native AppContainer launcher is the next implementation milestone; it is not yet present. The implementation must use Windows AppContainer security capabilities at process creation, grant access only to a dedicated staged run directory, apply Job Object limits, and provide reliable cancellation/cleanup. No execution capability will be restored based solely on a PowerShell wrapper, process timeout, or workspace path checks.

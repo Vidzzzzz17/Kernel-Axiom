@@ -39,5 +39,14 @@ export function transitionPlanStep(
  * before the agent can use another tool. Sending input is not proof of success.
  */
 export function toolRequiresComputerAssessment(toolName: string, assessmentPending: boolean): boolean {
-  return assessmentPending && toolName !== "computer_inspect";
+  return assessmentPending && toolName !== "computer_inspect" && toolName !== "computer_visual_inspect";
+}
+
+
+/** A newly captured observation must reach a separate model turn before it can authorize input. */
+export function toolRequiresDeliveredComputerObservation(toolName: string, observationPending: boolean): boolean {
+  return observationPending
+    && toolName.startsWith("computer_")
+    && toolName !== "computer_inspect"
+    && toolName !== "computer_visual_inspect";
 }
