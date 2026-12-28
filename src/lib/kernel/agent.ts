@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
-import { db, uid, writeMemory } from "./db";
+import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
 import { toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
@@ -12,6 +12,7 @@ import { getAgentToolPolicyDenial } from "./agent-policy";
 const actionLedger: AgentActionLedger = {
   get: (id) => db.agentActions.get(id),
   add: (record) => db.agentActions.add(record),
+  claim: claimAgentAction,
   put: (record) => db.agentActions.put(record),
   listForRun: (runId) => db.agentActions.where("runId").equals(runId).toArray(),
 };
