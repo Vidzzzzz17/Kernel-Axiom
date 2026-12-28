@@ -3,7 +3,7 @@ import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./model
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
-import { toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
+import { transitionPlanStep } from "./agent-runtime";
 import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, type VerificationObservation } from "./agent-assessment";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 import { listAvailableAgentToolNames } from "./agent-capabilities";
