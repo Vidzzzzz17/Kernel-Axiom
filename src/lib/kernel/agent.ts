@@ -5,6 +5,7 @@ import { createAgentWorkspaceAdapter } from "./agent-workspace-adapter";
 import { createAgentComputerAdapter, type ComputerToolName } from "./agent-computer-adapter";
 import { createAgentDeviceAdapter } from "./agent-device-adapter";
 import { createAgentMemoryAdapter } from "./agent-memory-adapter";
+import { createAgentTaskGrantStore } from "./agent-grants";
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
@@ -247,7 +248,7 @@ async function ensureWorkspace() {
   return (await ws.root()) ?? (await ws.choose());
 }
 
-async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId = uid() }: RunAgentInput) {
+async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId = uid(), taskId }: RunAgentInput) {
   const st = stepper(emit);
   let planAccepted = false;
   let planSteps: Step[] = [];
@@ -279,11 +280,15 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return ok;
   };
 
+  const grants = createAgentTaskGrantStore(taskId ?? runId);
+  signal.addEventListener("abort", () => grants.revokeAll(), { once: true });
+
   const memoryAdapter = createAgentMemoryAdapter({
     list: async () => db.memory.toArray(),
     write: writeMemory,
     approve,
     signal,
+    grants,
     createId: uid,
     onSaving: () => emit({ type: "status", orb: "saving-memory", label: "Remembering" }),
   });
@@ -297,6 +302,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   const deviceAdapter = createAgentDeviceAdapter({
     signal,
     approve,
+    grants,
     open: (url) => { window.open(url, "_blank", "noopener"); },
     clipboard: navigator.clipboard,
     share: navigator.share ? (data) => navigator.share(data) : undefined,
@@ -314,6 +320,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     computer,
     signal,
     approve,
+    grants,
     provider: settings.provider,
     model: settings.model,
   }) : null;
