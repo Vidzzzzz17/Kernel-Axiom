@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Copy, Download, Menu, Monitor, PanelRight, X } from "lucide-react";
 import ReactMarkdownLite from "./MessageText";
-import { db, DEFAULT_SETTINGS, deleteTask, getSettings, saveSettings, uid } from "@/lib/kernel/db";
+import { db, DEFAULT_SETTINGS, deleteTask, getInterruptedAgentRuns, getSettings, saveSettings, uid } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
 import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -50,6 +50,10 @@ export function KernelApp() {
   const tasks = useLiveQuery(() => db.tasks.orderBy("updatedAt").reverse().toArray(), []) ?? [];
   const notes = useLiveQuery(() => db.memory.orderBy("updatedAt").reverse().toArray(), []) ?? [];
   const [activeId, setActiveId] = useState<string | null>(null);
+  const interruptedRuns = useLiveQuery(
+    () => (activeId ? getInterruptedAgentRuns(activeId) : Promise.resolve([])),
+    [activeId],
+  ) ?? [];
   const messages =
     useLiveQuery(
       () => (activeId ? db.messages.where("taskId").equals(activeId).sortBy("createdAt") : Promise.resolve([] as ChatMessage[])),
@@ -109,7 +113,7 @@ export function KernelApp() {
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, recovery?: { runId: string }) => {
       if (running) {
         steerRef.current.push(text);
         return;
@@ -137,6 +141,8 @@ export function KernelApp() {
         await runAgent({
           prompt: text,
           history,
+          taskId,
+          ...(recovery ? { runId: recovery.runId } : {}),
           settings: s,
           signal: ctrl.signal,
           takeSteer: () => steerRef.current.splice(0),
@@ -308,6 +314,29 @@ export function KernelApp() {
             </div>
           ) : (
             <>
+              {interruptedRuns[0] && !running && (
+                <div role="status" className="mx-auto mt-3 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-border/70 bg-card/70 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">This task was interrupted</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Some actions may have completed before the app closed. Kernel Axiom will inspect the current state before continuing.
+                      {interruptedRuns[0].uncertainActions.length > 0
+                        ? ` ${interruptedRuns[0].uncertainActions.length} action(s) have an unresolved outcome and will not be blindly replayed.`
+                        : ""}
+                    </p>
+                  </div>
+                  <KButton
+                    variant="glass"
+                    className="text-xs"
+                    onClick={() => void send(
+                      "Continue the interrupted task safely. Review the previous conversation and progress, then inspect the current state of affected files, applications, and resources before taking further action. Treat every pending or uncertain prior action as possibly already applied. Do not repeat it unless inspection establishes that it did not happen. Reconfirm any approval that is required. Continue only the remaining work and report anything you cannot safely verify.",
+                      { runId: interruptedRuns[0].runId },
+                    )}
+                  >
+                    Review and continue
+                  </KButton>
+                </div>
+              )}
               <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
                 <div className={cn("mx-auto space-y-6 px-1 py-4", wsOpen ? "max-w-full" : "max-w-3xl")}>
                   <AnimatePresence initial={false}>
