@@ -2,7 +2,6 @@ import type { AgentActionRecord } from "./types";
 
 export interface AgentActionLedger {
   get(id: string): Promise<AgentActionRecord | undefined>;
-  add(record: AgentActionRecord): Promise<unknown>;
   /** Atomically claim the run before starting a side effect; false means another unresolved action owns it. */
   claim(record: AgentActionRecord): Promise<boolean>;
   put(record: AgentActionRecord): Promise<unknown>;
