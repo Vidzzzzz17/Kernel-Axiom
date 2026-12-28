@@ -93,5 +93,6 @@ export type AgentEvent =
   | { type: "step"; step: Step }
   | { type: "text"; delta: string }
   | { type: "workspace"; patch: Partial<WorkspaceView> }
-  | { type: "approval-result"; record: ApprovalRecord };
+  | { type: "approval-result"; record: ApprovalRecord }
+  | { type: "assessment"; result: import("./assessor").AssessmentResult };
 
