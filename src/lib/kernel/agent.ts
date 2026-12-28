@@ -102,7 +102,7 @@ async function streamText(text: string, emit: RunAgentInput["emit"], signal: Abo
   }
 }
 
-async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
+async function runDemo({ prompt, signal, emit, requestApproval, takeSteer, runId }: RunAgentInput) {
   const st = stepper(emit);
   const topic = prompt.replace(/\s+/g, " ").trim().slice(0, 60);
 
@@ -162,7 +162,10 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: Run
     emit({ type: "status", orb: "saving-memory", label: "Saving" });
     const save = st.start("Saving to notes", path);
     await sleep(900, signal);
-    await writeMemory(path, content);
+    await runActionOnce(db.agentActions, runId ?? uid(), "write_file", { path, content }, async () => {
+      await writeMemory(path, content);
+      return "Saved.";
+    });
     st.finish(save, { title: "Saved to notes" });
     await streamText(`\n\nDone. The summary is in ${path}.`, emit, signal);
     emit({ type: "status", orb: "celebrating", label: "Done" });
