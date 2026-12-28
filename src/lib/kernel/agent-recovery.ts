@@ -26,7 +26,7 @@ export function findInterruptedAgentRuns(
     if (!latestStart) continue;
 
     const currentEvents = traces
-      .filter((row) => row.runId === runId && row.createdAt >= latestStart.createdAt && row.createdAt <= latestRun.createdAt)
+      .filter((row) => row.runId === runId && row.createdAt >= latestStart.createdAt && (latestRun.status === "started" || row.createdAt <= latestRun.createdAt))
       .sort((a, b) => a.createdAt - b.createdAt);
     const latestSteps = new Map<string, Step>();
     for (const row of currentEvents) {
