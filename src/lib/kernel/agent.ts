@@ -3,7 +3,14 @@ import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./model
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep, validateStepAssessment } from "./agent-runtime";
-import { runActionOnce } from "./agent-idempotency";
+import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
+
+const actionLedger: AgentActionLedger = {
+  get: (id) => db.agentActions.get(id),
+  add: (record) => db.agentActions.add(record),
+  put: (record) => db.agentActions.put(record),
+  listForRun: (runId) => db.agentActions.where("runId").equals(runId).toArray(),
+};
 
 export interface RunAgentInput {
   /** Internal durable identifier used to deduplicate side effects within this run. */
@@ -169,7 +176,7 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer, runId
     emit({ type: "status", orb: "saving-memory", label: "Saving" });
     const save = st.start("Saving to notes", path);
     await sleep(900, signal);
-    await runActionOnce(db.agentActions, runId ?? uid(), "write_file", { path, content }, async () => {
+    await runActionOnce(actionLedger, runId ?? uid(), "write_file", { path, content }, async () => {
       await writeMemory(path, content);
       return "Saved.";
     });
@@ -483,7 +490,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         /* empty */
       }
       signal.throwIfAborted();
-      const result = await runActionOnce(db.agentActions, runId, call.function.name, args, () => exec(call.function.name, args));
+      const result = await runActionOnce(actionLedger, runId, call.function.name, args, () => exec(call.function.name, args));
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
   }
