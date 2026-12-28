@@ -97,7 +97,7 @@ export const READ_ONLY_VERIFICATION_TOOLS = new Set([
 ]);
 
 function normalizeEvidenceText(value: string): string {
-  return value.replace(/\\s+/g, " ").trim().toLocaleLowerCase();
+  return value.replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
 
 /**
