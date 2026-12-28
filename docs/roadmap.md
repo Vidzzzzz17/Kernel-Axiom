@@ -10,6 +10,8 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Improve onboarding, provider diagnostics, and recovery from failed actions.
 - Document limitations and release readiness honestly.
 
+**Phase 1 validation note:** ordered plan steps and local metadata traces are implemented. The test suite exercises plan acceptance, explicit step start/completion, and the requirement that computer actions still receive separate approval.
+
 ## Stage 2 — Establish a secure agent runtime
 
 - Separate planning, execution, and assessment responsibilities.
@@ -45,3 +47,21 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Silent transmission of screen content or personal files.
 - Treating a workspace directory as a security sandbox.
 - Claiming parity with NVIDIA NOCA or OpenAI Skydive without implementing and independently evaluating comparable capabilities.
+
+## Agent intelligence foundation — implementation status
+
+The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.
+
+This is a foundation, not the full planner/executor/assessor architecture. The current phase includes step completion gated on a bounded evidence statement, a durable action ledger, and a user-initiated recovery path for interrupted tasks. Long-running background execution and a separate independent assessor remain future work.
+
+
+### Phase 1 hardening update
+
+Side-effecting tools now use a durable at-most-once ledger keyed by run, tool, and a compact deterministic fingerprint of canonical arguments; raw tool arguments are not copied into ledger keys. An atomic unique-key claim prevents concurrent duplicate execution, and completed results are reused instead of repeating the same operation. Demo-mode writes use the same ledger. A ledger entry left pending or uncertain by an interrupted process is not automatically replayed; the agent must inspect the current state and obtain user direction before attempting the action again. Read-only tools are not deduplicated. Plan completion now requires a bounded evidence statement that quotes an exact excerpt from a successful read-only tool observation produced during the active step. Trusted code checks the quote against the captured observation and rejects unsupported claims. This is deterministic evidence binding, not a semantic truth oracle; deeper independent evaluation remains future work. Merely issuing a tool call is not sufficient.
+
+This is at-most-once protection within a stable run identity, not exactly-once execution. If a process stops mid-action, the outside-world outcome can be indeterminate. The conversation now surfaces interrupted runs and offers an explicit recovery action. Recovery reuses the prior run identity, reviews prior conversation context, and instructs the agent to inspect current state before proceeding; pending or uncertain actions remain blocked from replay for the entire recovery run. If inspection shows an action truly needs another attempt, the user starts a new task so it receives a new run identity and fresh approval. This is safe conversational recovery, not restoration of the exact in-memory model/tool-call state. A separate independent evaluator and background execution remain future work.
+
+
+### Evidence gate update
+
+A plan step can no longer be completed merely by supplying a sufficiently long model-authored statement. The runtime captures successful read-only observations made during the active step (file reads/listings, page fetches/search results, and fresh computer inspections). Completion evidence must contain a quoted excerpt that matches one of those observations. Starting a new step clears the previous step's observations. The gate is deterministic and test-covered; it improves provenance and prevents unsupported completion claims, but it does not independently infer whether the underlying task outcome is correct.

@@ -27,7 +27,8 @@ React UI
 - **Local data:** Dexie stores tasks, messages, memory notes, and settings in IndexedDB.
 - **Secrets:** the bridge uses Electron `safeStorage` on desktop and memory-only storage in a regular browser session.
 - **Desktop capabilities:** the preload exposes a narrow API. The Electron main process validates IPC senders and owns filesystem, process, and computer-control operations.
-- **Agent runtime policy:** model-generated plans are bounded and validated before tools can execute. After a successful computer input, the runtime blocks all other tools until a fresh inspection is completed.\n- **Computer policy:** an enabled session maintains a short-lived observation. A non-inspection action must consume the matching observation. Stop/revocation invalidates the session generation.
+- **Agent runtime policy:** model-generated plans are bounded and validated before tools can execute. Each plan step has an explicit pending/running/done/failed lifecycle, must run in order, and can be retried at most three times. A successful computer input blocks other tools until a fresh inspection is completed.
+- **Local execution trace:** run start/end/cancellation, status changes, plan steps, and approval decisions are persisted in IndexedDB. Approval previews and workspace/screen contents are deliberately excluded from the trace. Trace records are included in local export/import and cleared with chat history.\n- **Computer policy:** an enabled session maintains a short-lived observation. A non-inspection action must consume the matching observation. Stop/revocation invalidates the session generation.
 - **Workspace:** file APIs resolve paths against a selected folder and check real paths to reject escapes through links.
 
 ## Current computer interaction
@@ -64,3 +65,6 @@ A future planner/executor/assessor split should not imply unrestricted autonomou
 - [Security model](security.md)
 - [Roadmap](roadmap.md)
 - [Contributing](../CONTRIBUTING.md)
+
+The plan lifecycle is explicit: a bounded plan is validated before tools are exposed, one step must be marked running before tools may execute, and each step must be completed or failed through a separate transition. Local traces retain run, status, step, and approval-decision metadata; they intentionally omit approval previews and user workspace contents.
+
