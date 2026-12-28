@@ -21,7 +21,7 @@ export function findInterruptedAgentRuns(
       .filter((row) => row.runId === runId && row.kind === "run" && row.status)
       .sort((a, b) => a.createdAt - b.createdAt);
     const latestRun = runEvents[runEvents.length - 1];
-    if (!latestRun || !["started", "cancelled", "failed"].includes(latestRun.status)) continue;
+    if (!latestRun || (latestRun.status !== "started" && latestRun.status !== "cancelled" && latestRun.status !== "failed")) continue;
     const latestStart = [...runEvents].reverse().find((row) => row.status === "started" && row.createdAt <= latestRun.createdAt);
     if (!latestStart) continue;
 
