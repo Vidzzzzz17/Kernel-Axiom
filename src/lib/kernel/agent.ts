@@ -4,6 +4,7 @@ import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep, type VerificationObservation } from "./agent-runtime";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
+import { getAgentToolCapability, isAgentToolAvailable, listAvailableAgentToolNames } from "./agent-capabilities";
 
 const actionLedger: AgentActionLedger = {
   get: (id) => db.agentActions.get(id),
@@ -246,6 +247,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let stepObservations: VerificationObservation[] = [];
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
+  const capabilityEnvironment = { desktop, computerSessionEnabled: !!computerReady };
+  const availableToolNames = new Set(listAvailableAgentToolNames(capabilityEnvironment));
   const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
   const messages: WireMessage[] = [
     { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes; shell execution is disabled pending isolation"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
@@ -265,6 +268,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    const capability = getAgentToolCapability(name);
+    if (!capability || !isAgentToolAvailable(name, capabilityEnvironment)) {
+      return `Tool "${name}" is not granted by the current runtime capability manifest. No action was performed.`;
+    }
     if (name !== "plan" && !planAccepted) return "Before using tools, call plan with a short, bounded sequence of steps. No action was performed.";
     const planControl = ["plan", "start_plan_step", "complete_plan_step", "fail_plan_step"].includes(name);
     if (planAccepted && !planControl && !planSteps.some((step) => step.status === "running")) return "Start the next accepted plan step before using tools. No action was performed.";
@@ -461,7 +468,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     const res = await streamChat({
       settings,
       messages,
-      tools: computerReady ? [...TOOLS, ...COMPUTER_TOOLS] : TOOLS,
+      tools: [...TOOLS, ...COMPUTER_TOOLS].filter((tool) => availableToolNames.has(tool.function.name)),
       signal,
       onToken: (d) => {
         if (!wrote) emit({ type: "status", orb: "speaking", label: "Writing" });
