@@ -19,6 +19,19 @@ function stable(value: unknown): string {
   return JSON.stringify(value) ?? "undefined";
 }
 
+/** Compact deterministic fingerprint; raw tool arguments are never stored in ledger keys. */
+export function actionLedgerId(runId: string, toolName: string, args: Record<string, unknown>): string {
+  const input = stable(args);
+  const seeds = [2166136261, 2246822519, 3266489917, 668265263];
+  const hashes = seeds.map((seed, index) => {
+    let hash = seed >>> 0;
+    const prime = 16777619 + index * 2;
+    for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), prime);
+    return (hash >>> 0).toString(16).padStart(8, "0");
+  });
+  return `${runId}:${toolName}:${hashes.join("")}`;
+}
+
 /**
  * At-most-once guard for side-effecting tools within a run.
  * A pending record after a crash is treated as indeterminate and is never replayed
@@ -32,7 +45,7 @@ export async function runActionOnce(
   execute: () => Promise<string>,
 ): Promise<string> {
   if (!SIDE_EFFECT_TOOLS.has(toolName)) return execute();
-  const id = runId + ":" + toolName + ":" + stable(args);
+  const id = actionLedgerId(runId, toolName, args);
   const existing = await ledger.get(id);
   if (existing?.status === "completed") return existing.result ?? "Action already completed; cached result unavailable.";
   if (existing) return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
