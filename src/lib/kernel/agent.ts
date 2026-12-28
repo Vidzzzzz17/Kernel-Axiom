@@ -27,6 +27,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   const runId = input.runId ?? uid();
   const previousTrace = await db.agentTrace.where("runId").equals(runId).sortBy("createdAt");
   let traceQueue: Promise<void> = Promise.resolve();
+  let traceWriteError: unknown = null;
   let lastTraceTimestamp = previousTrace[previousTrace.length - 1]?.createdAt ?? 0;
   const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
     lastTraceTimestamp = Math.max(Date.now(), lastTraceTimestamp + 1);
@@ -39,6 +40,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
         await db.agentTrace.bulkDelete(oldest);
       }
     }).catch((error) => {
+      traceWriteError = error;
       console.warn("Could not persist agent trace:", error);
     });
   };
@@ -57,10 +59,11 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
   record({ kind: "run", status: "started" });
-  // Persist the start marker before any model or tool work so a process crash
-  // cannot leave side effects without a discoverable recovery record.
-  await traceQueue;
   try {
+    // Persist the start marker before any model or tool work so a process crash
+    // cannot leave side effects without a discoverable recovery record.
+    await traceQueue;
+    if (traceWriteError) throw new Error("The local recovery journal is unavailable. No agent work was started.");
     if (input.settings.provider === "demo") await runDemo(runInput);
     else await runModel(runInput);
     record({ kind: "run", status: "completed" });
