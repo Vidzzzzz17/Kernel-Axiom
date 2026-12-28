@@ -7,6 +7,7 @@ import { toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runt
 import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, type VerificationObservation } from "./agent-assessment";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 import { getAgentToolCapability, isAgentToolAvailable, listAvailableAgentToolNames } from "./agent-capabilities";
+import { getAgentToolPolicyDenial } from "./agent-policy";
 
 const actionLedger: AgentActionLedger = {
   get: (id) => db.agentActions.get(id),
@@ -271,13 +272,13 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
     const capability = getAgentToolCapability(name);
-    if (!capability || !isAgentToolAvailable(name, capabilityEnvironment)) {
-      return `Tool "${name}" is not granted by the current runtime capability manifest. No action was performed.`;
-    }
-    if (name !== "plan" && !planAccepted) return "Before using tools, call plan with a short, bounded sequence of steps. No action was performed.";
-    const planControl = ["plan", "start_plan_step", "complete_plan_step", "fail_plan_step"].includes(name);
-    if (planAccepted && !planControl && !planSteps.some((step) => step.status === "running")) return "Start the next accepted plan step before using tools. No action was performed.";
-    if (toolRequiresComputerAssessment(name, computerAssessmentPending)) return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
+    if (!capability) return `Tool "${name}" is not granted by the current runtime capability manifest. No action was performed.`;
+    const policyDenial = getAgentToolPolicyDenial(name, capabilityEnvironment, {
+      planAccepted,
+      hasRunningPlanStep: planSteps.some((step) => step.status === "running"),
+      computerAssessmentPending: computerAssessmentPending && toolRequiresComputerAssessment(name, true),
+    });
+    if (policyDenial) return policyDenial;
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
