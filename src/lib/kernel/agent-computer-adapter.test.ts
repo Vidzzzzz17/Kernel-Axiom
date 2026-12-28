@@ -70,6 +70,20 @@ describe("agent computer adapter", () => {
     expect(computer.execute).not.toHaveBeenCalled();
   });
 
+  it("invalidates a prior snapshot when a follow-up action is denied", async () => {
+    const { adapter, computer, approve } = setup();
+    const inspected = await adapter.execute("computer_inspect", {});
+    approve.mockResolvedValueOnce(false);
+
+    await expect(adapter.execute("computer_click", {
+      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+    })).rejects.toThrow("user denied");
+    await expect(adapter.execute("computer_click", {
+      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+    })).rejects.toThrow("Inspect the target app again");
+    expect(computer.execute).toHaveBeenCalledTimes(1);
+  });
+
   it("rechecks session state after approval before native execution", async () => {
     const { adapter, computer, approve } = setup();
     approve.mockImplementationOnce(async () => {
