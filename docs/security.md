@@ -23,6 +23,8 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Current safeguards
 
+- A trusted agent capability manifest classifies every model-facing tool by domain, risk, approval requirement, and environment prerequisites. Unlisted tools and tools unavailable in the current environment are rejected at dispatch; the model's plan cannot grant capabilities. This manifest supplements rather than replaces user approval and native policy checks.
+
 - Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
 - Observations expire after two minutes and are consumed by one action.
