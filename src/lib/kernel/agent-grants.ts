@@ -16,6 +16,9 @@ export function createAgentTaskGrantStore(
   taskId: string,
   options: { ttlMs?: number; now?: () => number; createId?: () => string } = {},
 ) {
+  if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 256) {
+    throw new Error("Invalid task grant scope.");
+  }
   const ttlMs = options.ttlMs ?? 30_000;
   const now = options.now ?? Date.now;
   const createId = options.createId ?? (() => {
