@@ -47,6 +47,15 @@ describe("agent side-effect idempotency", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("keeps read-only inspection available while side effects are locked", async () => {
+    const { store, rows } = ledger();
+    const id = actionLedgerId("run", "write_file", { path: "a", content: "x" });
+    rows.set(id, { id, runId: "run", toolName: "write_file", status: "pending", createdAt: 1 });
+    const inspect = vi.fn(async () => "current file state");
+    expect(await runActionOnce(store, "run", "read_file", { path: "a" }, inspect)).toBe("current file state");
+    expect(inspect).toHaveBeenCalledOnce();
+  });
+
   it("atomically prevents concurrent duplicate side effects", async () => {
     const { store } = ledger();
     const execute = vi.fn(async () => "done");
