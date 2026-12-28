@@ -70,6 +70,7 @@ export interface AgentActionRecord {
 export interface AgentTraceRecord {
   id: string;
   runId: string;
+  taskId?: string;
   createdAt: number;
   kind: "run" | "status" | "step" | "approval";
   status?: "started" | "completed" | "failed" | "cancelled";
