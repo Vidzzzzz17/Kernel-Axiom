@@ -6,9 +6,11 @@ function ledger() {
   const rows = new Map<string, AgentActionRecord>();
   const store: AgentActionLedger = {
     get: async (id) => rows.get(id),
-    add: async (row) => {
-      if (rows.has(row.id)) throw new Error("ConstraintError");
+    claim: async (row) => {
+      const unresolved = [...rows.values()].some((item) => item.runId === row.runId && (item.status === "pending" || item.status === "uncertain"));
+      if (unresolved || rows.has(row.id)) return false;
       rows.set(row.id, row);
+      return true;
     },
     put: async (row) => { rows.set(row.id, row); },
     listForRun: async (runId) => [...rows.values()].filter((row) => row.runId === runId),
@@ -64,8 +66,8 @@ describe("agent side-effect idempotency", () => {
       runActionOnce(store, "run", "write_file", { content: "x", path: "same" }, execute),
     ]);
     expect(execute).toHaveBeenCalledOnce();
-    expect(results.filter((result) => result === "done")).toHaveLength(1);
-    expect(results.some((result) => result.includes("not repeated"))).toBe(true);
+    expect(results).toEqual(["done", "done"]);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("does not expose raw action arguments in ledger keys", () => {
@@ -85,5 +87,25 @@ describe("agent side-effect idempotency", () => {
     const { store, rows } = ledger();
     await expect(runActionOnce(store, "run", "write_file", { path: "a" }, async () => { throw new Error("interrupted"); })).rejects.toThrow("interrupted");
     expect([...rows.values()][0]?.status).toBe("uncertain");
+  });
+
+  it("serializes different concurrent side effects so an unresolved action blocks the next one", async () => {
+    const { store } = ledger();
+    let markStarted!: () => void;
+    let failFirst!: (error: Error) => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const firstExecution = vi.fn(() => new Promise<string>((_resolve, reject) => {
+      failFirst = reject;
+      markStarted();
+    }));
+    const secondExecution = vi.fn(async () => "copied");
+    const first = runActionOnce(store, "shared-run", "write_file", { path: "a", content: "x" }, firstExecution);
+    await started;
+    const second = runActionOnce(store, "shared-run", "copy_to_clipboard", { text: "y" }, secondExecution);
+    failFirst(new Error("interrupted"));
+    await expect(first).rejects.toThrow("interrupted");
+    expect(await second).toContain("No further side effects");
+    expect(firstExecution).toHaveBeenCalledOnce();
+    expect(secondExecution).not.toHaveBeenCalled();
   });
 });

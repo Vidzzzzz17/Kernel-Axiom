@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
-import type { AgentTraceRecord, ChatMessage, MemoryNote, Settings, Task } from "./types";
+import type { AgentActionRecord, AgentTraceRecord, ChatMessage, MemoryNote, Settings, Task } from "./types";
 import { findInterruptedAgentRuns } from "./agent-recovery";
 import { normalizeProviderSettings } from "./providerSettings";
 
@@ -46,6 +46,23 @@ class KernelDB extends Dexie {
 }
 
 export const db = new KernelDB();
+
+/** Atomically reserve a run for one unresolved side effect across renderer instances. */
+export async function claimAgentAction(record: AgentActionRecord): Promise<boolean> {
+  return db.transaction("rw", db.agentActions, async () => {
+    const unresolved = await db.agentActions.where("runId").equals(record.runId)
+      .filter((row) => row.status === "pending" || row.status === "uncertain").first();
+    if (unresolved) return false;
+    try {
+      await db.agentActions.add(record);
+      return true;
+    } catch (error) {
+      // A same-action claim may have been inserted by another context.
+      if (await db.agentActions.get(record.id)) return false;
+      throw error;
+    }
+  });
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   id: "settings",

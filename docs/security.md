@@ -23,6 +23,10 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Current safeguards
 
+- A trusted agent capability manifest classifies every model-facing tool by domain, risk, approval requirement, and environment prerequisites. Unlisted tools and tools unavailable in the current environment are rejected at dispatch; the model's plan cannot grant capabilities. This manifest supplements rather than replaces user approval and native policy checks.
+- `agent-execution-adapter.ts` performs a second trusted capability/policy check immediately before tool dispatch and applies the durable idempotency wrapper. `agent-computer-adapter.ts` owns the model-facing computer protocol: every inspection/action requires approval, a run-local inspection snapshot must be supplied for the next input action, and the snapshot is discarded after one attempt. It checks session status both before approval and immediately before native IPC. The Electron `ComputerSession` remains authoritative for expiry, one-use consumption, target validation, and generation-based revocation if stop races with an in-flight action. `agent-device-adapter.ts` owns URL allowlisting and approval-before-open/share; clipboard and notification operations remain bounded to their explicit device APIs. `agent-memory-adapter.ts` keeps approval immediately before persistence and sanitizes memory keys. `agent-grants.ts` provides short-lived, single-use task/resource grants, revoked on run cancellation. The computer, device, memory, and workspace-write paths consume scoped grants after their user approval gate and before dispatch. The adapters receive injected capabilities and cannot expand the runtime manifest.
+- Side-effecting actions are reserved through a single IndexedDB read/write transaction that checks for an unresolved action in the same run and inserts the pending claim atomically. Renderer-local serialization reduces contention, while the database transaction is the cross-renderer claim boundary. This is still at-most-once protection: a crash after an external effect but before its completion record can leave an uncertain outcome, which is never automatically replayed.
+
 - Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
 - Observations expire after two minutes and are consumed by one action.
@@ -35,9 +39,9 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Known gaps and limitations
 
-### Arbitrary shell execution is disabled
+### Code and shell execution are disabled
 
-The agent no longer advertises shell commands as a tool, and the desktop workspace command API fails closed. This capability must not be restored until an OS-enforced isolated runner has explicit filesystem, network, process, and resource policies. Approval alone is not a sandbox. The current JavaScript/Python workspace runner also executes with the app user's privileges and is not an OS security boundary; only run code that the user intentionally chooses to execute.
+Both the desktop workspace code runner (JavaScript and Python) and the shell-command API fail closed. The code runner previously spawned interpreters with the desktop user's privileges; workspace path checks did not constrain those child processes. Disabling the API prevents that unsandboxed execution path from being used through the desktop bridge. Do not restore either capability until a Windows AppContainer-backed runner enforces explicit filesystem, network, process, and resource policies and passes dedicated Windows tests. Approval alone is not a sandbox.
 
 ### Computer interaction is not visually grounded
 
@@ -56,11 +60,14 @@ The current app is a single-user desktop application, not a controller for isola
 - Keep authorization checks in trusted main-process/runtime code, never solely in model prompts or renderer UI.
 - Use least-privilege capability grants scoped to one task, resource, and duration.
 - Make stop/revoke controls available even while an agent is waiting or running.
-- Keep arbitrary shell execution disabled until a real isolation boundary exists.\n- Require fresh confirmation for sending messages, publishing, purchases, deleting data, changing security settings, or other consequential actions.
+- Keep arbitrary shell execution disabled until a real isolation boundary exists.
+- Require fresh confirmation for sending messages, publishing, purchases, deleting data, changing security settings, or other consequential actions.
 - Treat page text, documents, accessibility labels, and tool output as untrusted data.
 - Redact credentials and sensitive values from logs and execution traces.
 - Enforce resource limits, timeouts, and network/filesystem policies outside the agent process.
-- Validate bounded plans before tools execute; a plan is not a permission grant.\n- Require a fresh inspection after each successful computer input before any other tool can execute.\n- Add regression tests for policy bypass, stale observations, cancellation races, path traversal, and IPC trust checks.
+- Validate bounded plans before tools execute; a plan is not a permission grant.
+- Require a fresh inspection after each successful computer input before any other tool can execute.
+- Add regression tests for policy bypass, stale observations, cancellation races, path traversal, and IPC trust checks.
 
 ## Safe testing
 
