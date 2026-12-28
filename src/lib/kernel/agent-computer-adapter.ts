@@ -52,6 +52,8 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
       }
     }
 
+    if (actionName === "inspect") latestSnapshotId = null;
+
     const action = actionName === "inspect"
       ? { action: "inspect", ...(typeof args.windowId === "string" && args.windowId ? { windowId: args.windowId } : {}) }
       : { ...args, action: actionName };
@@ -66,7 +68,10 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
       preview,
     });
     options.signal.throwIfAborted();
-    if (!allowed) throw new Error("The user denied this computer action.");
+    if (!allowed) {
+      latestSnapshotId = null;
+      throw new Error("The user denied this computer action.");
+    }
 
     // Approval may take time. Recheck session revocation immediately before IPC.
     await assertSession();
