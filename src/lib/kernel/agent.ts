@@ -3,8 +3,11 @@ import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./model
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
+import { runActionOnce } from "./agent-idempotency";
 
 export interface RunAgentInput {
+  /** Internal durable identifier used to deduplicate side effects within this run. */
+  runId?: string;
   prompt: string;
   history: ChatMessage[];
   settings: Settings;
@@ -45,7 +48,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
       } });
     }
   };
-  const runInput = { ...input, emit: tracedEmit };
+  const runInput = { ...input, runId, emit: tracedEmit };
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
   record({ kind: "run", status: "started" });
@@ -214,7 +217,7 @@ async function ensureWorkspace() {
   return (await ws.root()) ?? (await ws.choose());
 }
 
-async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
+async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId = uid() }: RunAgentInput) {
   const st = stepper(emit);
   let planAccepted = false;
   let planSteps: Step[] = [];
@@ -462,7 +465,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         /* empty */
       }
       signal.throwIfAborted();
-      const result = await exec(call.function.name, args);
+      const result = await runActionOnce(db.agentActions, runId, call.function.name, args, () => exec(call.function.name, args));
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
   }
