@@ -1,10 +1,12 @@
 import type { ApprovalRequest } from "./types";
+import type { AgentTaskGrantStore } from "./agent-grants";
 
 export interface AgentMemoryAdapterOptions {
   list: () => Promise<Array<{ path: string; content: string }>>;
   write: (path: string, content: string) => Promise<void>;
   approve: (request: Omit<ApprovalRequest, "id">) => Promise<boolean>;
   signal: AbortSignal;
+  grants: AgentTaskGrantStore;
   createId: () => string;
   onSaving?: () => void;
 }
@@ -26,6 +28,9 @@ export function createAgentMemoryAdapter(options: AgentMemoryAdapterOptions) {
     const safeKey = key.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || options.createId();
     if (!(await options.approve({ kind: "send-data", title: "Remember this about you", preview: fact }))) return "The user declined.";
     check();
+    const resource = "memory:" + safeKey;
+    const grant = options.grants.issue(resource);
+    if (!options.grants.consume(grant, resource)) return "The task grant expired or was revoked.";
     options.onSaving?.();
     await options.write(`memory/${safeKey}`, fact);
     check();
