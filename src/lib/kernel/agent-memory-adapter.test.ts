@@ -26,6 +26,7 @@ describe("agent memory adapter", () => {
       write,
       approve,
       signal: new AbortController().signal,
+      grants: createAgentTaskGrantStore("test", { createId: () => "grant" }),
       createId: () => "generated",
     });
     await expect(adapter.save("preference", "Keep it concise")).resolves.toBe("The user declined.");
