@@ -2,6 +2,7 @@ import type { AgentActionRecord, AgentTraceRecord, Step } from "./types";
 
 export interface InterruptedAgentRun {
   runId: string;
+  reason: "interrupted" | "stopped";
   startedAt: number;
   lastActivityAt: number;
   steps: Step[];
@@ -20,7 +21,7 @@ export function findInterruptedAgentRuns(
       .filter((row) => row.runId === runId && row.kind === "run" && row.status)
       .sort((a, b) => a.createdAt - b.createdAt);
     const latestRun = runEvents[runEvents.length - 1];
-    if (!latestRun || latestRun.status !== "started") continue;
+    if (!latestRun || (latestRun.status !== "started" && latestRun.status !== "cancelled")) continue;
 
     const currentEvents = traces
       .filter((row) => row.runId === runId && row.createdAt >= latestRun.createdAt)
@@ -34,6 +35,7 @@ export function findInterruptedAgentRuns(
       .map((row) => ({ toolName: row.toolName, status: row.status as "pending" | "uncertain" }));
     interrupted.push({
       runId,
+      reason: latestRun.status === "cancelled" ? "stopped" : "interrupted",
       startedAt: latestRun.createdAt,
       lastActivityAt: Math.max(latestRun.createdAt, ...currentEvents.map((row) => row.createdAt)),
       steps: [...latestSteps.values()],
