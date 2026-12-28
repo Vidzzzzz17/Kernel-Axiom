@@ -2,7 +2,8 @@ import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settin
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
+import { validateAgentPlan } from "./agent-planner";
+import { toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
 import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, type VerificationObservation } from "./agent-assessment";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 import { getAgentToolCapability, isAgentToolAvailable, listAvailableAgentToolNames } from "./agent-capabilities";
