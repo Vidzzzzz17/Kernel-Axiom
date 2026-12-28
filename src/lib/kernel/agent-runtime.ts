@@ -1,3 +1,5 @@
+import type { PlanStepAction, PlanStepTransition } from "./agent-planner";
+
 export const MAX_PLAN_STEP_ATTEMPTS = 3;
 
 /** Enforce ordered, explicit plan progress with bounded retries. */
