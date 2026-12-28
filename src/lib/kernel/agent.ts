@@ -6,8 +6,8 @@ import { validateAgentPlan } from "./agent-planner";
 import { toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
 import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, type VerificationObservation } from "./agent-assessment";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
-import { getAgentToolCapability, isAgentToolAvailable, listAvailableAgentToolNames } from "./agent-capabilities";
-import { getAgentToolPolicyDenial } from "./agent-policy";
+import { listAvailableAgentToolNames } from "./agent-capabilities";
+import { createAgentExecutionAdapter } from "./agent-execution-adapter";
 
 const actionLedger: AgentActionLedger = {
   get: (id) => db.agentActions.get(id),
@@ -271,14 +271,6 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
-    const capability = getAgentToolCapability(name);
-    if (!capability) return `Tool "${name}" is not granted by the current runtime capability manifest. No action was performed.`;
-    const policyDenial = getAgentToolPolicyDenial(name, capabilityEnvironment, {
-      planAccepted,
-      hasRunningPlanStep: planSteps.some((step) => step.status === "running"),
-      computerAssessmentPending: computerAssessmentPending && toolRequiresComputerAssessment(name, true),
-    });
-    if (policyDenial) return policyDenial;
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -459,6 +451,19 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
   };
 
+  const executionAdapter = createAgentExecutionAdapter<Args>({
+    runId,
+    signal,
+    environment: capabilityEnvironment,
+    ledger: actionLedger,
+    getPolicyState: () => ({
+      planAccepted,
+      hasRunningPlanStep: planSteps.some((step) => step.status === "running"),
+      computerAssessmentPending: computerAssessmentPending && toolRequiresComputerAssessment("computer_click", true),
+    }),
+    executeTool: exec,
+  });
+
   for (let turn = 0; turn < 24; turn++) {
     signal.throwIfAborted();
     if (settings.provider === "opensource" && turn > 0) {
@@ -502,7 +507,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         /* empty */
       }
       signal.throwIfAborted();
-      const result = await runActionOnce(actionLedger, runId, call.function.name, args, () => exec(call.function.name, args));
+      const result = await executionAdapter.execute(call.function.name, args);
       if (READ_ONLY_VERIFICATION_TOOLS.has(call.function.name) && result.trim() && !/^(error:|computer action failed:|no file at |no results\.)/i.test(result.trim())) {
         stepObservations.push({ toolName: call.function.name, output: result.slice(0, 12000) });
       }
