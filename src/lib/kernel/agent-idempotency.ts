@@ -4,6 +4,7 @@ export interface AgentActionLedger {
   get(id: string): Promise<AgentActionRecord | undefined>;
   add(record: AgentActionRecord): Promise<unknown>;
   put(record: AgentActionRecord): Promise<unknown>;
+  listForRun(runId: string): Promise<AgentActionRecord[]>;
 }
 
 const SIDE_EFFECT_TOOLS = new Set([
@@ -50,6 +51,8 @@ export async function runActionOnce(
   const existing = await ledger.get(id);
   if (existing?.status === "completed") return existing.result ?? "Action already completed; cached result unavailable.";
   if (existing) return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
+  const unresolved = (await ledger.listForRun(runId)).find((row) => row.status === "pending" || row.status === "uncertain");
+  if (unresolved) return `A prior ${unresolved.toolName} action has an unresolved outcome. No further side effects are allowed in this recovery run; inspect current state and ask the user to start a new task if another attempt is needed.`;
   const record: AgentActionRecord = { id, runId, toolName, status: "pending", createdAt: Date.now() };
   try {
     await ledger.add(record);
