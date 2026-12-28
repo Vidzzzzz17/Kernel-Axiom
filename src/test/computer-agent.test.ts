@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.status.mockResolvedValue({ supported: true, enabled: true, busy: false });
   mocks.stop.mockResolvedValue({ supported: true, enabled: false, busy: false });
-  mocks.execute.mockResolvedValue({ target: { title: "Notepad" }, controls: [] });
+  mocks.execute.mockResolvedValue({ target: { title: "Notepad" }, controls: [], snapshotId: "123e4567-e89b-12d3-a456-426614174000" });
   respond([planCall], [startCall], [call], [completeCall]);
   Object.defineProperty(window, "kernel", { configurable: true, value: { workspace: {}, computer: { status: mocks.status, stop: mocks.stop, execute: mocks.execute } } });
 });
