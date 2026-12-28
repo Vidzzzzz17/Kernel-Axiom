@@ -58,11 +58,14 @@ The current app is a single-user desktop application, not a controller for isola
 - Keep authorization checks in trusted main-process/runtime code, never solely in model prompts or renderer UI.
 - Use least-privilege capability grants scoped to one task, resource, and duration.
 - Make stop/revoke controls available even while an agent is waiting or running.
-- Keep arbitrary shell execution disabled until a real isolation boundary exists.\n- Require fresh confirmation for sending messages, publishing, purchases, deleting data, changing security settings, or other consequential actions.
+- Keep arbitrary shell execution disabled until a real isolation boundary exists.
+- Require fresh confirmation for sending messages, publishing, purchases, deleting data, changing security settings, or other consequential actions.
 - Treat page text, documents, accessibility labels, and tool output as untrusted data.
 - Redact credentials and sensitive values from logs and execution traces.
 - Enforce resource limits, timeouts, and network/filesystem policies outside the agent process.
-- Validate bounded plans before tools execute; a plan is not a permission grant.\n- Require a fresh inspection after each successful computer input before any other tool can execute.\n- Add regression tests for policy bypass, stale observations, cancellation races, path traversal, and IPC trust checks.
+- Validate bounded plans before tools execute; a plan is not a permission grant.
+- Require a fresh inspection after each successful computer input before any other tool can execute.
+- Add regression tests for policy bypass, stale observations, cancellation races, path traversal, and IPC trust checks.
 
 ## Safe testing
 
