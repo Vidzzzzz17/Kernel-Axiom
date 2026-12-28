@@ -6,6 +6,10 @@ function ledger() {
   const rows = new Map<string, AgentActionRecord>();
   const store: AgentActionLedger = {
     get: async (id) => rows.get(id),
+    add: async (row) => {
+      if (rows.has(row.id)) throw new Error("ConstraintError");
+      rows.set(row.id, row);
+    },
     put: async (row) => { rows.set(row.id, row); },
   };
   return { store, rows };
@@ -30,6 +34,18 @@ describe("agent side-effect idempotency", () => {
     const result = await runActionOnce(store, "run", "open_url", { url: "https://example.com" }, execute);
     expect(result).toContain("not repeated");
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("atomically prevents concurrent duplicate side effects", async () => {
+    const { store } = ledger();
+    const execute = vi.fn(async () => "done");
+    const results = await Promise.all([
+      runActionOnce(store, "run", "write_file", { path: "same", content: "x" }, execute),
+      runActionOnce(store, "run", "write_file", { content: "x", path: "same" }, execute),
+    ]);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(results.filter((result) => result === "done")).toHaveLength(1);
+    expect(results.some((result) => result.includes("not repeated"))).toBe(true);
   });
 
   it("does not expose raw action arguments in ledger keys", () => {
