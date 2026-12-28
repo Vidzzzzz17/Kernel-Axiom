@@ -71,10 +71,10 @@ describe("agent runtime policy", () => {
   it("requires completion evidence to quote an observed read-only result from the active step", () => {
     const observations = [{ toolName: "read_file", output: "Build completed successfully and output matches the expected configuration." }];
     expect(assessStepEvidence("The file looks good.", observations)).toMatchObject({ ok: false });
-    expect(assessStepEvidence('Verified because "the output matches the expected configuration".', observations)).toMatchObject({ ok: true, sourceTool: "read_file" });
+    expect(assessStepEvidence('Verified because "output matches the expected configuration".', observations)).toMatchObject({ ok: true, sourceTool: "read_file" });
     expect(assessStepEvidence('Verified because "the output is definitely correct".', observations)).toMatchObject({ ok: false });
-    expect(assessStepEvidence('Verified because "the output matches the expected configuration".', [])).toMatchObject({ ok: false });
-    expect(assessStepEvidence('Verified because "the output matches the expected configuration".', [{ toolName: "write_file", output: "the output matches the expected configuration" }])).toMatchObject({ ok: false });
+    expect(assessStepEvidence('Verified because "output matches the expected configuration".', [])).toMatchObject({ ok: false });
+    expect(assessStepEvidence('Verified because "output matches the expected configuration".', [{ toolName: "write_file", output: "output matches the expected configuration" }])).toMatchObject({ ok: false });
   });
 
 });
