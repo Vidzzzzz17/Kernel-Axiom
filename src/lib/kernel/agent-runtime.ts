@@ -72,3 +72,12 @@ export function transitionPlanStep(
 export function toolRequiresComputerAssessment(toolName: string, assessmentPending: boolean): boolean {
   return assessmentPending && toolName !== "computer_inspect";
 }
+
+
+/** Require concise, evidence-backed outcome assessment before a plan step completes. */
+export function validateStepAssessment(value: unknown): { ok: true; evidence: string } | { ok: false; error: string } {
+  if (typeof value !== "string") return { ok: false, error: "Verification evidence must be text." };
+  const evidence = value.replace(/\\s+/g, " ").trim();
+  if (evidence.length < 12 || evidence.length > 1000) return { ok: false, error: "Outcome assessment requires 12–1000 characters of concrete verification evidence." };
+  return { ok: true, evidence };
+}
