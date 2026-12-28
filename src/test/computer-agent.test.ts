@@ -8,7 +8,13 @@ vi.mock("../lib/kernel/db", () => ({
   uid: () => "test-id", writeMemory: vi.fn(),
   db: {
     memory: { where: () => ({ startsWith: () => ({ toArray: async () => [] }) }) },
-    agentTrace: { put: vi.fn(async () => undefined), count: vi.fn(async () => 0), orderBy: () => ({ limit: () => ({ primaryKeys: async () => [] }) }), bulkDelete: vi.fn(async () => undefined) },
+    agentTrace: {
+      where: () => ({ equals: () => ({ sortBy: async () => [] }) }),
+      put: vi.fn(async () => undefined),
+      count: vi.fn(async () => 0),
+      orderBy: () => ({ limit: () => ({ primaryKeys: async () => [] }) }),
+      bulkDelete: vi.fn(async () => undefined),
+    },
   },
 }));
 vi.mock("../lib/kernel/bridge", () => ({ isDesktop: () => true }));
@@ -16,7 +22,7 @@ const settings: Settings = { id: "settings", onboarded: true, provider: "openai"
 const planCall = { id: "plan-1", type: "function", function: { name: "plan", arguments: JSON.stringify({ steps: ["Inspect the target app"] }) } };
 const startCall = { id: "start-1", type: "function", function: { name: "start_plan_step", arguments: JSON.stringify({ index: 1 }) } };
 const call = { id: "call-1", type: "function", function: { name: "computer_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
-const completeCall = { id: "complete-1", type: "function", function: { name: "complete_plan_step", arguments: JSON.stringify({ index: 1 }) } };
+const completeCall = { id: "complete-1", type: "function", function: { name: "complete_plan_step", arguments: JSON.stringify({ index: 1, evidence: "The inspection returned the Notepad window and its visible controls." }) } };
 function input(signal = new AbortController().signal, requestApproval = vi.fn(async () => true)) {
   return { settings, signal, requestApproval, prompt: "Inspect Notepad", history: [], emit: vi.fn(), takeSteer: () => [] };
 }
