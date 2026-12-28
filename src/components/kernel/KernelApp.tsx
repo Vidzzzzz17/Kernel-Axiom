@@ -248,6 +248,7 @@ export function KernelApp() {
   if (!settings.onboarded) return <Onboarding onDone={(p) => saveSettings({ ...p, onboarded: true })} />;
 
   const activeTask = tasks.find((t) => t.id === activeId);
+  const interruptedRun = interruptedRuns[0];
   const showRun = run && run.taskId === activeId;
   const isHome = !activeId;
 
@@ -314,14 +315,14 @@ export function KernelApp() {
             </div>
           ) : (
             <>
-              {interruptedRuns[0] && !running && (
+              {interruptedRun && !running && (
                 <div role="status" className="mx-auto mt-3 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-border/70 bg-card/70 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">This task was interrupted</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Some actions may have completed before the app closed. Kernel Axiom will inspect the current state before continuing.
-                      {interruptedRuns[0].uncertainActions.length > 0
-                        ? ` ${interruptedRuns[0].uncertainActions.length} action(s) have an unresolved outcome and will not be blindly replayed.`
+                      {interruptedRun.uncertainActions.length > 0
+                        ? ` ${interruptedRun.uncertainActions.length} action(s) have an unresolved outcome and will not be blindly replayed.`
                         : ""}
                     </p>
                   </div>
@@ -329,8 +330,15 @@ export function KernelApp() {
                     variant="glass"
                     className="text-xs"
                     onClick={() => void send(
-                      "Continue the interrupted task safely. Review the previous conversation and progress, then inspect the current state of affected files, applications, and resources before taking further action. Treat every pending or uncertain prior action as possibly already applied. Do not repeat it unless inspection establishes that it did not happen. Reconfirm any approval that is required. Continue only the remaining work and report anything you cannot safely verify.",
-                      { runId: interruptedRuns[0].runId },
+                      [
+                        "Continue the interrupted task safely.",
+                        "Recorded progress:",
+                        ...interruptedRun.steps.map((step) => `- ${step.title}: ${step.status}${step.detail ? ` — ${step.detail}` : ""}`),
+                        "Unresolved actions:",
+                        ...interruptedRun.uncertainActions.map((action) => `- ${action.toolName} (${action.status}); assume it may already have happened.`),
+                        "Review the previous conversation and inspect the current state of affected files, applications, and resources before taking further action. Do not repeat an unresolved action unless inspection establishes it did not happen. Reconfirm any required approval. Continue only remaining work and report anything you cannot safely verify.",
+                      ].join("\n"),
+                      { runId: interruptedRun.runId },
                     )}
                   >
                     Review and continue
