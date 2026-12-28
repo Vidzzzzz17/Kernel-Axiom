@@ -53,3 +53,10 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.
 
 This is a foundation, not the full planner/executor/assessor architecture: task resumption after app restart, semantic outcome assessment beyond the current computer-inspection gate, long-running background execution, and cross-tool idempotency are still outstanding.
+
+
+### Phase 1 hardening update
+
+Side-effecting tools now use a durable at-most-once ledger keyed by run, tool, and canonical arguments. Completed results are reused instead of repeating the same operation. A ledger entry left pending or uncertain by an interrupted process is not automatically replayed; the agent must inspect the current state and obtain user direction before attempting the action again. Read-only tools are not deduplicated. Plan completion now requires bounded, concrete verification evidence; merely issuing a tool call is not sufficient.
+
+This is duplicate-side-effect protection, not exactly-once execution or full task resumption. If a process stops mid-action, the outside-world outcome can be indeterminate. A full resume UI and independent evaluator remain separate work before Phase 1 can be called fully complete.
