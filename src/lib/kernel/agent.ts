@@ -2,6 +2,7 @@ import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from ".
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
+import { assessOutcome } from "./assessor";
 
 export interface RunAgentInput {
   prompt: string;
@@ -187,6 +188,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     { role: "user", content: prompt },
   ];
 
+  const allToolResults: string[] = [];
+  const allSteps: Step[] = [];
+
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
     emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
@@ -197,7 +201,27 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return ok;
   };
 
+  // Wrap stepper to track steps for the assessor.
+  const trackedSt = {
+    start(title: string, detail?: string): Step {
+      const s = st.start(title, detail);
+      allSteps.push(s);
+      return s;
+    },
+    finish(s: Step, patch: Partial<Step> = {}) {
+      st.finish(s, patch);
+      // Update in-place (st.finish mutates s via Object.assign).
+    },
+  };
+
   const exec = async (name: string, a: Args): Promise<string> => {
+    signal.throwIfAborted();
+    const result = await execInner(name, a);
+    allToolResults.push(result);
+    return result;
+  };
+
+  const execInner = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
@@ -364,7 +388,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       default:
         return `Unknown tool ${name}`;
     }
-  };
+  };  // end execInner
 
   for (let turn = 0; turn < 24; turn++) {
     signal.throwIfAborted();
@@ -390,6 +414,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.length ? res.toolCalls : undefined });
     if (!res.toolCalls.length) {
       emit({ type: "status", orb: "done", label: "Done" });
+      emit({ type: "assessment", result: assessOutcome(prompt, allSteps, allToolResults) });
       return;
     }
     for (const call of res.toolCalls) {
@@ -406,5 +431,6 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   }
   emit({ type: "text", delta: "\n\nReached the 24-step limit. Review the results before asking me to continue." });
   emit({ type: "status", orb: "paused", label: "Step limit reached" });
+  emit({ type: "assessment", result: assessOutcome(prompt, allSteps, allToolResults) });
 }
 
