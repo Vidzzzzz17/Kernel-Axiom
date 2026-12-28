@@ -2,6 +2,7 @@ import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settin
 import { streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { createAgentWebAdapter } from "./agent-web-adapter";
 import { createAgentWorkspaceAdapter } from "./agent-workspace-adapter";
+import { createAgentComputerAdapter, type ComputerToolName } from "./agent-computer-adapter";
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
@@ -283,32 +284,36 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return ok;
   };
 
+  const computer = window.kernel?.computer;
+  const computerAdapter = computer ? createAgentComputerAdapter({
+    computer,
+    signal,
+    approve,
+    provider: settings.provider,
+    model: settings.model,
+  }) : null;
+
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
     if (name.startsWith("computer_")) {
-      const computer = window.kernel?.computer;
-      if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
+      if (!computerAdapter) return "PC control is unavailable in this environment.";
       const actionName = name.slice("computer_".length);
-      if (!["inspect", "click", "type", "key", "scroll"].includes(actionName)) return "Unknown computer tool.";
-      const action = actionName === "inspect" ? { action: "inspect", ...(s(a["windowId"]) ? { windowId: s(a["windowId"]) } : {}) } : { ...a, action: actionName };
-      const preview = actionName === "inspect"
-        ? `Read visible app names, labels and controls and send that text to ${settings.provider}/${settings.model}. Password fields are excluded. Other sensitive visible text may be included.`
-        : JSON.stringify(action, null, 2);
-      if (!(await approve({ kind: "send-data", title: actionName === "inspect" ? "Inspect Windows apps" : `PC control: ${actionName}`, preview }))) return "The user denied this computer action. Do not retry it through another tool.";
-      signal.throwIfAborted();
       const step = st.start(`PC: ${actionName}`);
       try {
-        const result = await computer.execute(action);
-        signal.throwIfAborted();
-        if (actionName === "inspect") computerAssessmentPending = false;
-        else computerAssessmentPending = true;
+        const result = await computerAdapter.execute(name as ComputerToolName, a);
+        computerAssessmentPending = actionName !== "inspect";
         st.finish(step);
         emit({ type: "workspace", patch: { code: JSON.stringify(result, null, 2), status: `PC: ${actionName}` } });
         return JSON.stringify(result);
       } catch (error) {
-        signal.throwIfAborted();
-        st.finish(step, { status: "failed" });
-        return `Computer action failed: ${(error as Error).message}`;
+        const message = (error as Error).message;
+        st.finish(step, { status: "failed", detail: message.slice(0, 300) });
+        if (/user denied/i.test(message)) return message + " Do not retry it through another tool.";
+        if (/revoked|disabled|unavailable/i.test(message)) {
+          computerAssessmentPending = false;
+          return message;
+        }
+        return `Computer action failed: ${message}`;
       }
     }
     switch (name) {
