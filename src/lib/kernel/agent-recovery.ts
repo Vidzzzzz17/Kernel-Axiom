@@ -22,7 +22,9 @@ export function findInterruptedAgentRuns(
     const latestRun = runEvents[runEvents.length - 1];
     if (!latestRun || latestRun.status !== "started") continue;
 
-    const currentEvents = traces.filter((row) => row.runId === runId && row.createdAt >= latestRun.createdAt);
+    const currentEvents = traces
+      .filter((row) => row.runId === runId && row.createdAt >= latestRun.createdAt)
+      .sort((a, b) => a.createdAt - b.createdAt);
     const latestSteps = new Map<string, Step>();
     for (const row of currentEvents) {
       if (row.kind === "step" && row.step) latestSteps.set(row.step.id, row.step);
