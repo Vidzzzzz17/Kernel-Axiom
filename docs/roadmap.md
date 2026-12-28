@@ -15,7 +15,7 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Separate planning, execution, and assessment responsibilities.
 - Introduce explicit capability manifests for each tool adapter.
 - Add bounded task plans, local event traces, and clear failure states.
-- Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
+- Build and test an OS-enforced execution sandbox with process, filesystem, network, and resource limits before restoring agent shell execution.
 - Preserve user interruption and least-privilege permissions as runtime invariants.
 
 ## Stage 3 — Improve desktop perception and interaction

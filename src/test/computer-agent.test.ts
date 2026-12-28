@@ -10,6 +10,7 @@ vi.mock("../lib/kernel/db", () => ({
 }));
 vi.mock("../lib/kernel/bridge", () => ({ isDesktop: () => true }));
 const settings: Settings = { id: "settings", onboarded: true, provider: "openai", baseUrl: "https://example.invalid/v1", model: "test" };
+const planCall = { id: "plan-1", type: "function", function: { name: "plan", arguments: JSON.stringify({ steps: ["Inspect the target app", "Verify the result"] }) } };
 const call = { id: "call-1", type: "function", function: { name: "computer_inspect", arguments: JSON.stringify({ windowId: "123" }) } };
 function input(signal = new AbortController().signal, requestApproval = vi.fn(async () => true)) {
   return { settings, signal, requestApproval, prompt: "Inspect Notepad", history: [], emit: vi.fn(), takeSteer: () => [] };
@@ -19,7 +20,7 @@ beforeEach(() => {
   mocks.status.mockResolvedValue({ supported: true, enabled: true, busy: false });
   mocks.stop.mockResolvedValue({ supported: true, enabled: false, busy: false });
   mocks.execute.mockResolvedValue({ target: { title: "Notepad" }, controls: [] });
-  mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [call] }).mockResolvedValue({ text: "Finished", toolCalls: [] });
+  mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall] }).mockResolvedValueOnce({ text: "", toolCalls: [call] }).mockResolvedValue({ text: "Finished", toolCalls: [] });
   Object.defineProperty(window, "kernel", { configurable: true, value: { workspace: {}, computer: { status: mocks.status, stop: mocks.stop, execute: mocks.execute } } });
 });
 describe("computer tool approval boundaries", () => {
@@ -27,6 +28,7 @@ describe("computer tool approval boundaries", () => {
     vi.useFakeTimers();
     const request = input();
     request.settings = { ...settings, provider: "opensource" };
+    mocks.streamChat.mockReset().mockResolvedValueOnce({ text: "", toolCalls: [planCall] }).mockResolvedValueOnce({ text: "Finished", toolCalls: [] });
     try {
       const result = runAgent(request);
       await vi.advanceTimersByTimeAsync(44999);
