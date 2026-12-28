@@ -48,7 +48,7 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
     }
 
     if (actionName !== "inspect") {
-      const requestedSnapshot = typeof args.snapshotId === "string" ? args.snapshotId : "";
+      const requestedSnapshot = typeof args["snapshotId"] === "string" ? args["snapshotId"] : "";
       if (!latestSnapshotId || requestedSnapshot !== latestSnapshotId) {
         throw new Error("Inspect the target app again immediately before acting. The snapshot is missing, stale, or already used.");
       }
@@ -57,7 +57,7 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
     if (actionName === "inspect") latestSnapshotId = null;
 
     const action = actionName === "inspect"
-      ? { action: "inspect", ...(typeof args.windowId === "string" && args.windowId ? { windowId: args.windowId } : {}) }
+      ? { action: "inspect", ...(typeof args["windowId"] === "string" && args["windowId"] ? { windowId: args["windowId"] } : {}) }
       : { ...args, action: actionName };
 
     const preview = actionName === "inspect"
@@ -87,7 +87,7 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
     options.signal.throwIfAborted();
 
     if (actionName === "inspect") {
-      const snapshotId = result.snapshotId;
+      const snapshotId = result["snapshotId"];
       if (typeof snapshotId !== "string" || !/^[a-f0-9-]{36}$/.test(snapshotId)) {
         latestSnapshotId = null;
         throw new Error("Windows returned an invalid inspection snapshot.");
