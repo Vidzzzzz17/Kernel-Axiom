@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAgentTaskGrantStore } from "./agent-grants";
 import { createAgentComputerAdapter } from "./agent-computer-adapter";
+import type { ApprovalRequest } from "./types";
 
 function setup() {
   const computer = {
@@ -15,7 +16,7 @@ function setup() {
     }),
     onStopped: vi.fn(),
   };
-  const approve = vi.fn(async () => true);
+  const approve = vi.fn<(request: Omit<ApprovalRequest, "id">) => Promise<boolean>>(async () => true);
   const controller = new AbortController();
   const adapter = createAgentComputerAdapter({
     computer,
@@ -47,10 +48,10 @@ describe("agent computer adapter", () => {
     expect(approve.mock.calls[0]?.[0].title).toBe("Inspect Windows apps");
 
     await adapter.execute("computer_click", {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
     });
     expect(computer.execute).toHaveBeenNthCalledWith(2, {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1, action: "click",
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1, action: "click",
     });
   });
 
@@ -58,7 +59,7 @@ describe("agent computer adapter", () => {
     const { adapter } = setup();
     const inspected = await adapter.execute("computer_inspect", {});
     const action = {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
     };
     await adapter.execute("computer_click", action);
     await expect(adapter.execute("computer_click", action)).rejects.toThrow("Inspect the target app again");
@@ -78,10 +79,10 @@ describe("agent computer adapter", () => {
     approve.mockResolvedValueOnce(false);
 
     await expect(adapter.execute("computer_click", {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
     })).rejects.toThrow("user denied");
     await expect(adapter.execute("computer_click", {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
     })).rejects.toThrow("Inspect the target app again");
     expect(computer.execute).toHaveBeenCalledTimes(1);
   });
@@ -121,10 +122,10 @@ describe("agent computer adapter", () => {
     computer.execute.mockRejectedValueOnce(new Error("Native snapshot expired"));
 
     await expect(adapter.execute("computer_click", {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
     })).rejects.toThrow("Native snapshot expired");
     await expect(adapter.execute("computer_click", {
-      snapshotId: String(inspected.snapshotId), x: 10, y: 20, button: "left", count: 1,
+      snapshotId: String(inspected["snapshotId"]), x: 10, y: 20, button: "left", count: 1,
     })).rejects.toThrow("Inspect the target app again");
   });
 });
