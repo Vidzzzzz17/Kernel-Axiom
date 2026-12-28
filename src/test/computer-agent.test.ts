@@ -5,7 +5,7 @@ import type { Settings } from "../lib/kernel/types";
 const mocks = vi.hoisted(() => ({ streamChat: vi.fn(), execute: vi.fn(), stop: vi.fn(), status: vi.fn() }));
 vi.mock("../lib/kernel/modelClient", () => ({ streamChat: mocks.streamChat, resolveBase: (s: string) => s }));
 vi.mock("../lib/kernel/db", () => ({
-  uid: () => "test-id", writeMemory: vi.fn(),
+  uid: () => "test-id", writeMemory: vi.fn(), claimAgentAction: vi.fn(async () => true),
   db: {
     memory: { where: () => ({ startsWith: () => ({ toArray: async () => [] }) }) },
     agentTrace: {
