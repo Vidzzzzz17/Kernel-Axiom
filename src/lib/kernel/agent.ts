@@ -25,8 +25,9 @@ export interface RunAgentInput {
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
   const runId = input.runId ?? uid();
+  const previousTrace = await db.agentTrace.where("runId").equals(runId).sortBy("createdAt");
   let traceQueue: Promise<void> = Promise.resolve();
-  let lastTraceTimestamp = 0;
+  let lastTraceTimestamp = previousTrace[previousTrace.length - 1]?.createdAt ?? 0;
   const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
     lastTraceTimestamp = Math.max(Date.now(), lastTraceTimestamp + 1);
     const row: AgentTraceRecord = { ...entry, id: uid(), runId, ...(input.taskId ? { taskId: input.taskId } : {}), createdAt: lastTraceTimestamp };
