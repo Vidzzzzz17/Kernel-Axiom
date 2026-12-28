@@ -64,8 +64,8 @@ describe("agent side-effect idempotency", () => {
       runActionOnce(store, "run", "write_file", { content: "x", path: "same" }, execute),
     ]);
     expect(execute).toHaveBeenCalledOnce();
-    expect(results.filter((result) => result === "done")).toHaveLength(1);
-    expect(results.some((result) => result.includes("not repeated"))).toBe(true);
+    expect(results).toEqual(["done", "done"]);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("does not expose raw action arguments in ledger keys", () => {
