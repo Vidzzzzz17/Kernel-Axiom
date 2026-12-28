@@ -318,7 +318,7 @@ export function KernelApp() {
               {interruptedRun && !running && (
                 <div role="status" className="mx-auto mt-3 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-border/70 bg-card/70 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{interruptedRun.reason === "stopped" ? "This task was stopped" : "This task was interrupted"}</p>
+                    <p className="text-sm font-medium">{interruptedRun.reason === "stopped" ? "This task was stopped" : interruptedRun.reason === "failed" ? "This task failed" : "This task was interrupted"}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Some actions may have completed before the run stopped or the app closed. Kernel Axiom will inspect the current state before continuing.
                       {interruptedRun.uncertainActions.length > 0
