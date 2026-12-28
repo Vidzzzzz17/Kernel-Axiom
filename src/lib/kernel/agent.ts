@@ -26,8 +26,10 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
   const runId = input.runId ?? uid();
   let traceQueue: Promise<void> = Promise.resolve();
+  let lastTraceTimestamp = 0;
   const record = (entry: Omit<AgentTraceRecord, "id" | "runId" | "createdAt">) => {
-    const row: AgentTraceRecord = { ...entry, id: uid(), runId, ...(input.taskId ? { taskId: input.taskId } : {}), createdAt: Date.now() };
+    lastTraceTimestamp = Math.max(Date.now(), lastTraceTimestamp + 1);
+    const row: AgentTraceRecord = { ...entry, id: uid(), runId, ...(input.taskId ? { taskId: input.taskId } : {}), createdAt: lastTraceTimestamp };
     traceQueue = traceQueue.then(async () => {
       await db.agentTrace.put(row);
       const count = await db.agentTrace.count();
