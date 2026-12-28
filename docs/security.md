@@ -39,9 +39,9 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Known gaps and limitations
 
-### Arbitrary shell execution is disabled
+### Code and shell execution are disabled
 
-The agent no longer advertises shell commands as a tool, and the desktop workspace command API fails closed. This capability must not be restored until an OS-enforced isolated runner has explicit filesystem, network, process, and resource policies. Approval alone is not a sandbox. The current JavaScript/Python workspace runner also executes with the app user's privileges and is not an OS security boundary; only run code that the user intentionally chooses to execute.
+Both the desktop workspace code runner (JavaScript and Python) and the shell-command API fail closed. The code runner previously spawned interpreters with the desktop user's privileges; workspace path checks did not constrain those child processes. Disabling the API prevents that unsandboxed execution path from being used through the desktop bridge. Do not restore either capability until a Windows AppContainer-backed runner enforces explicit filesystem, network, process, and resource policies and passes dedicated Windows tests. Approval alone is not a sandbox.
 
 ### Computer interaction is not visually grounded
 
