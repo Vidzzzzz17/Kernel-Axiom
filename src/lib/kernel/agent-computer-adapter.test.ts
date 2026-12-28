@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createAgentTaskGrantStore } from "./agent-grants";
 import { createAgentComputerAdapter } from "./agent-computer-adapter";
 
 function setup() {
@@ -19,6 +20,7 @@ function setup() {
   const adapter = createAgentComputerAdapter({
     computer,
     signal: controller.signal,
+    grants: createAgentTaskGrantStore("test", { createId: () => "grant" }),
     approve,
     provider: "test-provider",
     model: "test-model",
