@@ -405,6 +405,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const path = s(a["path"]);
         const content = s(a["content"]);
         if (!(await approve({ kind: "write-file", title: `Write a file to ${path}`, preview: content.slice(0, 4000) }))) return "The user denied this write.";
+        const grantResource = `workspace:write:${path}`;
+        const grant = grants.issue(grantResource);
+        if (!grants.consume(grant, grantResource)) return "The task grant expired or was revoked.";
         emit({ type: "status", orb: "saving-memory", label: "Saving" });
         const step = st.start("Writing file", path);
         try {
