@@ -117,11 +117,17 @@ export function assessStepEvidence(
   if (!candidates.length) {
     return { ok: false, error: "No successful read-only verification result exists for this step. Inspect or read the result before completing it." };
   }
-  const quoted = shape.evidence.match(/["“]([^"”]{12,300})["”]/);
-  if (!quoted?.[1]) {
+  const openingIndex = shape.evidence.search(/["“]/);
+  const openingQuote = openingIndex >= 0 ? shape.evidence[openingIndex] : undefined;
+  const closingQuote = openingQuote === "“" ? "”" : openingQuote === '"' ? '"' : undefined;
+  const closingIndex = closingQuote ? shape.evidence.indexOf(closingQuote, openingIndex + 1) : -1;
+  const quotedText = closingIndex > openingIndex
+    ? shape.evidence.slice(openingIndex + 1, closingIndex).trim()
+    : "";
+  if (quotedText.length < 12 || quotedText.length > 300) {
     return { ok: false, error: "Include a verbatim excerpt of at least 12 characters in quotation marks from a read-only tool result." };
   }
-  const excerpt = normalizeEvidenceText(quoted[1]);
+  const excerpt = normalizeEvidenceText(quotedText);
   const source = candidates.find((observation) => normalizeEvidenceText(observation.output).includes(excerpt));
   if (!source) {
     return { ok: false, error: "The quoted evidence does not match any read-only tool result observed during this step. Inspect the current state and cite an exact excerpt." };
