@@ -34,6 +34,8 @@ describe("interrupted agent run recovery", () => {
       run("started", 10),
     ], [])[0];
     expect(stopped).toMatchObject({ reason: "stopped", startedAt: 10, steps: [{ id: "s1", status: "running" }] });
+    const failed = findInterruptedAgentRuns([run("started", 10), run("failed", 30)], [])[0];
+    expect(failed).toMatchObject({ reason: "failed", startedAt: 10 });
   });
 
   it("returns unresolved action states without suggesting automatic replay", () => {
