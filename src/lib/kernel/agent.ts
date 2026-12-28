@@ -2,7 +2,7 @@ import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settin
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep, validateStepAssessment } from "./agent-runtime";
+import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep, type VerificationObservation } from "./agent-runtime";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 
 const actionLedger: AgentActionLedger = {
@@ -208,7 +208,7 @@ const COMPUTER_TOOLS = [
 const TOOLS: ToolDef[] = [
   fn("plan", "Share a short numbered plan before multi-step work. Call once at the start.", { steps: { type: "array", items: str } }, ["steps"]),
   fn("start_plan_step", "Start the next step in the accepted plan before doing its work. Steps must run in order.", { index: integer }, ["index"]),
-  fn("complete_plan_step", "Assess the current step outcome and complete it only when concrete verification evidence supports success. Do not claim success from attempted actions alone.", { index: integer, evidence: str }, ["index", "evidence"]),
+  fn("complete_plan_step", "Complete only after a successful read-only verification tool has observed the outcome during this step. Include a verbatim excerpt of at least 12 characters in quotation marks in evidence. Attempted actions and unsupported claims are not evidence.", { index: integer, evidence: str }, ["index", "evidence"]),
   fn("fail_plan_step", "Mark the currently running plan step failed when it cannot be completed. Retry is bounded.", { index: integer, reason: str }, ["index", "reason"]),
   fn("list_files", "List files in a folder of the user's workspace (desktop) or their saved notes (browser).", { dir: str }, ["dir"]),
   fn("read_file", "Read a text file from the workspace or notes.", { path: str }, ["path"]),
@@ -223,7 +223,7 @@ const TOOLS: ToolDef[] = [
 ];
 
 const SYSTEM = `You are Kernel Axiom, a calm, precise autonomous agent running on the user's own computer.
-Work agentically: for anything beyond a one-line answer, call "plan" first. Start each numbered plan step with start_plan_step, perform and verify the work, then call complete_plan_step with concrete observed evidence (12–1000 characters). A tool call being accepted is not proof of success. If a step fails, call fail_plan_step and retry only when useful; each step has at most three attempts. Do not skip or reorder steps. Prefer doing over asking.
+Work agentically: for anything beyond a one-line answer, call "plan" first. Start each numbered plan step with start_plan_step, perform and verify the work, then call complete_plan_step with 12–1000 characters of evidence that includes an exact quoted excerpt from a successful read-only observation (read_file, list_files, fetch_url, web_search, or computer_inspect) made during that step. A tool call being accepted is not proof of success. If a step fails, call fail_plan_step and retry only when useful; each step has at most three attempts. Do not skip or reorder steps. Prefer doing over asking.
 Tools: plan, web_search, fetch_url, list_files, read_file, write_file, open_url, copy_to_clipboard, share, notify, remember. Shell command execution is disabled until an OS-enforced isolated runtime is available. For research, search first, then read 2-3 good results before answering, and cite URLs. Writes and memory need the user's approval, which the app requests automatically; if denied, adapt and continue without it.
 When finished, reply with a short summary of what you did and where results are. Be concise, no emojis.`;
 const COMPUTER_SYSTEM = `
@@ -243,6 +243,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let planAccepted = false;
   let planSteps: Step[] = [];
   let computerAssessmentPending = false;
+  let stepObservations: VerificationObservation[] = [];
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
   const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
@@ -310,13 +311,14 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const index = a["index"];
         if (typeof index !== "number" || !Number.isInteger(index)) return "Step index must be an integer.";
         if (name === "complete_plan_step") {
-          const assessment = validateStepAssessment(a["evidence"]);
+          const assessment = assessStepEvidence(a["evidence"], stepObservations);
           if (!assessment.ok) return assessment.error;
         }
         const action = name === "start_plan_step" ? "start" : name === "complete_plan_step" ? "complete" : "fail";
         const result = transitionPlanStep(planSteps, index, action);
         if (!result.ok) return result.error;
         planSteps = result.steps;
+        if (name === "start_plan_step") stepObservations = [];
         const updated = planSteps[index - 1];
         if (!updated) return "Step index is outside the accepted plan.";
         emit({ type: "step", step: { ...updated, ...(name === "fail_plan_step" && typeof a["reason"] === "string" ? { detail: s(a["reason"]) } : {}), ...(name === "complete_plan_step" ? { detail: "Outcome assessed with concrete verification evidence." } : {}) } });
@@ -491,6 +493,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       }
       signal.throwIfAborted();
       const result = await runActionOnce(actionLedger, runId, call.function.name, args, () => exec(call.function.name, args));
+      if (READ_ONLY_VERIFICATION_TOOLS.has(call.function.name) && result.trim() && !/^(error:|computer action failed:|no file at |no results\.)/i.test(result.trim())) {
+        stepObservations.push({ toolName: call.function.name, output: result.slice(0, 12000) });
+      }
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
   }
