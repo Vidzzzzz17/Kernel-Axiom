@@ -1,13 +1,23 @@
 import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
-import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
-import { db, uid, writeMemory } from "./db";
+import { streamChat, type ToolDef, type WireMessage } from "./modelClient";
+import { createAgentWebAdapter } from "./agent-web-adapter";
+import { createAgentWorkspaceAdapter } from "./agent-workspace-adapter";
+import { createAgentComputerAdapter, type ComputerToolName } from "./agent-computer-adapter";
+import { createAgentDeviceAdapter } from "./agent-device-adapter";
+import { createAgentMemoryAdapter } from "./agent-memory-adapter";
+import { createAgentTaskGrantStore } from "./agent-grants";
+import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep, type VerificationObservation } from "./agent-runtime";
+import { validateAgentPlan } from "./agent-planner";
+import { transitionPlanStep } from "./agent-runtime";
+import { assessStepEvidence, READ_ONLY_VERIFICATION_TOOLS, type VerificationObservation } from "./agent-assessment";
 import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
+import { listAvailableAgentToolNames } from "./agent-capabilities";
+import { createAgentExecutionAdapter } from "./agent-execution-adapter";
 
 const actionLedger: AgentActionLedger = {
   get: (id) => db.agentActions.get(id),
-  add: (record) => db.agentActions.add(record),
+  claim: claimAgentAction,
   put: (record) => db.agentActions.put(record),
   listForRun: (runId) => db.agentActions.where("runId").equals(runId).toArray(),
 };
@@ -151,16 +161,16 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer, runId
     st.finish(s, { title: "Adjusted to your note" });
   }
 
-  emit({ type: "status", orb: "writing-code", label: "Running code" });
+  emit({ type: "status", orb: "thinking", label: "Preparing example" });
   const code = `# verify.py\nsources = ["source-1", "source-2", "source-3"]\nfor s in sources:\n    print(s, "ok")\n`;
-  emit({ type: "workspace", patch: { code, status: "Running code" } });
-  const run = st.start("Running code in sandbox", "verify.py");
+  emit({ type: "workspace", patch: { code, status: "Example only · not executed" } });
+  const run = st.start("Preparing an example (not executed)", "Demo mode does not execute code.");
   await sleep(1500, signal);
-  st.finish(run, { title: "Ran code in sandbox" });
+  st.finish(run, { title: "Prepared an illustrative example" });
 
   emit({ type: "status", orb: "speaking", label: "Writing" });
   await streamText(
-    `I went through three sources and checked the findings with a short script. Saving the summary writes a file, so I need your approval first.`,
+    `Demo mode simulated three sources and prepared an illustrative snippet; it did not perform live research or execute code. Saving the sample summary writes a file, so I need your approval first.`,
     emit,
     signal,
   );
@@ -238,7 +248,7 @@ async function ensureWorkspace() {
   return (await ws.root()) ?? (await ws.choose());
 }
 
-async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId = uid() }: RunAgentInput) {
+async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId = uid(), taskId }: RunAgentInput) {
   const st = stepper(emit);
   let planAccepted = false;
   let planSteps: Step[] = [];
@@ -246,12 +256,19 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let stepObservations: VerificationObservation[] = [];
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
-  const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
-  const messages: WireMessage[] = [
-    { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes; shell execution is disabled pending isolation"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
-    ...history.map((m) => ({ role: m.role, content: m.content }) as WireMessage),
-    { role: "user", content: prompt },
-  ];
+  const capabilityEnvironment = { desktop, computerSessionEnabled: !!computerReady };
+  const availableToolNames = new Set(listAvailableAgentToolNames(capabilityEnvironment));
+  const webAdapter = createAgentWebAdapter(signal);
+  const workspaceAdapter = createAgentWorkspaceAdapter({
+    desktop,
+    ensureWorkspace: async () => !!(await ensureWorkspace()),
+    listWorkspaceFiles: async (directory) => window.kernel!.workspace!.listFiles(directory),
+    readWorkspaceFile: async (path) => window.kernel!.workspace!.readFile(path),
+    writeWorkspaceFile: async (path, content) => window.kernel!.workspace!.writeFile(path, content),
+    listNotePaths: async () => (await db.memory.toArray()).map((note) => note.path),
+    readNote: async (path) => (await db.memory.where("path").equals(path).first())?.content,
+    writeNote: writeMemory,
+  });
 
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
@@ -263,36 +280,72 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     return ok;
   };
 
+  const grants = createAgentTaskGrantStore(taskId ?? runId);
+  signal.addEventListener("abort", () => grants.revokeAll(), { once: true });
+
+  const memoryAdapter = createAgentMemoryAdapter({
+    list: async () => db.memory.toArray(),
+    write: writeMemory,
+    approve,
+    signal,
+    grants,
+    createId: uid,
+    onSaving: () => emit({ type: "status", orb: "saving-memory", label: "Remembering" }),
+  });
+  const memories = await memoryAdapter.loadContext();
+  const messages: WireMessage[] = [
+    { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes; shell execution is disabled pending isolation"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
+    ...history.map((m) => ({ role: m.role, content: m.content }) as WireMessage),
+    { role: "user", content: prompt },
+  ];
+
+  const deviceAdapter = createAgentDeviceAdapter({
+    signal,
+    approve,
+    grants,
+    open: (url) => { window.open(url, "_blank", "noopener"); },
+    clipboard: navigator.clipboard,
+    ...(navigator.share ? { share: (data: { title: string; text: string }) => navigator.share(data) } : {}),
+    notify: async (title, body) => {
+      if (typeof Notification === "undefined") return false;
+      const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== "granted") return false;
+      new Notification(title, { body, icon: "/icon-192.png" });
+      return true;
+    },
+  });
+
+  const computer = window.kernel?.computer;
+  const computerAdapter = computer ? createAgentComputerAdapter({
+    computer,
+    signal,
+    approve,
+    grants,
+    provider: settings.provider,
+    model: settings.model,
+  }) : null;
+
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
-    if (name !== "plan" && !planAccepted) return "Before using tools, call plan with a short, bounded sequence of steps. No action was performed.";
-    const planControl = ["plan", "start_plan_step", "complete_plan_step", "fail_plan_step"].includes(name);
-    if (planAccepted && !planControl && !planSteps.some((step) => step.status === "running")) return "Start the next accepted plan step before using tools. No action was performed.";
-    if (toolRequiresComputerAssessment(name, computerAssessmentPending)) return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
     if (name.startsWith("computer_")) {
-      const computer = window.kernel?.computer;
-      if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
+      if (!computerAdapter) return "PC control is unavailable in this environment.";
       const actionName = name.slice("computer_".length);
-      if (!["inspect", "click", "type", "key", "scroll"].includes(actionName)) return "Unknown computer tool.";
-      const action = actionName === "inspect" ? { action: "inspect", ...(s(a["windowId"]) ? { windowId: s(a["windowId"]) } : {}) } : { ...a, action: actionName };
-      const preview = actionName === "inspect"
-        ? `Read visible app names, labels and controls and send that text to ${settings.provider}/${settings.model}. Password fields are excluded. Other sensitive visible text may be included.`
-        : JSON.stringify(action, null, 2);
-      if (!(await approve({ kind: "send-data", title: actionName === "inspect" ? "Inspect Windows apps" : `PC control: ${actionName}`, preview }))) return "The user denied this computer action. Do not retry it through another tool.";
-      signal.throwIfAborted();
       const step = st.start(`PC: ${actionName}`);
       try {
-        const result = await computer.execute(action);
-        signal.throwIfAborted();
-        if (actionName === "inspect") computerAssessmentPending = false;
-        else computerAssessmentPending = true;
+        const result = await computerAdapter.execute(name as ComputerToolName, a);
+        computerAssessmentPending = actionName !== "inspect";
         st.finish(step);
         emit({ type: "workspace", patch: { code: JSON.stringify(result, null, 2), status: `PC: ${actionName}` } });
         return JSON.stringify(result);
       } catch (error) {
-        signal.throwIfAborted();
-        st.finish(step, { status: "failed" });
-        return `Computer action failed: ${(error as Error).message}`;
+        const message = (error as Error).message;
+        st.finish(step, { status: "failed", detail: message.slice(0, 300) });
+        if (/user denied/i.test(message)) return message + " Do not retry it through another tool.";
+        if (/revoked|disabled|unavailable/i.test(message)) {
+          computerAssessmentPending = false;
+          return message;
+        }
+        return `Computer action failed: ${message}`;
       }
     }
     switch (name) {
@@ -329,11 +382,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       case "list_files": {
         emit({ type: "status", orb: "looking", label: "Looking around" });
         const step = st.start("Listing files", s(a["dir"]) || ".");
-        let out: string;
-        if (desktop && (await ensureWorkspace())) {
-          const list = await window.kernel!.workspace!.listFiles(s(a["dir"]) || ".");
-          out = list.map((f) => (f.dir ? f.name + "/" : f.name)).join("\n") || "(empty)";
-        } else out = (await db.memory.toArray()).map((m) => m.path).join("\n") || "(no notes yet)";
+        const out = await workspaceAdapter.listFiles(s(a["dir"]) || ".");
         st.finish(step, { title: "Listed files" });
         return out;
       }
@@ -343,12 +392,11 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const step = st.start("Reading a file", path);
         let out: string;
         try {
-          if (desktop && (await ensureWorkspace())) out = await window.kernel!.workspace!.readFile(path);
-          else out = (await db.memory.where("path").equals(path).first())?.content ?? `No file at ${path}`;
+          out = await workspaceAdapter.readFile(path);
           emit({ type: "workspace", patch: { code: out.slice(0, 4000), status: "Reading" } });
           st.finish(step, { title: "Read a file" });
-        } catch (e) {
-          out = `Error: ${(e as Error).message}`;
+        } catch (error) {
+          out = `Error: ${(error as Error).message}`;
           st.finish(step, { title: "Couldn't read file", status: "failed" });
         }
         return out.slice(0, 15000);
@@ -357,16 +405,18 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const path = s(a["path"]);
         const content = s(a["content"]);
         if (!(await approve({ kind: "write-file", title: `Write a file to ${path}`, preview: content.slice(0, 4000) }))) return "The user denied this write.";
+        const grantResource = `workspace:write:${path}`;
+        const grant = grants.issue(grantResource);
+        if (!grants.consume(grant, grantResource)) return "The task grant expired or was revoked.";
         emit({ type: "status", orb: "saving-memory", label: "Saving" });
         const step = st.start("Writing file", path);
         try {
-          if (desktop && (await ensureWorkspace())) await window.kernel!.workspace!.writeFile(path, content);
-          await writeMemory(path, content);
+          await workspaceAdapter.writeFile(path, content);
           st.finish(step, { title: "Wrote file" });
           return `Wrote ${content.length} characters to ${path}.`;
-        } catch (e) {
+        } catch (error) {
           st.finish(step, { title: "Couldn't write file", status: "failed" });
-          return `Error: ${(e as Error).message}`;
+          return `Error: ${(error as Error).message}`;
         }
       }
       case "fetch_url": {
@@ -377,10 +427,14 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         let line = 0;
         const t = setInterval(() => emit({ type: "workspace", patch: { readingLine: (line += 2) % 10 } }), 260);
         try {
-          const res = await fetch(`${resolveBase("/api/kernel")}/fetch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }), signal });
-          const j = (await res.json()) as { title?: string; text?: string; error?: string };
-          st.finish(step, { title: j.error ? "Couldn't read page" : "Read a page", detail: j.title || step.detail, status: j.error ? "failed" : "done" });
-          return j.error ? `Error: ${j.error}` : `Title: ${j.title}\n\n${j.text}`;
+          const result = await webAdapter.fetchPage(url);
+          const title = result.match(/^Title: (.*)$/m)?.[1];
+          const failed = result.startsWith("Error:");
+          st.finish(step, { title: failed ? "Couldn't read page" : "Read a page", detail: title || step.detail, status: failed ? "failed" : "done" });
+          return result;
+        } catch (error) {
+          st.finish(step, { title: "Couldn't read page", status: "failed" });
+          throw error;
         } finally {
           clearInterval(t);
         }
@@ -390,64 +444,59 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         emit({ type: "status", orb: "searching", label: "Searching" });
         emit({ type: "workspace", patch: { url: "search: " + query, status: "Searching", readingLine: -1 } });
         const step = st.start("Searching the web", query.slice(0, 60));
-        const res = await fetch(`${resolveBase("/api/kernel")}/search`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal });
-        const j = (await res.json()) as { text?: string; urls?: string[]; error?: string };
-        const n = j.urls?.length ?? 0;
-        st.finish(step, { title: j.error ? "Search failed" : `Searched the web · ${n} sources`, status: j.error ? "failed" : "done" });
-        return j.error ? `Error: ${j.error}` : j.text || "No results.";
+        try {
+          const result = await webAdapter.search(query);
+          const failed = result.startsWith("Error:");
+          st.finish(step, { title: failed ? "Search failed" : "Search completed", status: failed ? "failed" : "done" });
+          return result;
+        } catch (error) {
+          st.finish(step, { title: "Search failed", status: "failed" });
+          throw error;
+        }
       }
       case "open_url": {
-        const url = s(a["url"]);
-        if (!/^(https?:|tel:|mailto:|sms:|geo:)/i.test(url)) return "Only http(s), tel, mailto, sms and geo links can be opened.";
-        if (!(await approve({ kind: "send-data", title: "Open on your device", preview: `${url}\n\n${s(a["reason"])}` }))) return "The user declined.";
-        const step = st.start("Opened on your device", url.slice(0, 60));
-        window.open(url, "_blank", "noopener");
-        st.finish(step);
-        return "Opened.";
+        const result = await deviceAdapter.openUrl(s(a["url"]), s(a["reason"]));
+        if (result === "Opened.") st.finish(st.start("Opened on your device", s(a["url"]).slice(0, 60)));
+        return result;
       }
       case "copy_to_clipboard": {
-        try {
-          await navigator.clipboard.writeText(s(a["text"]));
-          st.finish(st.start("Copied to clipboard", s(a["text"]).slice(0, 60)));
-          return "Copied.";
-        } catch {
-          return "Clipboard is not available here.";
-        }
+        const result = await deviceAdapter.copy(s(a["text"]));
+        if (result === "Copied.") st.finish(st.start("Copied to clipboard", s(a["text"]).slice(0, 60)));
+        return result;
       }
       case "share": {
-        if (!(await approve({ kind: "send-data", title: "Share to another app", preview: `${s(a["title"])}\n\n${s(a["text"])}` }))) return "The user declined.";
-        if (!navigator.share) {
-          await navigator.clipboard?.writeText(s(a["text"])).catch(() => undefined);
-          return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
-        }
-        try {
-          await navigator.share({ title: s(a["title"]), text: s(a["text"]) });
-          st.finish(st.start("Shared", s(a["title"]).slice(0, 60)));
-          return "Shared.";
-        } catch {
-          return "The user cancelled sharing.";
-        }
+        const result = await deviceAdapter.share(s(a["title"]), s(a["text"]));
+        if (result === "Shared.") st.finish(st.start("Shared", s(a["title"]).slice(0, 60)));
+        return result;
       }
-      case "notify": {
-        if (typeof Notification === "undefined") return "Notifications are not supported here.";
-        const perm = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
-        if (perm !== "granted") return "Notifications are blocked.";
-        new Notification(s(a["title"]), { body: s(a["body"]), icon: "/icon-192.png" });
-        return "Notified.";
-      }
+      case "notify":
+        return deviceAdapter.notify(s(a["title"]), s(a["body"]));
       case "remember": {
         const fact = s(a["fact"]);
-        if (!(await approve({ kind: "send-data", title: "Remember this about you", preview: fact }))) return "The user declined.";
-        emit({ type: "status", orb: "saving-memory", label: "Remembering" });
-        await writeMemory(`memory/${s(a["key"]).replace(/[^\w-]+/g, "-") || uid()}`, fact);
-        const step = st.start("Saved to memory", fact.slice(0, 60));
-        st.finish(step);
-        return "Saved.";
+        const result = await memoryAdapter.save(s(a["key"]), fact);
+        if (result === "Saved.") {
+          const step = st.start("Saved to memory", fact.slice(0, 60));
+          st.finish(step);
+        }
+        return result;
       }
       default:
         return `Unknown tool ${name}`;
     }
   };
+
+  const executionAdapter = createAgentExecutionAdapter<Args>({
+    runId,
+    signal,
+    environment: capabilityEnvironment,
+    ledger: actionLedger,
+    getPolicyState: () => ({
+      planAccepted,
+      hasRunningPlanStep: planSteps.some((step) => step.status === "running"),
+      computerAssessmentPending,
+    }),
+    executeTool: exec,
+  });
 
   for (let turn = 0; turn < 24; turn++) {
     signal.throwIfAborted();
@@ -461,7 +510,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     const res = await streamChat({
       settings,
       messages,
-      tools: computerReady ? [...TOOLS, ...COMPUTER_TOOLS] : TOOLS,
+      tools: [...TOOLS, ...COMPUTER_TOOLS].filter((tool) => availableToolNames.has(tool.function.name)),
       signal,
       onToken: (d) => {
         if (!wrote) emit({ type: "status", orb: "speaking", label: "Writing" });
@@ -492,7 +541,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         /* empty */
       }
       signal.throwIfAborted();
-      const result = await runActionOnce(actionLedger, runId, call.function.name, args, () => exec(call.function.name, args));
+      const result = await executionAdapter.execute(call.function.name, args);
       if (READ_ONLY_VERIFICATION_TOOLS.has(call.function.name) && result.trim() && !/^(error:|computer action failed:|no file at |no results\.)/i.test(result.trim())) {
         stepObservations.push({ toolName: call.function.name, output: result.slice(0, 12000) });
       }
