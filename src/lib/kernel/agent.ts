@@ -11,7 +11,6 @@ import { getAgentToolPolicyDenial } from "./agent-policy";
 
 const actionLedger: AgentActionLedger = {
   get: (id) => db.agentActions.get(id),
-  add: (record) => db.agentActions.add(record),
   claim: claimAgentAction,
   put: (record) => db.agentActions.put(record),
   listForRun: (runId) => db.agentActions.where("runId").equals(runId).toArray(),
