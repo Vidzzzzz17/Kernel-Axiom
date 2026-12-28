@@ -1,0 +1,46 @@
+import type { ApprovalRequest } from "./types";
+
+export interface AgentDeviceAdapterOptions {
+  signal: AbortSignal;
+  approve: (request: Omit<ApprovalRequest, "id">) => Promise<boolean>;
+  open: (url: string) => void;
+  clipboard: { writeText(text: string): Promise<void> };
+  share?: (data: { title: string; text: string }) => Promise<void>;
+  notify?: (title: string, body: string) => Promise<boolean>;
+}
+
+export function createAgentDeviceAdapter(options: AgentDeviceAdapterOptions) {
+  const check = () => options.signal.throwIfAborted();
+  const openUrl = async (url: string, reason: string) => {
+    check();
+    if (!/^(https?:|tel:|mailto:|sms:|geo:)/i.test(url)) return "Only http(s), tel, mailto, sms and geo links can be opened.";
+    if (!(await options.approve({ kind: "send-data", title: "Open on your device", preview: `${url}\n\n${reason}` }))) return "The user declined.";
+    check();
+    options.open(url);
+    return "Opened.";
+  };
+  const copy = async (text: string) => {
+    check();
+    try { await options.clipboard.writeText(text); return "Copied."; }
+    catch { return "Clipboard is not available here."; }
+  };
+  const share = async (title: string, text: string) => {
+    check();
+    if (!(await options.approve({ kind: "send-data", title: "Share to another app", preview: `${title}\n\n${text}` }))) return "The user declined.";
+    check();
+    if (!options.share) {
+      await options.clipboard.writeText(text).catch(() => undefined);
+      return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
+    }
+    try { await options.share({ title, text }); return "Shared."; }
+    catch { return "The user cancelled sharing."; }
+  };
+  const notify = async (title: string, body: string) => {
+    check();
+    if (!options.notify) return "Notifications are not supported here.";
+    const shown = await options.notify(title, body);
+    check();
+    return shown ? "Notified." : "Notifications are blocked.";
+  };
+  return { openUrl, copy, share, notify };
+}
