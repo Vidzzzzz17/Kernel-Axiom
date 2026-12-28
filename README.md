@@ -14,6 +14,7 @@ Kernel Axiom brings model-powered chat, a personal workspace, and approval-gated
 - **Windows computer interaction.** The desktop app can inspect Windows accessibility information and, with approval, click, type text, use keyboard shortcuts, and scroll.
 - **Workspace tools.** Choose a folder for file operations and code/command tasks. File APIs validate paths against that workspace.
 - **User-controlled actions.** Risky agent tools request approval before execution. Computer observations expire and are consumed by one action; stopping the session revokes access.
+- **Bounded task recovery.** Multi-step plans have ordered progress and capped retries. Interrupted or stopped conversations can be explicitly continued after reviewing recorded progress; unresolved side effects stay locked while read-only inspection remains available.
 
 ## What it is not yet
 
