@@ -187,7 +187,7 @@ const COMPUTER_TOOLS = [
 const TOOLS: ToolDef[] = [
   fn("plan", "Share a short numbered plan before multi-step work. Call once at the start.", { steps: { type: "array", items: str } }, ["steps"]),
   fn("start_plan_step", "Start the next step in the accepted plan before doing its work. Steps must run in order.", { index: integer }, ["index"]),
-  fn("complete_plan_step", "Mark the currently running plan step complete only after checking its result.", { index: integer }, ["index"]),
+  fn("complete_plan_step", "Assess the current step outcome and complete it only when concrete verification evidence supports success. Do not claim success from attempted actions alone.", { index: integer, evidence: str }, ["index", "evidence"]),
   fn("fail_plan_step", "Mark the currently running plan step failed when it cannot be completed. Retry is bounded.", { index: integer, reason: str }, ["index", "reason"]),
   fn("list_files", "List files in a folder of the user's workspace (desktop) or their saved notes (browser).", { dir: str }, ["dir"]),
   fn("read_file", "Read a text file from the workspace or notes.", { path: str }, ["path"]),
@@ -202,7 +202,7 @@ const TOOLS: ToolDef[] = [
 ];
 
 const SYSTEM = `You are Kernel Axiom, a calm, precise autonomous agent running on the user's own computer.
-Work agentically: for anything beyond a one-line answer, call "plan" first. Start each numbered plan step with start_plan_step, perform and verify the work, then call complete_plan_step. If a step fails, call fail_plan_step and retry only when useful; each step has at most three attempts. Do not skip or reorder steps. Prefer doing over asking.
+Work agentically: for anything beyond a one-line answer, call "plan" first. Start each numbered plan step with start_plan_step, perform and verify the work, then call complete_plan_step with concrete observed evidence (12–1000 characters). A tool call being accepted is not proof of success. If a step fails, call fail_plan_step and retry only when useful; each step has at most three attempts. Do not skip or reorder steps. Prefer doing over asking.
 Tools: plan, web_search, fetch_url, list_files, read_file, write_file, open_url, copy_to_clipboard, share, notify, remember. Shell command execution is disabled until an OS-enforced isolated runtime is available. For research, search first, then read 2-3 good results before answering, and cite URLs. Writes and memory need the user's approval, which the app requests automatically; if denied, adapt and continue without it.
 When finished, reply with a short summary of what you did and where results are. Be concise, no emojis.`;
 const COMPUTER_SYSTEM = `
@@ -288,13 +288,17 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       case "fail_plan_step": {
         const index = a["index"];
         if (typeof index !== "number" || !Number.isInteger(index)) return "Step index must be an integer.";
+        if (name === "complete_plan_step") {
+          const evidence = s(a["evidence"]).replace(/\s+/g, " ").trim();
+          if (evidence.length < 12 || evidence.length > 1000) return "Outcome assessment requires 12–1000 characters of concrete verification evidence. Describe an observed result, not an intention.";
+        }
         const action = name === "start_plan_step" ? "start" : name === "complete_plan_step" ? "complete" : "fail";
         const result = transitionPlanStep(planSteps, index, action);
         if (!result.ok) return result.error;
         planSteps = result.steps;
         const updated = planSteps[index - 1];
         if (!updated) return "Step index is outside the accepted plan.";
-        emit({ type: "step", step: { ...updated, ...(name === "fail_plan_step" && typeof a["reason"] === "string" ? { detail: s(a["reason"]) } : {}) } });
+        emit({ type: "step", step: { ...updated, ...(name === "fail_plan_step" && typeof a["reason"] === "string" ? { detail: s(a["reason"]) } : {}), ...(name === "complete_plan_step" ? { detail: "Outcome assessed with concrete verification evidence." } : {}) } });
         if (name === "start_plan_step") return "Started step " + index + ": " + updated.title + ".";
         if (name === "complete_plan_step") return "Verified and completed step " + index + ": " + updated.title + ".";
         return "Step " + index + " failed: " + s(a["reason"]).slice(0, 300) + ". You may retry it up to the configured limit."; 
