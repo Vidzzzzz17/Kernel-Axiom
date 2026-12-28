@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createAgentTaskGrantStore } from "./agent-grants";
 import { createAgentMemoryAdapter } from "./agent-memory-adapter";
 
 describe("agent memory adapter", () => {
@@ -11,6 +12,7 @@ describe("agent memory adapter", () => {
       write: vi.fn(),
       approve: vi.fn(async () => true),
       signal: new AbortController().signal,
+      grants: createAgentTaskGrantStore("test", { createId: () => "grant" }),
       createId: () => "generated",
     });
     await expect(adapter.loadContext()).resolves.toBe("- Example fact");
@@ -55,6 +57,7 @@ describe("agent memory adapter", () => {
       write,
       approve: vi.fn(async () => true),
       signal: controller.signal,
+      grants: createAgentTaskGrantStore("test", { createId: () => "grant" }),
       createId: () => "generated",
     });
     await expect(adapter.save("key", "  ")).resolves.toBe("A non-empty fact is required.");
