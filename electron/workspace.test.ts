@@ -27,11 +27,9 @@ describe("desktop safe folder", () => {
   it("refuses everything until a folder is chosen", () => {
     expect(() => resolveInWorkspace(null, "a")).toThrow(/Choose a workspace/);
   });
-  it("runs JavaScript and shell commands inside the folder", async () => {
-    const r = await ws.run("console.log(process.cwd())", "javascript");
-    expect(fs.realpathSync.native(r.stdout.trim())).toBe(fs.realpathSync.native(root));
-    const c = await ws.cmd("echo hi");
-    expect(c.stdout.trim()).toBe("hi");
+  it("fails closed for JavaScript, Python and shell until OS isolation is available", async () => {
+    await expect(ws.run("console.log(process.cwd())", "javascript")).rejects.toThrow(/AppContainer runner/);
+    await expect(ws.run("print('hello')", "python")).rejects.toThrow(/AppContainer runner/);
+    await expect(ws.cmd("echo hi")).rejects.toThrow(/AppContainer runner/);
   });
 });
-
