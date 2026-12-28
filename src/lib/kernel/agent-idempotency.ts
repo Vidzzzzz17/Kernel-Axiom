@@ -2,6 +2,7 @@ import type { AgentActionRecord } from "./types";
 
 export interface AgentActionLedger {
   get(id: string): Promise<AgentActionRecord | undefined>;
+  add(record: AgentActionRecord): Promise<unknown>;
   put(record: AgentActionRecord): Promise<unknown>;
 }
 
@@ -50,7 +51,16 @@ export async function runActionOnce(
   if (existing?.status === "completed") return existing.result ?? "Action already completed; cached result unavailable.";
   if (existing) return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
   const record: AgentActionRecord = { id, runId, toolName, status: "pending", createdAt: Date.now() };
-  await ledger.put(record);
+  try {
+    await ledger.add(record);
+  } catch (error) {
+    // IndexedDB add is an atomic unique-key claim. If another recovery attempt
+    // won the race, read its state rather than executing the side effect twice.
+    const raced = await ledger.get(id);
+    if (!raced) throw error;
+    if (raced.status === "completed") return raced.result ?? "Action already completed; cached result unavailable.";
+    return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
+  }
   try {
     const result = await execute();
     await ledger.put({ ...record, status: "completed", result, completedAt: Date.now() });
