@@ -1,6 +1,7 @@
 import Dexie, { type Table } from "dexie";
 import { PROVIDER_PRESETS } from "./modelClient";
 import type { AgentTraceRecord, ChatMessage, MemoryNote, Settings, Task } from "./types";
+import { findInterruptedAgentRuns } from "./agent-recovery";
 import { normalizeProviderSettings } from "./providerSettings";
 
 class KernelDB extends Dexie {
@@ -31,6 +32,14 @@ class KernelDB extends Dexie {
       memory: "id, path, updatedAt",
       settings: "id",
       agentTrace: "id, runId, createdAt, [runId+createdAt]",
+      agentActions: "id, runId, createdAt, [runId+createdAt]",
+    });
+    this.version(4).stores({
+      tasks: "id, updatedAt",
+      messages: "id, taskId, createdAt",
+      memory: "id, path, updatedAt",
+      settings: "id",
+      agentTrace: "id, runId, taskId, createdAt, [runId+createdAt], [taskId+createdAt]",
       agentActions: "id, runId, createdAt, [runId+createdAt]",
     });
   }
@@ -69,10 +78,21 @@ export async function deleteAgentTrace(runId: string) {
 }
 
 export async function deleteTask(id: string) {
-  await db.transaction("rw", [db.tasks, db.messages], async () => {
+  const traces = await db.agentTrace.where("taskId").equals(id).toArray();
+  const runIds = [...new Set(traces.map((row) => row.runId))];
+  await db.transaction("rw", [db.tasks, db.messages, db.agentTrace, db.agentActions], async () => {
     await db.messages.where("taskId").equals(id).delete();
+    await db.agentTrace.where("taskId").equals(id).delete();
+    if (runIds.length) await db.agentActions.where("runId").anyOf(runIds).delete();
     await db.tasks.delete(id);
   });
+}
+
+export async function getInterruptedAgentRuns(taskId: string) {
+  const traces = await db.agentTrace.where("taskId").equals(taskId).toArray();
+  const runIds = [...new Set(traces.filter((row) => row.kind === "run").map((row) => row.runId))];
+  const actions = runIds.length ? await db.agentActions.where("runId").anyOf(runIds).toArray() : [];
+  return findInterruptedAgentRuns(traces, actions);
 }
 
 export async function deleteAllChats() {
@@ -99,7 +119,7 @@ export async function exportAll() {
     db.agentTrace.toArray(),
     db.agentActions.toArray(),
   ]);
-  return { app: "kernel-axiom", version: 3, exportedAt: new Date().toISOString(), tasks, messages, memory, settings, agentTrace, agentActions };
+  return { app: "kernel-axiom", version: 4, exportedAt: new Date().toISOString(), tasks, messages, memory, settings, agentTrace, agentActions };
 }
 
 export async function importAll(data: unknown) {
