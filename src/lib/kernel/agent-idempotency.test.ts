@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { runActionOnce, type AgentActionLedger } from "./agent-idempotency";
+import { actionLedgerId, runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 import type { AgentActionRecord } from "./types";
 
 function ledger() {
@@ -23,13 +23,19 @@ describe("agent side-effect idempotency", () => {
   it("does not replay an action left pending by a crash", async () => {
     const { store, rows } = ledger();
     const execute = vi.fn(async () => "opened");
-    await rows.set("run:open_url:{\"url\":\"https://example.com\"}", {
-      id: "run:open_url:{\"url\":\"https://example.com\"}", runId: "run", toolName: "open_url",
-      status: "pending", createdAt: 1,
+    const id = actionLedgerId("run", "open_url", { url: "https://example.com" });
+    rows.set(id, {
+      id, runId: "run", toolName: "open_url", status: "pending", createdAt: 1,
     });
     const result = await runActionOnce(store, "run", "open_url", { url: "https://example.com" }, execute);
     expect(result).toContain("not repeated");
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("does not expose raw action arguments in ledger keys", () => {
+    const id = actionLedgerId("run", "write_file", { path: "secret.txt", content: "private text" });
+    expect(id).not.toContain("private text");
+    expect(id).not.toContain("secret.txt");
   });
 
   it("does not ledger read-only tools", async () => {
