@@ -95,5 +95,6 @@ export type AgentEvent =
   | { type: "workspace"; patch: Partial<WorkspaceView> }
   | { type: "approval-result"; record: ApprovalRecord }
   | { type: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[] }
-  | { type: "task-state"; taskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string };
+  | { type: "task-state"; taskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string }
+  | { type: "assessment"; result: import("./assessor").AssessmentResult };
 

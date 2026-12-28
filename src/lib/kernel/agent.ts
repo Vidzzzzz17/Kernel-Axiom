@@ -5,6 +5,7 @@ import { isDesktop } from "./bridge";
 import { validateTaskPlan, type ValidatedTaskPlan } from "./taskPlan";
 import { blockDependents, completeTask, createExecutionSnapshot, failTask, startNextTask, type TaskExecutionSnapshot } from "./taskExecution";
 import { sleepWithAbort as sleep } from "./abortableSleep";
+import { assessOutcome } from "./assessor";
 
 export interface RunAgentInput {
   prompt: string;
