@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
-import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
+import { streamChat, type ToolDef, type WireMessage } from "./modelClient";
+import { createAgentWebAdapter } from "./agent-web-adapter";
 import { claimAgentAction, db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateAgentPlan } from "./agent-planner";
@@ -259,6 +260,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     { role: "user", content: prompt },
   ];
 
+  const webAdapter = createAgentWebAdapter(signal);
+
   const approve = async (req: Omit<ApprovalRequest, "id">) => {
     signal.throwIfAborted();
     emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
@@ -374,15 +377,16 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       case "fetch_url": {
         const url = s(a["url"]);
         emit({ type: "status", orb: "searching", label: "Browsing" });
-        emit({ type: "workspace", patch: { url: url.replace(/^https?:\/\//, ""), status: "Reading", readingLine: -1 } });
-        const step = st.start("Reading a page", url.replace(/^https?:\/\//, "").slice(0, 60));
+        emit({ type: "workspace", patch: { url: url.replace(/^https?:\\/\\//, ""), status: "Reading", readingLine: -1 } });
+        const step = st.start("Reading a page", url.replace(/^https?:\\/\\//, "").slice(0, 60));
         let line = 0;
         const t = setInterval(() => emit({ type: "workspace", patch: { readingLine: (line += 2) % 10 } }), 260);
         try {
-          const res = await fetch(`${resolveBase("/api/kernel")}/fetch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }), signal });
-          const j = (await res.json()) as { title?: string; text?: string; error?: string };
-          st.finish(step, { title: j.error ? "Couldn't read page" : "Read a page", detail: j.title || step.detail, status: j.error ? "failed" : "done" });
-          return j.error ? `Error: ${j.error}` : `Title: ${j.title}\n\n${j.text}`;
+          const result = await webAdapter.fetchPage(url);
+          const title = result.match(/^Title: (.*)$/m)?.[1];
+          const failed = result.startsWith("Error:");
+          st.finish(step, { title: failed ? "Couldn't read page" : "Read a page", detail: title || step.detail, status: failed ? "failed" : "done" });
+          return result;
         } finally {
           clearInterval(t);
         }
@@ -392,11 +396,15 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         emit({ type: "status", orb: "searching", label: "Searching" });
         emit({ type: "workspace", patch: { url: "search: " + query, status: "Searching", readingLine: -1 } });
         const step = st.start("Searching the web", query.slice(0, 60));
-        const res = await fetch(`${resolveBase("/api/kernel")}/search`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query }), signal });
-        const j = (await res.json()) as { text?: string; urls?: string[]; error?: string };
-        const n = j.urls?.length ?? 0;
-        st.finish(step, { title: j.error ? "Search failed" : `Searched the web · ${n} sources`, status: j.error ? "failed" : "done" });
-        return j.error ? `Error: ${j.error}` : j.text || "No results.";
+        try {
+          const result = await webAdapter.search(query);
+          const failed = result.startsWith("Error:");
+          st.finish(step, { title: failed ? "Search failed" : "Search completed", status: failed ? "failed" : "done" });
+          return result;
+        } catch (error) {
+          st.finish(step, { title: "Search failed", status: "failed" });
+          throw error;
+        }
       }
       case "open_url": {
         const url = s(a["url"]);
