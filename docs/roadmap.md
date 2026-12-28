@@ -65,3 +65,8 @@ This is at-most-once protection within a stable run identity, not exactly-once e
 ### Evidence gate update
 
 A plan step can no longer be completed merely by supplying a sufficiently long model-authored statement. The runtime captures successful read-only observations made during the active step (file reads/listings, page fetches/search results, and fresh computer inspections). Completion evidence must contain a quoted excerpt that matches one of those observations. Starting a new step clears the previous step's observations. The gate is deterministic and test-covered; it improves provenance and prevents unsupported completion claims, but it does not independently infer whether the underlying task outcome is correct.
+
+
+### Phase 2 capability-manifest increment
+
+The secure-runtime work now has a trusted tool capability manifest. Every model-facing tool is declared with a domain, risk class, approval requirement, and any desktop/session prerequisites. The model only receives tools available in the current environment, and dispatch independently fails closed for unknown or unavailable names. The manifest does not grant permissions: user approvals, computer-session checks, plan-state checks, and the existing native policies remain authoritative. This is an initial policy boundary, not yet a separate planner/executor/semantic-assessor architecture. OS-enforced execution isolation remains unimplemented and shell execution stays disabled.
