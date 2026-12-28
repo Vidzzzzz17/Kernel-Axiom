@@ -459,7 +459,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     getPolicyState: () => ({
       planAccepted,
       hasRunningPlanStep: planSteps.some((step) => step.status === "running"),
-      computerAssessmentPending: computerAssessmentPending && toolRequiresComputerAssessment("computer_click", true),
+      computerAssessmentPending,
     }),
     executeTool: exec,
   });
