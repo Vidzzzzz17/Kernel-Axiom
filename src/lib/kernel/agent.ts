@@ -57,6 +57,9 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
   const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
   input.signal.addEventListener("abort", stopComputer, { once: true });
   record({ kind: "run", status: "started" });
+  // Persist the start marker before any model or tool work so a process crash
+  // cannot leave side effects without a discoverable recovery record.
+  await traceQueue;
   try {
     if (input.settings.provider === "demo") await runDemo(runInput);
     else await runModel(runInput);
