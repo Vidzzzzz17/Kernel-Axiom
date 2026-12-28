@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_AGENT_PLAN_STEPS, MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, transitionPlanStep, validateAgentPlan } from "./agent-runtime";
+import { MAX_PLAN_STEP_ATTEMPTS, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
+import { MAX_AGENT_PLAN_STEPS, validateAgentPlan } from "./agent-planner";
 import { assessStepEvidence, validateStepAssessment } from "./agent-assessment";
 import type { Step } from "./types";
 
