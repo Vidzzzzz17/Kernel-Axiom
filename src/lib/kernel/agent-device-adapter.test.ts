@@ -55,6 +55,17 @@ describe("agent device adapter", () => {
     expect(clipboard.writeText).toHaveBeenCalledWith("text");
   });
 
+  it("handles missing clipboard and share APIs", async () => {
+    const adapter = createAgentDeviceAdapter({
+      signal: new AbortController().signal,
+      grants: createAgentTaskGrantStore("no-device-api", { createId: () => "grant" }),
+      approve: async () => true,
+      open: vi.fn(),
+    });
+    await expect(adapter.copy("text")).resolves.toBe("Clipboard is not available here.");
+    await expect(adapter.share("title", "text")).resolves.toBe("Share sheet and clipboard are unavailable on this device.");
+  });
+
   it("propagates cancellation before opening or sharing", async () => {
     const { adapter, controller, open, share } = setup();
     controller.abort();
