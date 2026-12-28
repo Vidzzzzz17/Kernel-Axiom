@@ -156,6 +156,10 @@ if ($request.action -eq 'inspect') {
     try { $captured = [AxiomInput]::PrintWindow($handle, $hdc, 2) }
     finally { $graphics.ReleaseHdc($hdc) }
     if (!$captured) { $graphics.Dispose(); $bitmap.Dispose(); throw 'Windows could not capture this app window. Use accessibility inspection instead.' }
+    $hashStream = New-Object System.IO.MemoryStream
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bitmap.Save($hashStream, [System.Drawing.Imaging.ImageFormat]::Png); $inspection.visualHash = [BitConverter]::ToString($sha.ComputeHash($hashStream.ToArray())).Replace("-", "") }
+    finally { $sha.Dispose(); $hashStream.Dispose() }
     foreach ($redaction in $redactions) {
       $x = [Math]::Max(0, $redaction.x - $target.left)
       $y = [Math]::Max(0, $redaction.y - $target.top)
@@ -182,10 +186,6 @@ if ($request.action -eq 'inspect') {
     $scaled.Save($stream, $codec, $encoderParams)
     $inspection.screenshotDataUrl = 'data:image/jpeg;base64,' + [Convert]::ToBase64String($stream.ToArray())
     $inspection.visualFrame = @{ width=$outWidth; height=$outHeight; sourceWidth=$width; sourceHeight=$height }
-    $hashStream = New-Object System.IO.MemoryStream
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { $bitmap.Save($hashStream, [System.Drawing.Imaging.ImageFormat]::Png); $inspection.visualHash = [BitConverter]::ToString($sha.ComputeHash($hashStream.ToArray())).Replace("-", "") }
-    finally { $sha.Dispose(); $hashStream.Dispose() }
     $stream.Dispose(); $encoderParams.Dispose(); $scaled.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
   }
   $inspection | ConvertTo-Json -Depth 7 -Compress

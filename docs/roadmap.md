@@ -12,24 +12,26 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 
 ## Stage 2 — Establish a secure agent runtime
 
-- Separate planning, execution, and assessment responsibilities.
-- Introduce explicit capability manifests for each tool adapter.
-- Add bounded task plans, local event traces, and clear failure states.
-- Implement a native Windows AppContainer launcher with a per-run low-privilege identity, explicit filesystem capabilities, no network capability by default, and a kill-on-close Job Object.
-- Stage only approved task inputs into an isolated run directory; do not grant the sandbox access to the user's full workspace or profile.
-- Capture bounded stdout/stderr, enforce wall-clock and memory/process limits, and terminate the complete process tree on cancellation or timeout.
-- Validate the helper's executable path and integrity before launch; fail closed when Windows APIs, policy setup, or the packaged helper are unavailable.
-- Add Windows CI integration tests for AppContainer token identity, denied host/workspace access, permitted staged-file access, denied network access, timeout, cancellation, and cleanup.
-- Keep JavaScript, Python, and shell execution disabled until those tests pass on the packaged desktop build.
-- Preserve user interruption and least-privilege permissions as runtime invariants.
+**Progress:** bounded dependency-aware plans, serial subtask scheduling, completion/failure transitions, dependent-task blocking, local metadata journaling, and interruption detection are implemented. This is a model-guided single-run scheduler, not a parallel multi-agent runtime or automatic resume system.
+
+- [x] Add bounded task plans, dependency validation, local event traces, and explicit failure states.
+- [x] Preserve user interruption; cancellation marks the active subtask and does not replay work.
+- [ ] Separate planning, execution, and assessment into independently enforced runtime roles.
+- [ ] Introduce explicit capability manifests for each tool adapter.
+- [ ] Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
+- [ ] Move authorization enforcement for all consequential tools into a trusted runtime boundary.
 
 ## Stage 3 — Improve desktop perception and interaction
 
-- Combine accessibility metadata with carefully scoped visual context.
-- Improve target grounding and uncertainty reporting.
-- Explore continuous/low-latency interaction while preserving user visibility and interrupt priority.
-- Add visual guidance only where it helps users understand what the agent is doing.
-- Keep consequential actions behind explicit confirmation.
+**Progress:** one-shot approved screenshot inspection, multimodal delivery to the selected model, screenshot-relative visual clicks, bounds checks, and stale-frame fingerprint rejection are implemented for Windows. This is not continuous desktop streaming or full visual-agent parity.
+
+- [x] Combine accessibility metadata with carefully scoped, user-approved visual context.
+- [x] Ground visual clicks in the inspected screenshot and reject stale frames before input.
+- [ ] Improve target grounding and calibrated uncertainty reporting through evaluation.
+- [ ] Explore continuous/low-latency screen observation only with clear capture indicators, per-session consent, pause controls, and privacy-preserving evaluation.
+- [x] Add a persistent Windows control overlay with text steering and an independent stop action.
+- [ ] Add contextual visual guidance/annotations only after continuous capture privacy and performance are evaluated.
+- [x] Keep consequential computer actions behind explicit confirmation.
 
 ## Stage 4 — Expand platform coverage
 
@@ -50,20 +52,3 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 - Silent transmission of screen content or personal files.
 - Treating a workspace directory as a security sandbox.
 - Claiming parity with NVIDIA NOCA or OpenAI Skydive without implementing and independently evaluating comparable capabilities.
-
-## Visual computer intelligence — implementation status
-
-The Windows desktop agent now has an explicit, approval-gated visual-inspection tool. It captures only the selected target window, compresses the frame, blacks out password controls exposed by Windows UI Automation, and sends the image to the configured model as multimodal context. The model can click points in that screenshot using a separate approved visual-click action; it must identify the intended target and report high or medium confidence. The native process maps screenshot coordinates to physical window coordinates, rejects points outside the captured frame, and re-captures the window before input to reject a changed/stale visual frame using a local SHA-256 fingerprint. A fresh visual inspection can satisfy the post-action assessment gate. A dedicated Windows GitHub Actions workflow now runs policy tests, unit tests, both TypeScript checks, Electron compilation, packaging, PowerShell parsing, and a real screenshot-grounded desktop smoke test on every Phase 2 branch push. This remains one-shot capture, not live video. Target descriptions and model-reported confidence are required for visual clicks, and stale-frame changes are detected before input; these checks do not prove semantic target correctness. Richer element grounding, calibrated confidence, multi-monitor support, continuous low-latency perception, and broad app compatibility remain outstanding.
-
-## Agent intelligence foundation — implementation status
-
-The current implementation now includes bounded plans (1–8 steps), ordered step transitions, explicit progress events, a three-attempt per-step retry ceiling, and a local IndexedDB trace of run lifecycle, status changes, plan steps, and approval decisions. Trace records omit approval previews and workspace/screen payloads and are included in local backup/restore. A fresh accessibility inspection remains mandatory after each successful computer input.
-
-This is a foundation, not the full planner/executor/assessor architecture: task resumption after app restart, semantic outcome assessment beyond the current computer-inspection gate, long-running background execution, and cross-tool idempotency are still outstanding.
-
-
-## Windows execution isolation — implementation status
-
-Agent-invoked JavaScript, Python, and shell execution are currently disabled. The desktop workspace API retains bounded file read/write/list operations, but workspace path validation is not treated as an execution sandbox. Regression tests verify that all three execution entry points fail closed. The latest Windows CI run passed the desktop checks, including installer creation and packaged-app smoke testing.
-
-The native AppContainer launcher is the next implementation milestone; it is not yet present. The implementation must use Windows AppContainer security capabilities at process creation, grant access only to a dedicated staged run directory, apply Job Object limits, and provide reliable cancellation/cleanup. No execution capability will be restored based solely on a PowerShell wrapper, process timeout, or workspace path checks.

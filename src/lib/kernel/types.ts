@@ -1,7 +1,22 @@
 export type OrbState =
-  | "idle" | "looking" | "reading" | "thinking" | "needs-approval" | "done"
-  | "listening" | "speaking" | "searching" | "writing-code" | "saving-memory"
-  | "confused" | "error" | "paused" | "sleeping" | "offline" | "celebrating" | "surprised";
+  | "idle"
+  | "looking"
+  | "reading"
+  | "thinking"
+  | "needs-approval"
+  | "done"
+  | "listening"
+  | "speaking"
+  | "searching"
+  | "writing-code"
+  | "saving-memory"
+  | "confused"
+  | "error"
+  | "paused"
+  | "sleeping"
+  | "offline"
+  | "celebrating"
+  | "surprised";
 
 export const ORB_STATES: OrbState[] = [
   "idle", "looking", "reading", "thinking", "needs-approval", "done", "listening", "speaking",
@@ -18,7 +33,6 @@ export interface Step {
   status: StepStatus;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
-  attempts?: number | undefined;
 }
 
 export interface ApprovalRequest {
@@ -57,29 +71,6 @@ export interface MemoryNote {
   updatedAt: number;
 }
 
-export interface AgentActionRecord {
-  id: string;
-  runId: string;
-  toolName: string;
-  status: "pending" | "completed" | "uncertain";
-  result?: string;
-  createdAt: number;
-  completedAt?: number;
-}
-
-export interface AgentTraceRecord {
-  id: string;
-  runId: string;
-  taskId?: string;
-  createdAt: number;
-  kind: "run" | "status" | "step" | "approval";
-  status?: "started" | "completed" | "failed" | "cancelled";
-  orb?: OrbState;
-  label?: string;
-  step?: Step;
-  approval?: { id: string; kind: ApprovalRequest["kind"]; title: string; decision: ApprovalRecord["decision"] };
-}
-
 export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama";
 
 export interface Settings {
@@ -102,4 +93,7 @@ export type AgentEvent =
   | { type: "step"; step: Step }
   | { type: "text"; delta: string }
   | { type: "workspace"; patch: Partial<WorkspaceView> }
-  | { type: "approval-result"; record: ApprovalRecord };
+  | { type: "approval-result"; record: ApprovalRecord }
+  | { type: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[] }
+  | { type: "task-state"; taskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string };
+
