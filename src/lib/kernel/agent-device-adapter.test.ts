@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createAgentTaskGrantStore } from "./agent-grants";
 import { createAgentDeviceAdapter } from "./agent-device-adapter";
 
 function setup() {
@@ -8,7 +9,7 @@ function setup() {
   const clipboard = { writeText: vi.fn(async () => undefined) };
   const share = vi.fn(async () => undefined);
   const notify = vi.fn(async () => true);
-  const adapter = createAgentDeviceAdapter({ signal: controller.signal, approve, open, clipboard, share, notify });
+  const adapter = createAgentDeviceAdapter({ signal: controller.signal, approve, open, clipboard, share, notify, grants: createAgentTaskGrantStore("test", { createId: () => "grant" }) });
   return { adapter, controller, approve, open, clipboard, share, notify };
 }
 
@@ -45,6 +46,7 @@ describe("agent device adapter", () => {
 
     const fallback = createAgentDeviceAdapter({
       signal: new AbortController().signal,
+      grants: createAgentTaskGrantStore("fallback", { createId: () => "fallback-grant" }),
       approve: async () => true,
       open: vi.fn(),
       clipboard,
