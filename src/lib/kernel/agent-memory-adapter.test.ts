@@ -42,6 +42,7 @@ describe("agent memory adapter", () => {
       write,
       approve: vi.fn(async () => true),
       signal: new AbortController().signal,
+      grants: createAgentTaskGrantStore("test", { createId: () => "grant" }),
       createId: () => "generated",
       onSaving,
     });
