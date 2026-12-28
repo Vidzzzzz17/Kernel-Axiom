@@ -6,7 +6,7 @@ export interface AgentDeviceAdapterOptions {
   grants: AgentTaskGrantStore;
   approve: (request: Omit<ApprovalRequest, "id">) => Promise<boolean>;
   open: (url: string) => void;
-  clipboard: { writeText(text: string): Promise<void> };
+  clipboard?: { writeText(text: string): Promise<void> };
   share?: (data: { title: string; text: string }) => Promise<void>;
   notify?: (title: string, body: string) => Promise<boolean>;
 }
@@ -25,6 +25,7 @@ export function createAgentDeviceAdapter(options: AgentDeviceAdapterOptions) {
   };
   const copy = async (text: string) => {
     check();
+    if (!options.clipboard) return "Clipboard is not available here.";
     try { await options.clipboard.writeText(text); return "Copied."; }
     catch { return "Clipboard is not available here."; }
   };
@@ -35,8 +36,13 @@ export function createAgentDeviceAdapter(options: AgentDeviceAdapterOptions) {
     const grant = options.grants.issue("device:share");
     if (!options.grants.consume(grant, "device:share")) return "The task grant expired or was revoked.";
     if (!options.share) {
-      await options.clipboard.writeText(text).catch(() => undefined);
-      return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
+      if (!options.clipboard) return "Share sheet and clipboard are unavailable on this device.";
+      try {
+        await options.clipboard.writeText(text);
+        return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
+      } catch {
+        return "Share sheet and clipboard are unavailable on this device.";
+      }
     }
     try { await options.share({ title, text }); return "Shared."; }
     catch { return "The user cancelled sharing."; }
