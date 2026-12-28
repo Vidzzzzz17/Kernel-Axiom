@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { runInSandbox } from "./sandbox";
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
 const inside = (root: string, full: string) => {
@@ -52,5 +53,19 @@ export const workspaceApi = (getRoot: () => string | null) => ({
     // JS runs on the app's own runtime, so Node does not need to be installed separately.
     return runProcess(cmd, [py ? "-c" : "-e", String(code)], resolveInWorkspace(getRoot(), "."), 60_000, py ? {} : { ELECTRON_RUN_AS_NODE: "1" });
   },
-  cmd: (command: string) => runProcess(command, null, resolveInWorkspace(getRoot(), "."), 120_000),
+  // Shell execution runs inside a restricted sandbox.
+  // Arbitrary code is isolated via PowerShell runspace (Phase 1).
+  // Phase 2 will replace this with AppContainer OS-level isolation once
+  // verifySandboxEscape() confirms escape-resistance on this machine.
+  cmd: (command: string) => {
+    const root = getRoot();
+    const cwd = resolveInWorkspace(root, ".");
+    if (!root) return Promise.resolve({ stdout: "", stderr: "Choose a workspace folder first.", code: -1 });
+    return runInSandbox(command, cwd, {
+      allowNetwork: false,
+      allowedPaths: [root],
+      maxMemoryMB: 256,
+      timeoutMs: 120_000,
+    }).then((r) => ({ stdout: r.stdout, stderr: r.stderr, code: r.code }));
+  },
 });
