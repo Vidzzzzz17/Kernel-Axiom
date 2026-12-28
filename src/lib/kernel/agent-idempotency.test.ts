@@ -11,6 +11,7 @@ function ledger() {
       rows.set(row.id, row);
     },
     put: async (row) => { rows.set(row.id, row); },
+    listForRun: async (runId) => [...rows.values()].filter((row) => row.runId === runId),
   };
   return { store, rows };
 }
@@ -33,6 +34,16 @@ describe("agent side-effect idempotency", () => {
     });
     const result = await runActionOnce(store, "run", "open_url", { url: "https://example.com" }, execute);
     expect(result).toContain("not repeated");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("blocks other side effects while a prior action in the run is unresolved", async () => {
+    const { store, rows } = ledger();
+    const priorId = actionLedgerId("run", "write_file", { path: "a", content: "x" });
+    rows.set(priorId, { id: priorId, runId: "run", toolName: "write_file", status: "uncertain", createdAt: 1 });
+    const execute = vi.fn(async () => "copied");
+    const result = await runActionOnce(store, "run", "copy_to_clipboard", { text: "different action" }, execute);
+    expect(result).toContain("No further side effects");
     expect(execute).not.toHaveBeenCalled();
   });
 
