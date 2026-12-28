@@ -1,3 +1,11 @@
+export interface AgentTaskGrantStore {
+  issue(resource: string): string;
+  consume(token: string, resource: string): boolean;
+  revoke(token: string): boolean;
+  revokeAll(): void;
+  size(): number;
+}
+
 export interface AgentTaskGrant {
   taskId: string;
   resource: string;
@@ -29,5 +37,5 @@ export function createAgentTaskGrantStore(
   };
   const revoke = (token: string) => grants.delete(token);
   const revokeAll = () => grants.clear();
-  return { issue, consume, revoke, revokeAll, size: () => grants.size };
+  return { issue, consume, revoke, revokeAll, size: () => grants.size } satisfies AgentTaskGrantStore;
 }
