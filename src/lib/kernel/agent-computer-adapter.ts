@@ -66,7 +66,7 @@ export function createAgentComputerAdapter(options: AgentComputerAdapterOptions)
       preview,
     });
     options.signal.throwIfAborted();
-    if (!allowed) throw new Error("The user denied this computer action. Do not retry it through another tool.");
+    if (!allowed) throw new Error("The user denied this computer action.");
 
     // Approval may take time. Recheck session revocation immediately before IPC.
     await assertSession();
