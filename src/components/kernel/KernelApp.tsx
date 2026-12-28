@@ -336,7 +336,7 @@ export function KernelApp() {
                         ...interruptedRun.steps.map((step) => `- ${step.title}: ${step.status}${step.detail ? ` — ${step.detail}` : ""}`),
                         "Unresolved actions:",
                         ...interruptedRun.uncertainActions.map((action) => `- ${action.toolName} (${action.status}); assume it may already have happened.`),
-                        "Review the previous conversation and inspect the current state of affected files, applications, and resources before taking further action. Do not repeat an unresolved action unless inspection establishes it did not happen. Reconfirm any required approval. Continue only remaining work and report anything you cannot safely verify.",
+                        "Review the previous conversation and inspect the current state of affected files, applications, and resources before taking further action. Do not repeat an unresolved action in this recovery run, even if inspection suggests it did not happen: its ledger entry is intentionally locked. If a fresh attempt is necessary, explain the finding and ask the user to start a new task so the action can be authorized as a new attempt. Reconfirm any required approval. Continue only remaining work and report anything you cannot safely verify.",
                       ].join("\n"),
                       { runId: interruptedRun.runId },
                     )}
