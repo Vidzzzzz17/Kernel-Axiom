@@ -23,7 +23,7 @@ export function createAgentMemoryAdapter(options: AgentMemoryAdapterOptions) {
   const save = async (key: string, fact: string) => {
     check();
     if (!fact.trim()) return "A non-empty fact is required.";
-    const safeKey = key.replace(/[^\\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || options.createId();
+    const safeKey = key.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100) || options.createId();
     if (!(await options.approve({ kind: "send-data", title: "Remember this about you", preview: fact }))) return "The user declined.";
     check();
     options.onSaving?.();
