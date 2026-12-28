@@ -7,7 +7,7 @@ vi.mock("../lib/kernel/modelClient", () => ({ streamChat: mocks.streamChat, reso
 vi.mock("../lib/kernel/db", () => ({
   uid: () => "test-id", writeMemory: vi.fn(), claimAgentAction: vi.fn(async () => true),
   db: {
-    memory: { where: () => ({ startsWith: () => ({ toArray: async () => [] }) }) },
+    memory: { toArray: async () => [], where: () => ({ startsWith: () => ({ toArray: async () => [] }), equals: () => ({ first: async () => undefined }) }) },
     agentTrace: {
       where: () => ({ equals: () => ({ sortBy: async () => [] }) }),
       put: vi.fn(async () => undefined),
