@@ -10,6 +10,12 @@ function ledger() {
       if (rows.has(row.id)) throw new Error("ConstraintError");
       rows.set(row.id, row);
     },
+    claim: async (row) => {
+      const unresolved = [...rows.values()].some((item) => item.runId === row.runId && (item.status === "pending" || item.status === "uncertain"));
+      if (unresolved || rows.has(row.id)) return false;
+      rows.set(row.id, row);
+      return true;
+    },
     put: async (row) => { rows.set(row.id, row); },
     listForRun: async (runId) => [...rows.values()].filter((row) => row.runId === runId),
   };
