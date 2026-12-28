@@ -2,7 +2,7 @@ import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settin
 import { resolveBase, streamChat, type ToolDef, type WireMessage } from "./modelClient";
 import { db, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
-import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep } from "./agent-runtime";
+import { validateAgentPlan, toolRequiresComputerAssessment, transitionPlanStep, validateStepAssessment } from "./agent-runtime";
 import { runActionOnce } from "./agent-idempotency";
 
 export interface RunAgentInput {
@@ -289,8 +289,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const index = a["index"];
         if (typeof index !== "number" || !Number.isInteger(index)) return "Step index must be an integer.";
         if (name === "complete_plan_step") {
-          const evidence = s(a["evidence"]).replace(/\s+/g, " ").trim();
-          if (evidence.length < 12 || evidence.length > 1000) return "Outcome assessment requires 12–1000 characters of concrete verification evidence. Describe an observed result, not an intention.";
+          const assessment = validateStepAssessment(a["evidence"]);
+          if (!assessment.ok) return assessment.error;
         }
         const action = name === "start_plan_step" ? "start" : name === "complete_plan_step" ? "complete" : "fail";
         const result = transitionPlanStep(planSteps, index, action);
