@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assessStepEvidence, validateStepAssessment } from "./agent-assessment";
 
 describe("agent outcome assessment boundary", () => {
-  it("requires bounded concrete evidence for semantic outcome assessment", () => {
+  it("requires bounded concrete evidence for deterministic evidence validation", () => {
     expect(validateStepAssessment("")).toMatchObject({ ok: false });
     expect(validateStepAssessment("The saved file exists and matches the requested content.")).toMatchObject({ ok: true });
     expect(validateStepAssessment("x".repeat(1001))).toMatchObject({ ok: false });
