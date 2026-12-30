@@ -369,3 +369,60 @@ describe("assessor integration", () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe("two-step interruption boundary", () => {
+  it("stops between workspace lookup and the second approved write", async () => {
+    const controller = new AbortController();
+    const bridge = makeWorkspaceBridge();
+    bridge.workspace.root.mockResolvedValueOnce("/fake/workspace").mockImplementationOnce(async () => {
+      controller.abort();
+      return "/fake/workspace";
+    });
+    Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
+    const requestApproval = vi.fn(async () => true);
+    await expect(runAndCollect([
+      planCall(),
+      toolCallReply("write_file", { path: "first.txt", content: "first" }),
+      toolCallReply("write_file", { path: "second.txt", content: "must not land" }),
+      completeCall(),
+    ], requestApproval, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(bridge.workspace.writeFile).toHaveBeenCalledTimes(1);
+    expect(bridge.workspace.writeFile).toHaveBeenCalledWith("first.txt","first");
+    expect(mocks.writeMemory).toHaveBeenCalledTimes(1);
+    expect(mocks.writeMemory).toHaveBeenCalledWith("first.txt","first");
+    expect(bridge.store["second.txt"]).toBeUndefined();
+    expect(mocks.stop).toHaveBeenCalledOnce();
+  });
+  it("does not mirror an already-dispatched native write after Stop", async () => {
+    const controller = new AbortController();
+    const bridge = makeWorkspaceBridge();
+    bridge.workspace.writeFile.mockImplementationOnce(async (p, c) => {
+      bridge.store[p] = c;
+      controller.abort();
+    });
+    Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
+    await expect(runAndCollect([
+      planCall(), toolCallReply("write_file", { path: "first.txt", content: "first" }), completeCall(),
+    ], vi.fn(async () => true), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(bridge.store["first.txt"]).toBe("first");
+    expect(mocks.writeMemory).not.toHaveBeenCalled();
+    expect(mocks.stop).toHaveBeenCalledOnce();
+  });
+  it("ignores late streamed model tokens and tool responses after Stop", async () => {
+    const controller = new AbortController();
+    const bridge = makeWorkspaceBridge();
+    Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
+    const emit = vi.fn();
+    mocks.streamChat.mockImplementationOnce(async (request: { onToken: (text: string) => void }) => {
+      controller.abort();
+      request.onToken("late token");
+      return toolCallReply("write_file", { path: "late.txt", content: "must not land" });
+    });
+    await expect(runAgent({
+      settings: BASE_SETTINGS, signal: controller.signal, requestApproval: vi.fn(async () => true),
+      prompt: "write a file", history: [], emit, takeSteer: () => [],
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalledWith({ type: "text", delta: "late token" });
+  });
+});

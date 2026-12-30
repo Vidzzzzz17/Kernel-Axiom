@@ -111,6 +111,7 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: Run
   emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
   const req: ApprovalRequest = { id: uid(), kind: "write-file", title: `Write a file to ${path}`, preview: content };
   const ok = await requestApproval(req);
+  signal.throwIfAborted();
   emit({ type: "approval-result", record: { ...req, decision: ok ? "allowed" : "denied" } });
 
   if (ok) {
@@ -172,10 +173,16 @@ PC tools inspect Windows accessibility controls and optional screenshots. First 
 type Args = Record<string, unknown>;
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 
-async function ensureWorkspace() {
+async function ensureWorkspace(signal: AbortSignal) {
+  signal.throwIfAborted();
   const ws = window.kernel?.workspace;
   if (!ws) return null;
-  return (await ws.root()) ?? (await ws.choose());
+  const root = await ws.root();
+  signal.throwIfAborted();
+  if (root) return root;
+  const chosen = await ws.choose();
+  signal.throwIfAborted();
+  return chosen;
 }
 
 async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
@@ -204,11 +211,16 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     if (task) emit({ type: "task-state", taskId: id, title: task.title, status, ...(error ? { error } : {}) });
   };
   const startReadyTask = async (): Promise<string | null> => {
+    signal.throwIfAborted();
     if (!activePlan || !execution) return null;
     const next = startNextTask(activePlan, execution);
     execution = next.snapshot;
     if (!next.taskId) { activeTaskId = null; activeTaskToken = null; return null; }
     const token = taskRunToken ? await window.kernel!.taskJournal!.beginTask(taskRunToken, next.taskId) : null;
+    if (signal.aborted) {
+      if (taskRunToken && token) await window.kernel!.taskJournal!.endTask(taskRunToken, token).catch(() => false);
+      signal.throwIfAborted();
+    }
     activeTaskId = next.taskId;
     activeTaskToken = token;
     publishTaskState(activeTaskId, "running");
@@ -311,6 +323,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
         const completedId = activeTaskId;
         if (taskRunToken && activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken);
+        signal.throwIfAborted();
         activeTaskToken = null;
         execution = completeTask(execution, completedId);
         publishTaskState(completedId, "completed");
@@ -322,6 +335,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
         const failedId = activeTaskId;
         if (taskRunToken && activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken);
+        signal.throwIfAborted();
         activeTaskToken = null;
         const reason = s(a["reason"]).slice(0, 240) || "Subtask could not be completed.";
         execution = failTask(execution, failedId, reason);
@@ -336,7 +350,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         emit({ type: "status", orb: "looking", label: "Looking around" });
         const step = st.start("Listing files", s(a["dir"]) || ".");
         let out: string;
-        if (desktop && (await ensureWorkspace())) {
+        if (desktop && (await ensureWorkspace(signal))) {
           const list = await window.kernel!.workspace!.listFiles(s(a["dir"]) || ".");
           out = list.map((f) => (f.dir ? f.name + "/" : f.name)).join("\n") || "(empty)";
         } else out = (await db.memory.toArray()).map((m) => m.path).join("\n") || "(no notes yet)";
@@ -349,7 +363,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const step = st.start("Reading a file", path);
         let out: string;
         try {
-          if (desktop && (await ensureWorkspace())) out = await window.kernel!.workspace!.readFile(path);
+          if (desktop && (await ensureWorkspace(signal))) out = await window.kernel!.workspace!.readFile(path);
           else out = (await db.memory.where("path").equals(path).first())?.content ?? `No file at ${path}`;
           emit({ type: "workspace", patch: { code: out.slice(0, 4000), status: "Reading" } });
           st.finish(step, { title: "Read a file" });
@@ -366,11 +380,22 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         emit({ type: "status", orb: "saving-memory", label: "Saving" });
         const step = st.start("Writing file", path);
         try {
-          if (desktop && (await ensureWorkspace())) await window.kernel!.workspace!.writeFile(path, content);
+          if (desktop) {
+            if (!(await ensureWorkspace(signal))) {
+              st.finish(step, { title: "No workspace selected", status: "failed" });
+              return "No workspace folder chosen. No file or note was written.";
+            }
+            signal.throwIfAborted();
+            await window.kernel!.workspace!.writeFile(path, content);
+          }
+          // Stop prevents a new mutation, but cannot undo one already dispatched.
+          signal.throwIfAborted();
           await writeMemory(path, content);
+          signal.throwIfAborted();
           st.finish(step, { title: "Wrote file" });
           return `Wrote ${content.length} characters to ${path}.`;
         } catch (e) {
+          signal.throwIfAborted();
           st.finish(step, { title: "Couldn't write file", status: "failed" });
           return `Error: ${(e as Error).message}`;
         }
@@ -380,7 +405,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!desktop) return "run_command is only available in the Kernel Axiom desktop app. Continue without it.";
         emit({ type: "workspace", patch: { code: "$ " + command, status: "Waiting for approval" } });
         if (!command.trim() || command.length > 20_000) return "The command is empty or exceeds the execution limit.";
-        if (!(await ensureWorkspace())) return "No workspace folder chosen.";
+        if (!(await ensureWorkspace(signal))) return "No workspace folder chosen.";
         if (!taskRunToken || !activeTaskToken) return "Command execution requires a live main-process task scope. No command was run.";
         emit({ type: "status", orb: "writing-code", label: "Running code" });
         const step = st.start("Running command", command.slice(0, 60));
@@ -458,6 +483,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       case "notify": {
         if (typeof Notification === "undefined") return "Notifications are not supported here.";
         const perm = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+        signal.throwIfAborted();
         if (perm !== "granted") return "Notifications are blocked.";
         new Notification(s(a["title"]), { body: s(a["body"]), icon: "/icon-192.png" });
         return "Notified.";
@@ -503,12 +529,14 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         tools: computerReady ? [...TOOLS, ...COMPUTER_TOOLS] : TOOLS,
         signal,
         onToken: (d) => {
+          if (signal.aborted) return;
           if (!wrote) emit({ type: "status", orb: "speaking", label: "Writing" });
           wrote = true;
           emit({ type: "text", delta: d });
         },
       });
     } catch (error) {
+      signal.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
       const status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 0;
       const imageUnsupported = visualMessageIndex >= 0 && ([400, 415, 422].includes(status) || /image_url|image input|vision|multimodal|unsupported.*image|image.*unsupported/i.test(message));
@@ -519,6 +547,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       emit({ type: "status", orb: "thinking", label: "Image input unavailable · using accessibility" });
       continue;
     }
+    signal.throwIfAborted();
     if (res.text) emit({ type: "text", delta: "\n\n" });
     messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.length ? res.toolCalls : undefined });
     if (!res.toolCalls.length) {
@@ -543,6 +572,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         continue;
       }
       const result = await exec(call.function.name, args);
+      signal.throwIfAborted();
       if (call.function.name === "plan" || call.function.name === "complete_task" || call.function.name === "fail_task") transitioned = true;
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
