@@ -62,3 +62,16 @@ export function assessStepEvidence(
   }
   return { ok: true, evidence: shape.evidence, sourceTool: source.toolName };
 }
+
+/** In-memory provenance for the active task only. A receipt proves the tool's
+ * reported outcome, not the semantic truth of all claims in the result. */
+export type RuntimeEvidence = { toolName: string; output: string };
+export function assessRuntimeEvidence(value: unknown, observations: RuntimeEvidence[]): {ok:true;sourceTool:string}|{ok:false;error:string} {
+  if(typeof value!=="string"||!value.trim()||value.length>1000)return {ok:false,error:"Provide bounded verification text quoting actual tool evidence."};
+  const excerpts=[...value.matchAll(/["“]([^"”\r\n]{1,300})["”]/g)].map(m=>normalizeEvidenceText(m[1]??"")).filter(Boolean);
+  for(const observation of observations){
+    const output=normalizeEvidenceText(observation.output);
+    if(excerpts.some(excerpt=>excerpt.length>=8?output.includes(excerpt):output===excerpt))return {ok:true,sourceTool:observation.toolName};
+  }
+  return {ok:false,error:observations.length?"Quote an exact excerpt from a current-step tool result (at least 8 characters, or the complete short result).":"No current-step tool evidence. Inspect/read the result, or report that the task could not be verified."};
+}

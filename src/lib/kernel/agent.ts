@@ -7,6 +7,7 @@ import { blockDependents, completeTask, createExecutionSnapshot, failTask, start
 import { sleepWithAbort as sleep } from "./abortableSleep";
 import { getAgentToolPolicyDenial } from "./agent-policy";
 import { isAgentToolAvailable } from "./agent-capabilities";
+import { assessRuntimeEvidence,type RuntimeEvidence } from "./agent-assessment";
 import { isSideEffectTool, runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 
 export interface RunAgentInput {
@@ -56,7 +57,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
     // Only metadata, never model text, image bytes, tool arguments or approval previews.
     if (event.type === "status") {
       enqueueTrace({ kind: "status", orb: event.orb, label: event.label.slice(0, 120) });
-      if (event.orb === "paused") terminal = "failed";
+      if (event.orb === "paused" || event.orb === "error") terminal = "failed";
     } else if (event.type === "step") {
       const { id,title,status,startedAt,endedAt } = event.step;
       enqueueTrace({ kind: "step", step: { id,title:title.slice(0,120),status,startedAt,endedAt } });
@@ -255,7 +256,7 @@ const TOOLS: ToolDef[] = [
 ];
 
 const SYSTEM = `You are Kernel Axiom, a calm, precise autonomous agent running on the user's own computer.
-Work agentically: for any tool-based task, call "plan" first. The runtime assigns exactly one subtask at a time. Work only on the currently assigned subtask; do not start another yourself. After completing and verifying it, call "complete_task". If it cannot be completed safely or verification fails, call "fail_task" with the reason. The runtime blocks dependent subtasks and assigns only dependency-ready work. Never claim a subtask is complete without checking its result. Prefer doing over asking.
+Work agentically: for any tool-based task, call "plan" first. The runtime assigns exactly one subtask at a time. Work only on the currently assigned subtask; do not start another yourself. After completing and verifying it, call "complete_task". If it cannot be completed safely or verification fails, call "fail_task" with the reason. The runtime blocks dependent subtasks and assigns only dependency-ready work. Never claim a subtask is complete without checking its result. For complete_task, quote a verbatim excerpt from a successful current-step observation or actual action receipt in verification (at least 8 characters, or the entire short result). A receipt confirms tool execution, not the truth of every claim. If unable to verify, call fail_task. Prefer doing over asking.
 Tools: plan, web_search, fetch_url, list_files, read_file, write_file, run_command, open_url, copy_to_clipboard, share, notify, remember. For research, search first, then read 2-3 good results before answering, and cite URLs. Writes, commands and memory need the user's approval, which the app requests automatically; if denied, adapt and continue without it.
 When finished, reply with a short summary of what you did and where results are. Be concise, no emojis.`;
 const COMPUTER_SYSTEM = `
@@ -301,7 +302,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   const offeredToolNames = new Set(availableTools.map(tool => tool.function.name));
   let activeTaskId: string | null = null;
   let activeTaskToken: string | null = null;
+  let evidence: RuntimeEvidence[] = [];
+  const observe = (toolName:string,output:string) => { if (runId && activeTaskId && output.trim()) { evidence.push({toolName,output:output.slice(0,16000)}); if(evidence.length>20)evidence.shift(); } };
   const taskById = (id: string) => activePlan?.tasks.find((task) => task.id === id);
+  const hadFailedTasks = () => execution ? Object.values(execution.tasks).some(task=>task.status==="failed"||task.status==="blocked") : false;
   const publishTaskState = (id: string, status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled", error?: string) => {
     const task = taskById(id);
     if (task) emit({ type: "task-state", taskId: id, title: task.title, status, ...(error ? { error } : {}) });
@@ -319,6 +323,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
     activeTaskId = next.taskId;
     activeTaskToken = token;
+    evidence=[];
     publishTaskState(activeTaskId, "running");
     return activeTaskId;
   };
@@ -365,6 +370,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   };
   const dispatch = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    // Prior observations cannot certify the state after a new side effect.
+    if (isSideEffectTool(name)) evidence=[];
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -396,7 +403,9 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         }
         st.finish(step);
         emit({ type: "workspace", patch: { code: JSON.stringify(safeResult, null, 2), status: `PC: ${actionName}` } });
-        return JSON.stringify(safeResult);
+        const output=JSON.stringify(safeResult);
+        if ((actionName==="inspect"||actionName==="visual_inspect") && safeResult["target"]) observe(name,output);
+        return output;
       } catch (error) {
         signal.throwIfAborted();
         st.finish(step, { status: "failed" });
@@ -431,6 +440,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
         if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) return "A prior action is unresolved. Do not claim completion; call fail_task and report the uncertainty.";
         if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
+        if (runId) {
+          const assessed=assessRuntimeEvidence(a["verification"],evidence);
+          if(!assessed.ok)return `Verification rejected: ${assessed.error} No completion recorded.`;
+          const check=st.start("Checked current-task evidence",assessed.sourceTool);
+          st.finish(check);
+        }
         const completedId = activeTaskId;
         if (taskRunToken && activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken);
         signal.throwIfAborted();
@@ -465,6 +480,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           out = list.map((f) => (f.dir ? f.name + "/" : f.name)).join("\n") || "(empty)";
         } else out = (await db.memory.toArray()).map((m) => m.path).join("\n") || "(no notes yet)";
         st.finish(step, { title: "Listed files" });
+        observe(name,out);
         return out;
       }
       case "read_file": {
@@ -477,6 +493,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           else out = (await db.memory.where("path").equals(path).first())?.content ?? `No file at ${path}`;
           emit({ type: "workspace", patch: { code: out.slice(0, 4000), status: "Reading" } });
           st.finish(step, { title: "Read a file" });
+          if(!out.startsWith("No file at ")) { if(!out)out="(empty file)"; observe(name,out.slice(0,15000)); }
         } catch (e) {
           out = `Error: ${(e as Error).message}`;
           st.finish(step, { title: "Couldn't read file", status: "failed" });
@@ -497,13 +514,22 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
             }
             signal.throwIfAborted();
             await window.kernel!.workspace!.writeFile(path, content);
+            if(runId) {
+              signal.throwIfAborted();
+              if(await window.kernel!.workspace!.readFile(path)!==content)throw new Error("File readback did not match the requested contents.");
+            }
           }
           // Stop prevents a new mutation, but cannot undo one already dispatched.
           signal.throwIfAborted();
           await writeMemory(path, content);
           signal.throwIfAborted();
+          if(runId&&!desktop){
+            const note=await db.memory.where("path").equals(path).first();
+            if(note?.content!==content)throw new Error("Note readback did not match the requested contents.");
+          }
           st.finish(step, { title: "Wrote file" });
-          return `Wrote ${content.length} characters to ${path}.`;
+          const receipt=`Wrote ${content.length} characters to ${path}.`+(runId?" Readback matched requested contents.":"");
+          observe(name,receipt); return receipt;
         } catch (e) {
           signal.throwIfAborted();
           st.finish(step, { title: "Couldn't write file", status: "failed" });
@@ -525,7 +551,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           signal.throwIfAborted();
           emit({ type: "workspace", patch: { code: `$ ${command}\\n${r.stdout}${r.stderr}`.slice(0, 6000), status: "Running code" } });
           st.finish(step, { title: r.code === 0 ? "Ran command" : `Command exited ${r.code}`, status: r.code === 0 ? "done" : "failed" });
-          return JSON.stringify(r).slice(0, 12000);
+          const output=JSON.stringify({...r,stdout:r.stdout.slice(0,7000),stderr:r.stderr.slice(0,4000),verificationReceipt:`Command exited ${r.code}.`});
+          observe(name,output); return output;
         } catch (error) {
           if (signal.aborted) throw error;
           st.finish(step, { title: "Command execution was blocked", status: "failed" });
@@ -544,7 +571,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           const res = await fetch(`${resolveBase("/api/kernel")}/fetch`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }), signal });
           const j = (await res.json()) as { title?: string; text?: string; error?: string };
           st.finish(step, { title: j.error ? "Couldn't read page" : "Read a page", detail: j.title || step.detail, status: j.error ? "failed" : "done" });
-          return j.error ? `Error: ${j.error}` : `Title: ${j.title}\n\n${j.text}`;
+          const output=j.error ? `Error: ${j.error}` : `Title: ${j.title}\n\n${j.text}`;
+          if(res.ok&&!j.error&&j.text)observe(name,output); return output;
         } finally {
           clearInterval(t);
         }
@@ -558,22 +586,23 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         const j = (await res.json()) as { text?: string; urls?: string[]; error?: string };
         const n = j.urls?.length ?? 0;
         st.finish(step, { title: j.error ? "Search failed" : `Searched the web · ${n} sources`, status: j.error ? "failed" : "done" });
-        return j.error ? `Error: ${j.error}` : j.text || "No results.";
+        const output=j.error ? `Error: ${j.error}` : j.text || "No results.";
+        if(res.ok&&!j.error)observe(name,output); return output;
       }
       case "open_url": {
         const url = s(a["url"]);
         if (!/^(https?:|tel:|mailto:|sms:|geo:)/i.test(url)) return "Only http(s), tel, mailto, sms and geo links can be opened.";
         if (!(await approve({ kind: "send-data", title: "Open on your device", preview: `${url}\n\n${s(a["reason"])}` }))) return "The user declined.";
-        const step = st.start("Opened on your device", url.slice(0, 60));
+        const step = st.start("Requested opening link", url.slice(0, 60));
         window.open(url, "_blank", "noopener");
         st.finish(step);
-        return "Opened.";
+        const receipt="Open request submitted."; observe(name,receipt); return receipt;
       }
       case "copy_to_clipboard": {
         try {
           await navigator.clipboard.writeText(s(a["text"]));
           st.finish(st.start("Copied to clipboard", s(a["text"]).slice(0, 60)));
-          return "Copied.";
+          const receipt="Copied to clipboard."; observe(name,receipt); return receipt;
         } catch {
           if (runId) throw new UncertainActionError();
           return "Clipboard is not available here.";
@@ -584,12 +613,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         if (!navigator.share) {
           if (!navigator.clipboard) return "Share and clipboard unavailable; nothing was shared.";
           await navigator.clipboard.writeText(s(a["text"]));
-          return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
+          const receipt="Share sheet unavailable on this device; copied the text to the clipboard instead."; observe(name,receipt); return receipt;
         }
         try {
           await navigator.share({ title: s(a["title"]), text: s(a["text"]) });
           st.finish(st.start("Shared", s(a["title"]).slice(0, 60)));
-          return "Shared.";
+          const receipt="Share sheet completed."; observe(name,receipt); return receipt;
         } catch (error) {
           if (runId && (!(error instanceof Error) || error.name !== "AbortError")) throw new UncertainActionError();
           return "The user cancelled sharing.";
@@ -601,7 +630,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         signal.throwIfAborted();
         if (perm !== "granted") return "Notifications are blocked.";
         new Notification(s(a["title"]), { body: s(a["body"]), icon: "/icon-192.png" });
-        return "Notified.";
+        const receipt="Notification submitted."; observe(name,receipt); return receipt;
       }
       case "remember": {
         const fact = s(a["fact"]);
@@ -610,7 +639,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         await writeMemory(`memory/${s(a["key"]).replace(/[^\w-]+/g, "-") || uid()}`, fact);
         const step = st.start("Saved to memory", fact.slice(0, 60));
         st.finish(step);
-        return "Saved.";
+        const receipt="Saved to local memory."; observe(name,receipt); return receipt;
       }
       default:
         return `Unknown tool ${name}`;
@@ -682,7 +711,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         messages.push({ role: "user", content: `The assigned subtask [${activeTaskId}] ${taskById(activeTaskId)?.title} is still running. Continue its work, then call complete_task after verification or fail_task if it cannot be completed safely. Do not provide a final answer yet.` });
         continue;
       }
-      emit({ type: "status", orb: "done", label: "Done" });
+      const incomplete = !!runId && hadFailedTasks();
+      emit({ type: "status", orb: incomplete ? "error" : "done", label: incomplete ? "Some planned work failed" : "Done" });
       return;
     }
     let transitioned = false;

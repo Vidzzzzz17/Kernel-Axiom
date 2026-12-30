@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessStepEvidence, validateStepAssessment } from "./agent-assessment";
+import { assessStepEvidence, assessRuntimeEvidence, validateStepAssessment } from "./agent-assessment";
 
 describe("agent outcome assessment boundary", () => {
   it("requires bounded concrete evidence for deterministic evidence validation", () => {
@@ -16,4 +16,11 @@ describe("agent outcome assessment boundary", () => {
     expect(assessStepEvidence('Verified because "output matches the expected configuration".', [])).toMatchObject({ ok: false });
     expect(assessStepEvidence('Verified because "output matches the expected configuration".', [{ toolName: "write_file", output: "output matches the expected configuration" }])).toMatchObject({ ok: false });
   });
+});
+
+it("accepts complete short results and current action receipts, rejects fabricated excerpts",()=>{
+  expect(assessRuntimeEvidence('Result "4"',[{toolName:"read_file",output:"4"}])).toMatchObject({ok:true});
+  expect(assessRuntimeEvidence('Result "4"',[{toolName:"read_file",output:"123456"}])).toMatchObject({ok:false});
+  expect(assessRuntimeEvidence('Verified "Readback matched requested contents."',[{toolName:"write_file",output:"Wrote 4 characters. Readback matched requested contents."}])).toMatchObject({ok:true,sourceTool:"write_file"});
+  expect(assessRuntimeEvidence('Verified "fabricated result"',[{toolName:"read_file",output:"Actual observed output"}])).toMatchObject({ok:false});
 });

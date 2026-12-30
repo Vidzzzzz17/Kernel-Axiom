@@ -239,7 +239,7 @@ describe("idempotency", () => {
       .mockResolvedValueOnce(planCall())
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "x.txt", content: "same" }))
       .mockResolvedValueOnce(toolCallReply("write_file", { path: "x.txt", content: "same" }))
-      .mockResolvedValueOnce(completeCall())
+      .mockResolvedValueOnce(toolCallReply("complete_task",{summary:"Written and confirmed",verification:'The tool says "Readback matched requested contents."'}))
       .mockResolvedValue(textReply());
 
     const events: AgentEvent[] = [];
@@ -532,5 +532,39 @@ describe("durable run recovery integration",()=>{
     Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
     await expect(runAgent({settings:BASE_SETTINGS,taskId:"unknown-task",runId:"missing-run",signal:new AbortController().signal,requestApproval:vi.fn(async()=>true),prompt:"write",history:[],emit:vi.fn(),takeSteer:()=>[]})).rejects.toThrow("no longer available");
     expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("durable verification gate",()=>{
+  it("rejects fabricated and stale verification, accepts actual current tool evidence",async()=>{
+    const bridge=makeWorkspaceBridge();bridge.store["proof.txt"]="Real observed file contents";
+    Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
+    const complete=(verification:string)=>toolCallReply("complete_task",{summary:"Read file",verification});
+    mocks.streamChat.mockReset().mockResolvedValueOnce(planCall())
+      .mockResolvedValueOnce(complete('Claim "Real observed file contents"'))
+      .mockResolvedValueOnce(toolCallReply("read_file",{path:"proof.txt"}))
+      .mockResolvedValueOnce(complete('Claim "fabricated result for this step"'))
+      .mockResolvedValueOnce(complete('Verified "Real observed file contents"'))
+      .mockResolvedValue(textReply());
+    const events:AgentEvent[]=[];
+    await runAgent({settings:BASE_SETTINGS,taskId:"verification",signal:new AbortController().signal,prompt:"read proof",history:[],requestApproval:vi.fn(async()=>true),emit:e=>events.push(e),takeSteer:()=>[]});
+    const response=(index:number)=>mocks.streamChat.mock.calls[index]![0].messages.filter((m:{role:string})=>m.role==="tool").at(-1).content;
+    expect(response(2)).toContain("No current-step tool evidence");
+    expect(response(4)).toContain("Verification rejected");
+    expect(response(5)).toContain("Subtask completed");
+    expect(events.filter(e=>e.type==="task-state"&&e.status==="completed")).toHaveLength(1);
+  });
+  it("marks real write readback mismatch uncertain and does not execute subsequent writes",async()=>{
+    const bridge=makeWorkspaceBridge();
+    bridge.workspace.readFile.mockResolvedValueOnce("different contents");
+    Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
+    mocks.streamChat.mockReset().mockResolvedValueOnce(planCall())
+      .mockResolvedValueOnce(toolCallReply("write_file",{path:"proof.txt",content:"expected"}))
+      .mockResolvedValueOnce(toolCallReply("write_file",{path:"next.txt",content:"next"}))
+      .mockResolvedValueOnce(toolCallReply("fail_task",{reason:"Readback mismatch"}))
+      .mockResolvedValue(textReply());
+    await runAgent({settings:BASE_SETTINGS,taskId:"mismatch",signal:new AbortController().signal,prompt:"write",history:[],requestApproval:vi.fn(async()=>true),emit:vi.fn(),takeSteer:()=>[]});
+    expect(bridge.workspace.writeFile).toHaveBeenCalledTimes(1);
+    expect([...mocks.actions.values()][0]).toMatchObject({status:"uncertain"});
   });
 });
