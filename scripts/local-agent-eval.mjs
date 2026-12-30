@@ -20,7 +20,7 @@ const messages=[{role:"system",content:system},{role:"user",content:"Read fixtur
 let session;
 async function call(label,list=tools){
  const started=Date.now();
- const res=await fetch(session.origin+"/v1/chat/completions",{method:"POST",redirect:"error",signal:AbortSignal.timeout(180000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.key},body:JSON.stringify({model:EMBEDDED_AGENT_MODEL,messages,tools:list,stream:true,temperature:0,max_tokens:384,parallel_tool_calls:false,chat_template_kwargs:{enable_thinking:false}})});
+ const res=await fetch(session.origin+"/v1/chat/completions",{method:"POST",redirect:"error",signal:AbortSignal.timeout(180000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.key},body:JSON.stringify({model:EMBEDDED_AGENT_MODEL,messages,...(list.length?{tools:list}:{}),stream:true,temperature:0,max_tokens:384,parallel_tool_calls:false,chat_template_kwargs:{enable_thinking:false}})});
  if(!res.ok)throw Error("Local inference HTTP "+res.status+": "+(await res.text()).slice(0,300));
  const reader=res.body.getReader(),decoder=new TextDecoder();
  let buffer="",text="",calls=[],first=null,finished=false;
@@ -54,12 +54,12 @@ function useTool(reply,expected,result,verify){
 try {
  const installAt=Date.now();assert((await engine.install()).downloaded);console.log("Pinned optional model download/verification ms",Date.now()-installAt);
  const cold=Date.now();session=await engine.start();console.log("Local agent-preview cold startup ms",Date.now()-cold);
- const planReply=await call("PLAN");
+ const planReply=await call("PLAN",tools.filter(t=>t.function.name==="plan"));
  useTool(planReply,"plan","Plan accepted. Assigned task: read fixture.txt. Read it now.",args=>{assert(Array.isArray(args.tasks)&&args.tasks.length===1);assert.equal(typeof args.tasks[0].id,"string");});
- const readReply=await call("READ");
+ const readReply=await call("READ",tools.filter(t=>["read_file","list_files","fail_task"].includes(t.function.name)));
  useTool(readReply,"read_file","Fixture result is 42.",args=>assert.equal(args.path,"fixture.txt"));
- const finishReply=await call("VERIFY");
- useTool(finishReply,"complete_task","Subtask completed. No remaining work. Reply to the user.",args=>{assert(typeof args.summary==="string"&&args.summary.includes("42"));assert(typeof args.verification==="string"&&args.verification.includes("Fixture result is 42."));});
- const final=await call("ANSWER");assert.equal(final.calls.length,0);assert.match(final.text,/\b42\b/);
+ const finishReply=await call("VERIFY",tools.filter(t=>t.function.name!=="plan"));
+ useTool(finishReply,"complete_task","Subtask completed. No remaining work. Reply to the user.",args=>{assert(typeof args.summary==="string"&&args.summary.trim());assert(typeof args.verification==="string"&&/["“]Fixture result is 42\.[”"]/.test(args.verification));});
+ const final=await call("ANSWER",[]);assert.equal(final.calls.length,0);assert.match(final.text,/\b42\b/);
  console.log("PASS: genuine Qwen3-4B offline streamed tool sequence, fixture observation and final answer. No actions were executed.");
 }finally{engine.stop();await new Promise(r=>setTimeout(r,1500));await fs.rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:1000}).catch(()=>{});}

@@ -299,11 +299,23 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   // The same trusted manifest governs both the tool schemas sent to a model
   // and dispatch. Legacy/unknown names cannot gain permission from model args.
   const availableTools = [...TOOLS, ...COMPUTER_TOOLS].filter(tool => isAgentToolAvailable(tool.function.name, environment));
-  const offeredToolNames = new Set(availableTools.map(tool => tool.function.name));
+  const manifestToolNames = new Set(availableTools.map(tool => tool.function.name));
   let activeTaskId: string | null = null;
   let activeTaskToken: string | null = null;
   let evidence: RuntimeEvidence[] = [];
   const observe = (toolName:string,output:string) => { if (runId && activeTaskId && output.trim()) { evidence.push({toolName,output:output.slice(0,16000)}); if(evidence.length>20)evidence.shift(); } };
+  // Send only schemas useful for the current phase. The trusted dispatcher still
+  // independently checks every returned tool, including hallucinated or stale names.
+  const currentToolDefinitions = () => {
+    if (!activePlan) return availableTools.filter(tool=>tool.function.name==="plan");
+    if (!activeTaskId) return [];
+    return availableTools.filter(tool=>{
+      const name=tool.function.name;
+      if(name==="plan" || (runId&&name==="complete_task"&&!evidence.length))return false;
+      if(visualInputUnavailable&&(name==="computer_visual_inspect"||name==="computer_visual_click"))return false;
+      return !getAgentToolPolicyDenial(name,environment,{planAccepted:true,hasRunningPlanStep:true,computerAssessmentPending});
+    });
+  };
   const taskById = (id: string) => activePlan?.tasks.find((task) => task.id === id);
   const hadFailedTasks = () => execution ? Object.values(execution.tasks).some(task=>task.status==="failed"||task.status==="blocked") : false;
   const publishTaskState = (id: string, status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled", error?: string) => {
@@ -353,7 +365,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
-    if (name === "computer_visual_click" && visualInputUnavailable) return "The selected model cannot process screenshots. Use accessibility inspection only; no visual click was performed.";
+    if ((name === "computer_visual_click" || name === "computer_visual_inspect") && visualInputUnavailable) return "The selected model cannot process screenshots. Use accessibility inspection only; no visual click was performed.";
     if (computerObservationPending) return "A fresh computer observation is waiting to be presented to the model. Wait for the next model turn before using another tool. No action was performed.";
     const denial = getAgentToolPolicyDenial(name, environment, {
       planAccepted: !!activePlan,
@@ -361,7 +373,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       computerAssessmentPending,
     });
     if (denial) return denial;
-    if (!offeredToolNames.has(name)) return "This tool is not offered for the current run. No action was performed.";
+    if (!manifestToolNames.has(name)) return "This tool is not offered for the current run. No action was performed.";
     if (runId && isSideEffectTool(name)) {
       try { return await runActionOnce(durableLedger, runId, name, a, () => dispatch(name,a), { redactResult:true }); }
       catch(error) { signal.throwIfAborted(); if (error instanceof UncertainActionError) return error.message; throw error; }
@@ -676,7 +688,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       res = await streamChat({
         settings,
         messages: messages.slice(),
-        tools: availableTools,
+        tools: currentToolDefinitions(),
         signal,
         onToken: (d) => {
           if (signal.aborted) return;

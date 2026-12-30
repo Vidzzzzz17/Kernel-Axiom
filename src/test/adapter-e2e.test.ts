@@ -459,9 +459,13 @@ describe("real dispatcher capability enforcement", () => {
       completeCall(),
       textReply(),
     ],approve);
-    const request=mocks.streamChat.mock.calls[0]?.[0] as {tools: {function:{name:string}}[]};
+    const initial=mocks.streamChat.mock.calls[0]?.[0] as {tools: {function:{name:string}}[]};
+    expect(initial.tools.map(tool=>tool.function.name)).toEqual(["plan"]);
+    const request=mocks.streamChat.mock.calls[1]?.[0] as {tools: {function:{name:string}}[]};
     const names=request.tools.map(tool=>tool.function.name);
     expect(names).toContain("complete_task");
+    expect(names).not.toContain("plan");
+    expect((mocks.streamChat.mock.calls.at(-1)?.[0] as {tools:unknown[]}).tools).toEqual([]);
     expect(names).not.toContain("run_command");
     expect(names).not.toContain("computer_visual_click");
     expect(bridge.workspace.runCommand).not.toHaveBeenCalled();

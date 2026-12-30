@@ -46,28 +46,30 @@ async function traceState(page){
        if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
        assert.equal(route.request().method(),"POST");
        const body=route.request().postDataJSON();requests++;
-       const offered=new Set(body.tools.map(t=>t.function.name));
-       assert(offered.has("computer_inspect"));assert(offered.has("computer_click"));assert(offered.has("computer_type"));
+       const offered=new Set((body.tools??[]).map(t=>t.function.name));
+       // Phase-specific schemas reduce prompt size while policy checks remain authoritative.
        const last=body.messages.filter(m=>m.role==="tool").at(-1);
        const observation=()=>{assert(last);return JSON.parse(last.content);};
        let response;
        const n=turn++;
-       if(n===0)response=tool("plan",plan(),requests);
-       else if(n===1)response=tool("computer_inspect",{windowId},requests);
+       if(n===0){assert.deepEqual([...offered],["plan"]);response=tool("plan",plan(),requests);}
+       else if(n===1){assert(offered.has("computer_inspect"));assert(!offered.has("plan"));assert(!offered.has("complete_task"));response=tool("computer_inspect",{windowId},requests);}
        else if(n===2){
+         assert(offered.has("computer_click"));
          const snapshot=observation();
          const control=phase===0?snapshot.controls.find(c=>c.name==="Fixture click"):snapshot.controls.find(c=>c.type==="ControlType.Edit"||/EDIT/i.test(c.className));
          assert(control,"Expected known disposable fixture control");
          response=tool("computer_click",{snapshotId:snapshot.snapshotId,x:control.x,y:control.y,button:"left",count:1},requests);
-       }else if(n===3)response=tool("computer_inspect",{windowId},requests);
+       }else if(n===3){assert(offered.has("computer_inspect"));assert(!offered.has("computer_type"));assert(!offered.has("computer_click"));response=tool("computer_inspect",{windowId},requests);}
        else if(n===4){
          const snapshot=observation();
          if(phase===0){
+           assert(offered.has("complete_task"));
            assert(snapshot.controls.some(c=>c.name==="Click verified"),"Actual click verification missing");
            verified=true;
            response=tool("complete_task",{summary:"Disposable fixture clicked.",verification:'Fresh native inspection contains "Click verified".'},requests);
-         }else response=tool("computer_type",{snapshotId:snapshot.snapshotId,text:"MUST NOT TYPE AFTER STOP"},requests);
-       }else if(phase===0&&n===5)response=answer("Fixture click verified by fresh inspection.");
+         }else{assert(offered.has("computer_type"));response=tool("computer_type",{snapshotId:snapshot.snapshotId,text:"MUST NOT TYPE AFTER STOP"},requests);}
+       }else if(phase===0&&n===5){assert.equal(offered.size,0);response=answer("Fixture click verified by fresh inspection.");}
        else{stoppedBeforeVerification=true;throw Error("Unexpected continuation after Stop");}
        await route.fulfill({status:200,headers,body:response});
      }catch(e){routeErrors.push(String(e));console.error("Fixture protocol diagnostic:",String(e),route.request().postDataJSON()?.messages?.filter(m=>m.role==="tool").at(-1)?.content?.slice(0,1800));await route.fulfill({status:500,headers,body:"Fixture protocol error"}).catch(()=>{});}
