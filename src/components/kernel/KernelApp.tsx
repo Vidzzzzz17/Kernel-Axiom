@@ -37,6 +37,7 @@ const SUGGESTIONS = [
 
 interface RunState {
   taskId: string;
+  responseId: string;
   orb: OrbState;
   label: string;
   steps: Step[];
@@ -173,7 +174,7 @@ export function KernelApp() {
       steerRef.current = [];
       setView(EMPTY_VIEW);
       setViewTaskId(taskId);
-      const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
+      const state: RunState = { taskId, responseId: uid(), orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
       setRun({ ...state });
       recordTaskEvent({ taskId, kind: "task-started", at: ts });
       setInterruptedTaskIds((ids) => ids.filter((id) => id !== taskId));
@@ -246,7 +247,7 @@ export function KernelApp() {
       publisher.immediate(); publisher.close();
       recordTaskEvent({ taskId, kind: state.orb === "error" ? "task-failed" : state.label === "Stopped" ? "task-stopped" : "task-finished" });
       await db.messages.put({
-        id: uid(),
+        id: state.responseId,
         taskId,
         role: "assistant",
         content: state.text,
@@ -318,7 +319,9 @@ export function KernelApp() {
 
   const activeTask = tasks.find((t) => t.id === activeId);
   const interruptedRun = interruptedRuns[0];
-  const showRun = run && run.taskId === activeId;
+  // Dexie's live query may publish the saved reply before setRun(null).
+  // Use its reserved ID, never content comparison (identical replies are valid).
+  const showRun = run && run.taskId === activeId && !messages.some(m => m.id === run.responseId);
   const isHome = !activeId;
 
   return (
