@@ -1,124 +1,17 @@
-import { useEffect, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { motion } from "motion/react";
-import { ArrowLeft, Monitor, Smartphone, Globe } from "lucide-react";
-import { Backdrop } from "@/components/kernel/Backdrop";
-import kernelLogo from "@/assets/kernel-logo.png";
-import { KButton, spring } from "@/components/kernel/ui";
-
-import windowsBuild from "@/assets/downloads/KernelAxiom-Setup-x64.exe.asset.json";
-
-const WINDOWS_URL = windowsBuild.url;
-const WINDOWS_SIZE_MB = Math.round(windowsBuild.size / 1_000_000);
-
+import { ArrowLeft, ArrowUpRight, Download, Github, Monitor, ShieldCheck } from "lucide-react";
+import logo from "@/assets/kernel-logo.png";
 export const Route = createFileRoute("/download")({
-  head: () => ({
-    meta: [
-      { title: "Download Kernel Axiom for Windows, iPhone and Android" },
-      { name: "description", content: "Get Kernel Axiom on your computer and phone. Windows installer, plus install-to-home-screen for iPhone and Android." },
-      { property: "og:title", content: "Download Kernel Axiom" },
-      { property: "og:description", content: "Windows desktop app and home-screen app for iPhone and Android." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: DownloadPage,
+  head: () => ({ meta: [{ title: "Download · Kernel Axiom" }, { name: "description", content: "Windows release candidate access and verified build details for Kernel Axiom." }] }),
+  component: Downloads,
 });
-
-type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
-
-function DownloadPage() {
-  const [installEvt, setInstallEvt] = useState<InstallEvent | null>(null);
-  const [installed, setInstalled] = useState(false);
-  useEffect(() => {
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setInstallEvt(e as InstallEvent);
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", () => setInstalled(true));
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
-  }, []);
-
-  const cards = [
-    {
-      icon: Monitor,
-      label: "Windows",
-      title: "Desktop app",
-      body: "Free GPT-OSS chat, files, commands and approved Windows app control. Includes the latest notes, prompts and reply downloads.",
-      action: (
-        <a href={WINDOWS_URL} download="KernelAxiom-Setup-x64.exe" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85">
-          Download for Windows ({WINDOWS_SIZE_MB} MB)
-        </a>
-      ),
-      note: "Windows 10 and 11, 64-bit. Open the setup file to install. No administrator access needed. Free chat needs internet; the free service may be busy. This installer is unsigned and Windows may warn you. Installation and PC control have not been tested on a real Windows computer.",
-    },
-    {
-      icon: Smartphone,
-      label: "iPhone & Android",
-      title: "Phone app",
-      body: "Opens links, calls, texts, maps and the share sheet for you, always after you approve.",
-      action: installEvt ? (
-        <KButton
-          variant="primary"
-          onClick={async () => {
-            await installEvt.prompt();
-            setInstallEvt(null);
-          }}
-        >
-          Install on this phone
-        </KButton>
-      ) : (
-        <p className="text-sm">{installed ? "Installed. Open it from your home screen." : "Install from your browser:"}</p>
-      ),
-      note: "iPhone: open this site in Safari, tap Share, then Add to Home Screen. Android: open in Chrome, tap the menu, then Install app.",
-    },
-    {
-      icon: Globe,
-      label: "Any browser",
-      title: "Web app",
-      body: "Nothing to install. Your chats stay in this browser on this device.",
-      action: (
-        <Link to="/" className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm hover:bg-foreground/5">
-          Open in browser
-        </Link>
-      ),
-      note: "Mac and Linux: use the web app for now.",
-    },
-  ];
-
-  return (
-    <div className="min-h-dvh px-4 py-6">
-      <Backdrop />
-      <div className="mx-auto max-w-5xl">
-        <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm hover:bg-foreground/5">
-          <ArrowLeft className="size-4" aria-hidden /> Back to Kernel Axiom
-        </Link>
-        <header className="mt-10 flex flex-col items-center text-center">
-          <img src={kernelLogo} alt="Kernel Axiom" className="size-28 rounded-3xl" />
-          <h1 className="rise-in mt-8 text-5xl sm:text-6xl">Get Kernel Axiom</h1>
-          <p className="mt-4 max-w-md text-muted-foreground">One calm agent on your computer and your phone. It asks before it acts.</p>
-        </header>
-        <ul className="mt-14 grid gap-4 md:grid-cols-3">
-          {cards.map((c, i) => (
-            <motion.li
-              key={c.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...spring, delay: 0.08 * i }}
-              className="glass flex flex-col rounded-3xl p-6"
-            >
-              <c.icon className="size-5" aria-hidden />
-              <p className="label-mono mt-6 text-muted-foreground">{c.label}</p>
-              <h2 className="mt-2 text-2xl">{c.title}</h2>
-              <p className="mt-3 flex-1 text-sm text-muted-foreground">{c.body}</p>
-              <div className="mt-6">{c.action}</div>
-              <p className="mt-4 text-xs text-muted-foreground">{c.note}</p>
-            </motion.li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
+const releases = "https://github.com/Vidzzzzz17/Kernel-Axiom/releases";
+const draft = releases + "/tag/untagged-467eb99517028e3e3b9a";
+const checksum = "4a49799ff5412f184dd2f4a99d08559678bfd1acf991818110fec72044fcea53";
+function Downloads() {
+ return <div className="min-h-screen bg-[#f8f7f4] px-5 py-7 text-[#1b211e] sm:px-10"><main className="mx-auto max-w-[1080px]"><Link to="/" className="inline-flex items-center gap-2 text-sm"><ArrowLeft size={16}/> Back to Axiom</Link>
+ <header className="mt-16"><img src={logo} alt="" className="size-14 rounded-2xl"/><p className="mt-8 text-[11px] uppercase tracking-[.18em] text-[#52725a]">Release access</p><h1 className="mt-4 text-[clamp(3.3rem,8vw,7rem)] leading-[.92] tracking-[-.08em]">Get Kernel Axiom.</h1><p className="mt-5 max-w-xl text-lg text-[#59645c]">The Windows 0.2.0 RC1 candidate is prepared for owner testing. Public stable distribution is not yet available.</p></header>
+ <div className="mt-12 grid gap-5 md:grid-cols-[1.2fr_1fr]"><section className="rounded-[28px] border border-[#c6d0c4] bg-[#e0e9de] p-7 sm:p-10"><Monitor size={28}/><h2 className="mt-8 text-3xl tracking-[-.055em]">Windows x64</h2><p className="mt-3 text-sm leading-relaxed text-[#49584d]">0.2.0 RC1 · 148.5 MB · Windows 10/11 x64 target. Owner-only GitHub draft; sign in to the authorized account. The installer is unsigned and may trigger Windows warnings.</p><a href={draft} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#233529] px-5 py-3 text-sm text-white"><Download size={16}/> Open RC1 download & notes <ArrowUpRight size={14}/></a><p className="mt-5 text-xs leading-relaxed text-[#49584d]">Do not bypass operating-system warnings on an untrusted download. No public stable installer has been published from this candidate.</p><a href={releases} className="mt-4 inline-flex items-center gap-2 text-sm underline underline-offset-4"><Github size={15}/> Browse public releases</a></section>
+ <section className="rounded-[28px] border border-[#d2d9ce] bg-white p-7 sm:p-10"><ShieldCheck size={28}/><h2 className="mt-8 text-3xl tracking-[-.055em]">Verified build</h2><ul className="mt-4 space-y-3 text-sm text-[#49584d]"><li>244 automated application and native tests passed.</li><li>Windows runner installation, native control smoke test and uninstall passed.</li><li>SHA-256 recorded below; signing and independent dependency review pending.</li><li>Physical microphone, vision and user-device tests pending.</li></ul><p className="mt-6 text-xs font-medium">Installer SHA-256</p><code className="mt-2 block break-all rounded-xl bg-[#f2f5ef] p-3 text-[11px]">{checksum}</code><a className="mt-5 inline-flex items-center gap-2 text-sm underline underline-offset-4" href="https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/52838337560">View verified CI run <ArrowUpRight size={14}/></a></section></div>
+ <div className="my-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#d2d9ce] p-6"><div><h2 className="text-xl">Prefer your browser?</h2><p className="mt-2 text-sm text-[#59645c]">Open the existing web workspace. Native PC control and optional local inference are Windows features.</p></div><Link to="/app" className="rounded-full border border-[#819584] px-5 py-3 text-sm">Open web workspace <ArrowUpRight size={14} className="inline"/></Link></div></main></div>;
 }
-

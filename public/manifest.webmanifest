@@ -2,7 +2,7 @@
   "name": "Kernel Axiom",
   "short_name": "Kernel",
   "description": "A calm, local-first AI agent.",
-  "start_url": "/",
+  "start_url": "/app",
   "display": "standalone",
   "background_color": "#FFFFFF",
   "theme_color": "#FFFFFF",
