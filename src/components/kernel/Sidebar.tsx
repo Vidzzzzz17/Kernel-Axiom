@@ -9,11 +9,11 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { IconButton, KButton } from "./ui";
 
 export type SidebarAction = "notes" | "prompts" | "memory" | "voice" | "computer" | "data";
-export function Sidebar({ tasks, activeId, onSelect, onNew, onSettings, onDelete, onPin, onRename, onAction, library, noteCount }: {
+export function Sidebar({ tasks, activeId, onSelect, onNew, onSettings, onDelete, onPin, onRename, onAction, library, noteCount, runningId }: {
   tasks: Task[]; activeId: string | null; onSelect: (id: string) => void; onNew: () => void;
   onSettings: () => void; onDelete: (id: string) => void; onPin: (id: string, pinned: boolean) => void;
   onRename: (id: string, title: string) => void; onAction: (action: SidebarAction) => void;
-  library: "notes" | "prompts" | null; noteCount: number;
+  library: "notes" | "prompts" | null; noteCount: number; runningId?: string | undefined;
 }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Task | null>(null);
@@ -26,7 +26,7 @@ export function Sidebar({ tasks, activeId, onSelect, onNew, onSettings, onDelete
       <ul className="mt-2 space-y-1">
         {list.map(t => <li key={t.id} className={cn("group flex items-center rounded-xl border border-transparent transition-colors hover:bg-foreground/[0.035]", t.id === activeId && !library && "border-border bg-background shadow-sm")}>
           <KButton variant="ghost" onClick={() => onSelect(t.id)} className="min-w-0 min-h-10 flex-1 justify-start gap-2 rounded-xl px-2.5 text-[13px]" aria-current={t.id === activeId && !library ? "page" : undefined}>
-            {t.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden />}<span className="truncate">{t.title}</span>
+            {runningId === t.id && <span className="size-2 shrink-0 rounded-full bg-emerald-600" aria-label="Task running" />}{t.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden />}<span className="truncate">{t.title}</span>
           </KButton>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><IconButton label={`Options for ${t.title}`} className="mr-1 size-8 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"><MoreHorizontal className="size-4" /></IconButton></DropdownMenuTrigger>
@@ -46,12 +46,12 @@ export function Sidebar({ tasks, activeId, onSelect, onNew, onSettings, onDelete
       <Icon className="size-4" />{label}{count !== undefined && <span className="ml-auto font-mono text-[11px] text-muted-foreground">{count}</span>}
     </KButton>
   );
-  return <aside className="ka-sidebar flex h-full w-[268px] shrink-0 flex-col rounded-[22px] border border-border bg-card/90 p-3">
+  return <aside className="ka-sidebar flex h-full w-[238px] shrink-0 flex-col rounded-xl border border-transparent bg-card/70 p-2">
     <div className="flex h-11 items-center gap-2.5 px-2">
       <div className="grid size-7 place-items-center rounded-lg bg-foreground text-background"><Workflow className="size-4" /></div>
       <div className="min-w-0"><p className="truncate text-[13px] font-medium tracking-tight">Kernel Axiom</p><p className="label-mono text-[9px] text-muted-foreground">Desktop agent</p></div>
     </div>
-    <KButton variant="primary" onClick={onNew} className="mt-4 min-h-11 shrink-0 justify-start gap-2 rounded-xl text-[13px]"><Plus className="size-4" />New task<span className="ml-auto font-mono text-[10px] opacity-60">⌘ K</span></KButton>
+    <KButton variant="glass" onClick={onNew} className="mt-3 min-h-10 shrink-0 justify-start gap-2 rounded-lg text-[13px]"><Plus className="size-4" />New task</KButton>
     <div className="mt-4 flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border bg-background px-3">
       <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /><input aria-label="Search tasks" placeholder="Search tasks" value={query} onChange={e => setQuery(e.target.value)} className="w-full min-w-0 bg-transparent text-[12px] outline-none placeholder:text-muted-foreground" />
     </div>

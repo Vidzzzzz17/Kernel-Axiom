@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Copy, Download, Menu, Monitor, PanelRight, X } from "lucide-react";
+import { Copy, Download, Menu, Monitor, PanelLeft, PanelRight, X } from "lucide-react";
 import ReactMarkdownLite from "./MessageText";
 import { db, DEFAULT_SETTINGS, deleteTask, getInterruptedAgentRuns, getSettings, saveSettings, uid } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
@@ -15,6 +15,7 @@ import { Sidebar, type SidebarAction } from "./Sidebar";
 import { LibraryPanel } from "./LibraryPanel";
 import { PROMPT_PREFIX } from "@/lib/kernel/library";
 import { Composer } from "./Composer";
+import { RecentTasks, TaskControls } from "./TaskHome";
 import { StepsCard } from "./StepsCard";
 import { ApprovalCard } from "./ApprovalCard";
 import { Workspace } from "./Workspace";
@@ -74,6 +75,8 @@ export function KernelApp() {
   const [computerOpen, setComputerOpen] = useState(false);
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [viewTaskId, setViewTaskId] = useState<string | null>(null);
   const [restOrb, setRestOrb] = useState<OrbState>("looking");
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
@@ -164,6 +167,7 @@ export function KernelApp() {
       abortRef.current = ctrl;
       steerRef.current = [];
       setView(EMPTY_VIEW);
+      setViewTaskId(taskId);
       const state: RunState = { taskId, orb: "thinking", label: "Working", steps: [], text: "", approvals: [], startedAt: ts };
       setRun({ ...state });
       recordTaskEvent({ taskId, kind: "task-started", at: ts });
@@ -280,7 +284,7 @@ export function KernelApp() {
     setTimeout(() => composerRef.current?.focus(), 50);
   };
 
-  const selectTask = (id: string) => { setActiveId(id); setLibrary(null); setNavOpen(false); };
+  const selectTask = (id: string) => { setActiveId(id); setLibrary(null); setNavOpen(false); setWsOpen(false); };
   const sidebarAction = (action: SidebarAction) => {
     setNavOpen(false);
     if (action === "notes" || action === "prompts") { setLibrary(action); setWsOpen(false); }
@@ -294,7 +298,7 @@ export function KernelApp() {
     setDraft({ text, nonce: Date.now() });
   };
   const sidebarProps = {
-    tasks, activeId, library,
+    tasks, activeId, library, runningId: running ? run?.taskId : undefined,
     noteCount: notes.filter(n => !n.path.startsWith(PROMPT_PREFIX)).length,
     onSelect: selectTask, onNew: newTask, onSettings: () => { setNavOpen(false); setSettingsOpen("Model"); },
     onDelete: removeTask, onAction: sidebarAction,
@@ -311,14 +315,14 @@ export function KernelApp() {
   const isHome = !activeId;
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="ka-app flex h-dvh flex-col">
       <TitleBar />
       <Backdrop />
-      <div className="ka-workspace-shell flex min-h-0 flex-1 gap-2.5 p-2.5 sm:gap-3 sm:p-3">
+      <div className="ka-workspace-shell relative flex min-h-0 flex-1 gap-1.5 p-1.5 sm:p-2">
         {/* Sidebar */}
-        <div className="hidden md:block">
+        {!sidebarCollapsed && <div id="axiom-desktop-sidebar" className="hidden md:block">
           <Sidebar {...sidebarProps} />
-        </div>
+        </div>}
         <AnimatePresence>
           {navOpen && (
             <motion.div className="fixed inset-0 z-40 bg-background/40 p-3 backdrop-blur-sm md:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setNavOpen(false)}>
@@ -330,12 +334,15 @@ export function KernelApp() {
         </AnimatePresence>
 
         {/* Main column */}
-        <main className={cn("relative flex min-h-0 min-w-0 flex-col", wsOpen ? "hidden w-[380px] shrink-0 lg:flex" : "flex-1")}>
-          <header className="flex min-h-12 items-center gap-2 border-b border-border/70 px-2">
+        <main className={cn("ka-main relative flex min-h-0 min-w-0 flex-col", wsOpen ? "flex-1 lg:w-[min(420px,44%)] lg:flex-none" : "flex-1")}>
+          <header className="flex min-h-12 shrink-0 items-center gap-1.5 border-b border-border/70 px-2 sm:px-3">
+            <IconButton label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} className="hidden md:inline-flex" aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(v => !v)}>
+              <PanelLeft className="size-4" aria-hidden />
+            </IconButton>
             <IconButton label="Open tasks" className="md:hidden" onClick={() => setNavOpen(true)}>
               <Menu className="size-5" aria-hidden />
             </IconButton>
-            <h1 className="truncate text-sm">{activeTask?.title ?? ""}</h1>
+            <h1 className="truncate text-sm">{library ? (library === "notes" ? "Library" : "Task templates") : activeTask?.title ?? "Home"}</h1>
             <div className="ml-auto flex items-center gap-1">
               <KButton variant="glass" className="gap-2 text-xs" onClick={() => setComputerOpen(true)}>
                 <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}
@@ -347,11 +354,18 @@ export function KernelApp() {
                 </IconButton>
               )}
               <KButton variant="glass" className="hidden min-h-11 rounded-xl text-xs sm:inline-flex" onClick={() => setPaletteOpen(true)}>
-                <span className="font-mono">⌘K</span>
+                <span className="font-mono">Ctrl K</span>
               </KButton>
             </div>
           </header>
 
+          {running && run && (activeId !== run.taskId || library) && (
+            <div className="m-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 text-xs" role="status">
+              <span className="min-w-0 flex-1 truncate">{pending ? "Approval needed" : "Task running"} · {run.label}</span>
+              <KButton variant="ghost" className="min-h-9 rounded-lg px-3 text-xs" onClick={() => selectTask(run.taskId)}>Open active task</KButton>
+              <KButton variant="ghost" className="min-h-9 rounded-lg px-3 text-xs text-destructive" onClick={stop}>Stop task</KButton>
+            </div>
+          )}
           {!running && activeId && interruptedTaskIds.includes(activeId) && (
             <div role="status" className="mx-2 mt-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
               This task was interrupted when the app closed. No actions were resumed automatically. Review the previous steps, then send a new instruction when you are ready to continue.
@@ -359,28 +373,20 @@ export function KernelApp() {
           )}
 
           {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
-            <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
-              <Orb size={96} state="looking" follow className="sm:hidden" />
-              <Orb size={128} state="looking" follow className="hidden sm:block" />
-              <div className="mt-8 max-w-2xl text-center"><p className="label-mono text-muted-foreground">YOUR DESKTOP, READY TO WORK</p><h2 className="ka-home-title rise-in mt-3 text-4xl sm:text-[52px]">What can I help you get done?</h2><p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-muted-foreground">Research, organise files, work across apps, and keep every action visible and under your control.</p></div>
-              <Composer ref={composerRef} draft={draft} className="ka-composer-shell mt-8 w-full max-w-2xl rounded-[28px]" onSend={send} onVoice={() => setVoiceOpen(true)} hint />
-              <div className="mt-6 flex max-w-2xl flex-wrap justify-center gap-2"><span className="label-mono self-center px-1 text-muted-foreground">TRY</span><ul className="flex flex-wrap justify-center gap-2">
-                {SUGGESTIONS.map((s) => (
-                  <li key={s}>
-                    <KButton variant="glass" className="text-left text-xs sm:text-sm" onClick={() => send(s)}>
-                      {s}
-                    </KButton>
-                  </li>
-                ))}
-              </ul></div>
-              <div className="mt-8 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-3">
-                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">01 / PLAN</p><p className="mt-1 text-sm">See the approach before work begins.</p></div>
-                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">02 / OBSERVE</p><p className="mt-1 text-sm">Follow steps and workspace activity.</p></div>
-                <div className="rounded-xl border border-border bg-card/70 p-3 text-left"><p className="label-mono text-muted-foreground">03 / APPROVE</p><p className="mt-1 text-sm">Review consequential actions first.</p></div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="mx-auto flex w-full max-w-[850px] flex-col px-4 pb-8 pt-[clamp(32px,10vh,112px)] sm:px-8">
+                <div className="flex flex-col items-center">
+                  <Orb size={52} state="looking" follow />
+                  <h2 className="ka-home-title mt-5 text-center text-2xl font-medium sm:text-[32px]">What can I help you get done?</h2>
+                  <p className="mt-2 text-center text-sm text-muted-foreground">Delegate a task. Stay in control.</p>
+                </div>
+                <Composer ref={composerRef} draft={draft} className="ka-composer-shell mt-6 w-full" onSend={send} onVoice={() => setVoiceOpen(true)} placeholder="Ask Axiom to do a task…" />
+                <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSettingsOpen("Model")} onPermissions={() => setComputerOpen(true)} />
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {SUGGESTIONS.map(s => <KButton key={s} variant="ghost" className="min-h-8 rounded-lg border border-border px-2.5 text-left text-xs text-muted-foreground" onClick={() => setDraft({ text: s, nonce: Date.now() })}>{s}</KButton>)}
+                </div>
+                <RecentTasks tasks={tasks} runningId={running ? run?.taskId : undefined} onSelect={selectTask} onSearch={() => setPaletteOpen(true)} />
               </div>
-              {settings.provider === "demo" && (
-                <p className="label-mono mt-8 text-muted-foreground">Demo mode · switch models in settings</p>
-              )}
             </div>
           ) : (
             <>
@@ -450,7 +456,7 @@ export function KernelApp() {
                   onVoice={() => setVoiceOpen(true)}
                   placeholder={running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined}
                 />
-                <p className="mt-2 text-center text-xs text-muted-foreground">Actions that change files or send data ask first.</p>
+                <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSettingsOpen("Model")} onPermissions={() => setComputerOpen(true)} />
               </div>
             </>
           )}
@@ -459,7 +465,7 @@ export function KernelApp() {
         {/* Workspace */}
         <AnimatePresence>
           {wsOpen && activeId && (
-            <Workspace view={view} running={running} elapsed={run ? now - run.startedAt : 0} onTakeOver={takeOver} onClose={() => setWsOpen(false)} />
+            <Workspace view={activeId === viewTaskId ? view : EMPTY_VIEW} running={!!showRun && running} elapsed={showRun && run ? now - run.startedAt : 0} onTakeOver={takeOver} onClose={() => setWsOpen(false)} />
           )}
         </AnimatePresence>
       </div>
@@ -514,7 +520,7 @@ export function KernelApp() {
 function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end">
-      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-whisper px-4 py-3 text-[15px]">{text}</p>
+      <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-3 text-[15px]">{text}</p>
     </div>
   );
 }

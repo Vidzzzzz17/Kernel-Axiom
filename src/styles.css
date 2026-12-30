@@ -314,3 +314,16 @@
 .ka-workspace-shell { background: var(--background); }
 .ka-home-title { letter-spacing: -.055em; }
 .ka-composer-shell { box-shadow: 0 12px 36px oklch(0.2 0.02 255 / 7%), inset 0 1px 0 oklch(1 0 0 / 80%); }
+
+/* Aside-inspired workspace, with original Axiom identity. */
+.ka-app .ka-workspace-shell {
+  background: radial-gradient(ellipse at 2% 0%, oklch(0.93 0.035 45 / 76%), transparent 47%), radial-gradient(ellipse at 95% 0%, oklch(0.89 0.053 292 / 74%), transparent 55%), var(--background);
+}
+.ka-app .ka-main { background: color-mix(in oklab, var(--card) 95%, transparent); border: 1px solid var(--border); border-radius: 13px; overflow: hidden; box-shadow: 0 1px 3px oklch(0.2 0.02 255 / 5%); }
+.ka-app .ka-sidebar { box-shadow: none; }
+.ka-app .ka-home-title { letter-spacing: -.035em; }
+.ka-app .ka-composer-shell { box-shadow: none; }
+.ka-app .ka-composer { background: var(--card); box-shadow: 0 3px 12px oklch(0.2 0.02 255 / 6%); border: 1px solid var(--input); }
+.ka-app .ka-recent-card { background: color-mix(in oklab, var(--card) 90%, transparent); box-shadow: 0 1px 3px oklch(0.2 0.02 255 / 4%); }
+.ka-app .ka-recent-card:hover { background: var(--muted); }
+.dark .ka-app .ka-workspace-shell { background: radial-gradient(ellipse at 95% 0%, oklch(0.27 0.045 292 / 80%), transparent 62%), var(--background); }

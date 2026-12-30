@@ -38,7 +38,7 @@ export function Workspace({
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: 60, opacity: 0 }}
       transition={spring}
-      className="glass flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-3xl"
+      className="ka-activity-panel glass absolute inset-1.5 z-30 flex min-h-0 flex-col overflow-hidden rounded-xl lg:relative lg:inset-auto lg:z-auto lg:flex-1"
       aria-label="Agent workspace"
     >
       <header className="flex min-h-14 items-center gap-2 border-b border-border px-3 py-2">
