@@ -1,4 +1,5 @@
-import { execFile, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import { NativeComputerWorker } from "./native-computer-worker.ts";
 import path from "node:path";
 export type VoiceResult = { status: "recognized" | "empty" | "unavailable" | "cancelled" | "error"; text: string; confidence: number };
 const empty = (status: VoiceResult["status"]): VoiceResult => ({status,text:"",confidence:0});
@@ -12,25 +13,21 @@ export function parseVoiceResult(raw: string): VoiceResult {
   } catch { return empty("error"); }
 }
 export function voiceCapture(scriptPath: string) {
-  let active: { child?: ChildProcess; cancelled: boolean } | null = null;
+  const exe=path.join(process.env.SystemRoot || "C:\\Windows","System32","WindowsPowerShell","v1.0","powershell.exe");
+  const worker=new NativeComputerWorker(() => spawn(exe,["-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",scriptPath,"-Worker"],{windowsHide:true,stdio:"pipe"}),15000,30000);
+  let generation=0;
   return {
     supported: process.platform === "win32",
-    recognize(): Promise<VoiceResult> {
-      if(process.platform!=="win32") return Promise.resolve(empty("unavailable"));
-      if(active) return Promise.resolve(empty("error"));
-      const capture: { child?: ChildProcess; cancelled: boolean } = {cancelled:false};
-      active=capture;
-      const exe=path.join(process.env.SystemRoot || "C:\\Windows","System32","WindowsPowerShell","v1.0","powershell.exe");
-      return new Promise(resolve=>{
-        try {
-          capture.child=execFile(exe,["-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",scriptPath],
-            {windowsHide:true,timeout:15000,maxBuffer:32768,encoding:"utf8"},(error,stdout)=>{
-              if(active===capture)active=null;
-              resolve(capture.cancelled ? empty("cancelled") : error ? empty("error") : parseVoiceResult(stdout));
-            });
-        }catch{active=null;resolve(empty("error"));}
-      });
+    async recognize(): Promise<VoiceResult> {
+      if(process.platform!=="win32") return empty("unavailable");
+      if(worker.busy) return empty("error");
+      const attempt=generation;
+      try {
+        const result=await worker.execute({action:"recognize"});
+        if(attempt!==generation)return empty("cancelled");
+        return parseVoiceResult(JSON.stringify(result));
+      }catch{return empty(attempt!==generation?"cancelled":"error");}
     },
-    cancel(){if(active){active.cancelled=true;active.child?.kill();}},
+    cancel(){generation++;worker.stop("Voice capture cancelled.");},
   };
 }

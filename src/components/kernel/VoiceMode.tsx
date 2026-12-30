@@ -43,14 +43,14 @@ export function VoiceMode({running,orb,toolLabel,reply,hasPending,onSend,onStop,
     let live=true;
     if(window.kernel?.voice)void window.kernel.voice.status().then(s=>{if(live){setNativeSupported(s.supported);if(!s.supported)setSource("browser");}}).catch(()=>{if(live)setNativeSupported(false);});
     else setSource("browser");
-    return ()=>{live=false;alive.current=false;cancelCapture(false);if(typeof speechSynthesis!=="undefined")speechSynthesis.cancel();};
+    return ()=>{live=false;alive.current=false;cancelCapture(false,true);if(typeof speechSynthesis!=="undefined")speechSynthesis.cancel();};
   },[]);
-  const cancelCapture=(update=true)=>{
+  const cancelCapture=(update=true,releaseWorker=false)=>{
     epoch.current++;
     const current=capture.current;capture.current=null;
     if(current?.timer)clearTimeout(current.timer);
     if(current?.browser){current.browser.onresult=null;current.browser.onend=null;current.browser.onerror=null;try{if(current.browser.abort)current.browser.abort();else current.browser.stop();}catch{}}
-    if(current?.native)void window.kernel?.voice?.cancel().catch(()=>undefined);
+    if(current?.native||releaseWorker)void window.kernel?.voice?.cancel().catch(()=>undefined);
     if(update&&alive.current){setListening(false);setInterim("");}
   };
   const finish=(id:number,text:string,confidence:number)=>{
@@ -105,8 +105,8 @@ export function VoiceMode({running,orb,toolLabel,reply,hasPending,onSend,onStop,
     if(!local){setError("No local speech output voice available.");return;}
     utterance.voice=local;setSpeaking(true);speechSynthesis.speak(utterance);
   };
-  const close=()=>{cancelCapture();stopSpeech();onClose();};
-  const stopTask=()=>{cancelCapture();stopSpeech();onStop();};
+  const close=()=>{cancelCapture(true,true);stopSpeech();onClose();};
+  const stopTask=()=>{cancelCapture(true,true);stopSpeech();onStop();};
   const state:OrbState=listening?"listening":speaking?"speaking":running?orb:"paused";
   const label=listening?"Listening · microphone on":speaking?"Reading reply":hasPending?"Approval required":running?"Working · microphone off":"Microphone off";
   return <motion.div className="fixed inset-0 z-50 flex flex-col items-center overflow-y-auto bg-background/85 backdrop-blur-xl" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} role="dialog" aria-label="Voice mode">
@@ -123,13 +123,13 @@ export function VoiceMode({running,orb,toolLabel,reply,hasPending,onSend,onStop,
       {captions&&(listening?(interim||"Listening for your instruction…"):(typed||reply||(running?"Add a steering instruction":"Say what you need")))}
     </div>
     {running&&toolLabel&&<div className="glass mt-4 rounded-full px-4 py-2 text-sm">{toolLabel}</div>}
-    {hasPending&&<KButton className="mt-4" variant="primary" onClick={()=>{cancelCapture();stopSpeech();onReviewApproval();}}>Review required approval</KButton>}
+    {hasPending&&<KButton className="mt-4" variant="primary" onClick={()=>{cancelCapture(true,true);stopSpeech();onReviewApproval();}}>Review required approval</KButton>}
     <form className="glass mt-5 flex w-[min(90vw,520px)] rounded-full p-1" onSubmit={e=>{e.preventDefault();if(!hasPending&&!listening&&typed.trim()){cancelCapture();onSend(typed.trim());setTyped("");}}}>
       <input aria-label={running?"Steer the current task":"Type a message"} value={typed} onChange={e=>setTyped(e.target.value)} placeholder={running?"Steer the current task…":"Review or type an instruction…"} className="min-h-11 flex-1 bg-transparent px-4 text-sm outline-none"/>
       <button type="submit" aria-label="Send instruction" disabled={!typed.trim()||listening||hasPending} className="grid size-11 place-items-center rounded-full bg-foreground text-background disabled:opacity-40"><Send className="size-4" aria-hidden/></button>
     </form>
     <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
-      <label>Speech input <select aria-label="Speech input" disabled={listening} value={source} onChange={e=>{cancelCapture();setSource(e.target.value as "windows"|"browser");}} className="rounded-md border bg-background p-2">
+      <label>Speech input <select aria-label="Speech input" disabled={listening} value={source} onChange={e=>{cancelCapture(true,true);setSource(e.target.value as "windows"|"browser");}} className="rounded-md border bg-background p-2">
         <option value="windows" disabled={!nativeSupported}>Windows local speech</option><option value="browser" disabled={!Ctor}>Browser speech service</option>
       </select></label>
       <label><input type="checkbox" checked={autoSend} onChange={e=>setAutoSend(e.target.checked)}/> Auto-send clear speech</label>

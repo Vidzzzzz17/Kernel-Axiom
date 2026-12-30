@@ -28,6 +28,15 @@ describe("voice command review and interruption",()=>{
   expect(state.onSend).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Send instruction"}));expect(state.onSend).toHaveBeenCalledWith("Open my notes");
  });
+ it("reuses an idle recognizer across explicit turns and releases it on close",async()=>{
+  const state=setup();await start();state.complete("First instruction");
+  await waitFor(()=>expect(screen.getByRole("textbox",{name:"Type a message"})).toHaveValue("First instruction"));
+  expect(state.cancel).not.toHaveBeenCalled();
+  await start();expect(state.recognize).toHaveBeenCalledTimes(2);expect(state.cancel).not.toHaveBeenCalled();
+  state.complete("Second instruction");
+  await waitFor(()=>expect(screen.getByRole("textbox",{name:"Type a message"})).toHaveValue("Second instruction"));
+  fireEvent.click(screen.getByRole("button",{name:"Close voice mode"}));expect(state.cancel).toHaveBeenCalledOnce();expect(state.onClose).toHaveBeenCalledOnce();
+ });
  it("discards a late voice result after cancellation",async()=>{
   const state=setup();await start();fireEvent.click(screen.getByRole("button",{name:"Cancel listening"}));
   expect(state.cancel).toHaveBeenCalledOnce();state.complete("must not send");
