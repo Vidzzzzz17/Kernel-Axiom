@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog } from "electron";
+import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog, screen } from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,6 +14,7 @@ import { assertApprovalInput, authorizeExecution } from "./execution-approval";
 import { EmbeddedEngine } from "./embedded-engine.mjs";
 import { embeddedProxy } from "./embedded-proxy.mjs";
 import { voiceCapture } from "./voice";
+import { findOverlayPosition, overlayCorners } from "./overlay-placement";
 const voice = voiceCapture(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "voice-recognition.ps1"));
 const embedded = new EmbeddedEngine(process.env.LOCALAPPDATA || app.getPath("userData"));
 
@@ -33,8 +34,19 @@ const taskAuthorizations = new TaskAuthorizationStore();
 function revokeTaskScopes(ownerId: number) {
   for (const token of taskAuthorizations.revokeOwner(ownerId)) stopWorkspaceTask(token);
 }
-const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid);
+const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid, moveOverlayAwayFromInput);
 let controlEpoch = 0;
+function moveOverlayAwayFromInput(physicalPoint: {x:number;y:number}) {
+  const overlay=overlayWin;
+  if(!overlay||overlay.isDestroyed()||!overlay.isVisible())return;
+  const point=screen.screenToDipPoint(physicalPoint);
+  const bounds=overlay.getBounds();
+  const display=screen.getDisplayNearestPoint(point);
+  const areas=[display.workArea,...screen.getAllDisplays().filter(d=>d.id!==display.id).map(d=>d.workArea)];
+  const next=findOverlayPosition(bounds,areas,point);
+  if(!next)throw new Error("The Stop panel covers this input point and cannot be safely moved. Move the panel or inspect another target.");
+  if(next.x!==bounds.x||next.y!==bounds.y)overlay.setPosition(next.x,next.y,false);
+}
 function closeComputerOverlay() {
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.close();
   overlayWin = null;
@@ -42,7 +54,7 @@ function closeComputerOverlay() {
 
 function showComputerOverlay() {
   if (process.platform !== "win32") return;
-  if (overlayWin && !overlayWin.isDestroyed()) { overlayWin.show(); overlayWin.focus(); return; }
+  if (overlayWin && !overlayWin.isDestroyed()) { overlayWin.showInactive(); return; }
   const html = [
     "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
     "<style>*{box-sizing:border-box}body{margin:0;background:#f7f6f3;color:#20201f;font:13px Segoe UI,Arial,sans-serif;-webkit-app-region:drag}.panel{padding:14px 16px;border:1px solid #dedbd5;border-radius:14px}.top{display:flex;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;background:#27966b}.name{font-weight:650;flex:1}.muted{color:#777;font-size:11px;margin-top:5px}.actions{display:flex;gap:8px;margin-top:12px;-webkit-app-region:no-drag}input{min-width:0;flex:1;border:1px solid #dedbd5;border-radius:8px;padding:9px;background:#fff;color:#222;outline:none}button{border:0;border-radius:8px;padding:8px 11px;font-weight:600;cursor:pointer;background:#262626;color:white}button.stop{background:#a83232}button.hide{background:transparent;color:#666;padding:5px 7px;-webkit-app-region:no-drag}</style></head>",
@@ -51,7 +63,9 @@ function showComputerOverlay() {
     "<form class='actions' id='steer'><input id='note' maxlength='500' placeholder='Steer the current task…' aria-label='Steering instruction'><button type='submit'>Send</button><button type='button' class='stop' id='stop'>Stop</button></form></main>",
     "<script>const api=window.kernelOverlay;document.getElementById('steer').addEventListener('submit',e=>{e.preventDefault();const el=document.getElementById('note');const value=el.value.trim();if(value){api.steer(value);el.value='';}});document.getElementById('stop').addEventListener('click',()=>api.stop());</script></body></html>"
   ].join("");
-  overlayWin = new BrowserWindow({ width: 410, height: 146, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, frame: false, show: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: "#f7f6f3", webPreferences: { preload: path.join(__dirname, "overlay-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  const display=win?screen.getDisplayMatching(win.getBounds()):screen.getPrimaryDisplay();
+  const position=overlayCorners(display.workArea,{width:410,height:146})[0]??{x:display.workArea.x,y:display.workArea.y};
+  overlayWin = new BrowserWindow({ ...position, width: 410, height: 146, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, frame: false, show: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: "#f7f6f3", webPreferences: { preload: path.join(__dirname, "overlay-preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   overlayWin.setAlwaysOnTop(true);
   overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlayWin.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -66,7 +80,7 @@ function showComputerOverlay() {
     overlayWin = null;
     if (computer.status().enabled) stopComputer();
   });
-  void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => overlayWin?.show()).catch(() => stopComputer());
+  void overlayWin.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).then(() => { if(overlayWin===createdOverlay)createdOverlay.showInactive(); }).catch(() => stopComputer());
 }
 
 function assertOverlaySender(event: Electron.IpcMainEvent) {

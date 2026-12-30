@@ -39,7 +39,7 @@ async function traceState(page){
      fixture.once("exit",c=>{clearTimeout(timer);reject(Error("Fixture exited: "+c));});
    });
    let phase=0,turn=0,requests=0,verified=false,stoppedBeforeVerification=false;
-   let firstVisible=0,started=0;
+   let firstVisible=0,started=0,coveredPoint=null;
    const routeErrors=[];
    await page.route(endpoint+"/chat/completions",async route=>{
      try{
@@ -59,8 +59,27 @@ async function traceState(page){
          const snapshot=observation();
          const control=phase===0?snapshot.controls.find(c=>c.name==="Fixture click"):snapshot.controls.find(c=>c.type==="ControlType.Edit"||/EDIT/i.test(c.className));
          assert(control,"Expected known disposable fixture control");
+         if(phase===0){
+           // Reproduce the regression: place Axiom's Stop panel over the disposable click point.
+           coveredPoint={x:control.x,y:control.y};
+           const covered=await app.evaluate(({screen,BrowserWindow},physical)=>{
+             const point=screen.screenToDipPoint(physical),area=screen.getDisplayNearestPoint(point).workArea;
+             const overlay=BrowserWindow.getAllWindows().find(w=>w.isAlwaysOnTop()&&w.webContents.getURL().startsWith("data:"));
+             if(!overlay)throw Error("Stop panel not present"); const bounds=overlay.getBounds();
+             overlay.setPosition(Math.max(area.x,Math.min(point.x-20,area.x+area.width-bounds.width)),Math.max(area.y,Math.min(point.y-20,area.y+area.height-bounds.height)),false);
+             const b=overlay.getBounds();return point.x>=b.x&&point.x<b.x+b.width&&point.y>=b.y&&point.y<b.y+b.height;
+           },coveredPoint);
+           assert(covered,"Test must begin with the Stop panel covering the fixture control");
+         }
          response=tool("computer_click",{snapshotId:snapshot.snapshotId,x:control.x,y:control.y,button:"left",count:1},requests);
-       }else if(n===3){assert(offered.has("computer_inspect"));assert(!offered.has("computer_type"));assert(!offered.has("computer_click"));response=tool("computer_inspect",{windowId},requests);}
+       }else if(n===3){
+         if(phase===0){
+           const safe=await app.evaluate(({screen,BrowserWindow},physical)=>{
+             const point=screen.screenToDipPoint(physical);const overlay=BrowserWindow.getAllWindows().find(w=>w.isAlwaysOnTop()&&w.webContents.getURL().startsWith("data:"));
+             if(!overlay||!overlay.isVisible())return false;const b=overlay.getBounds();return !(point.x>=b.x&&point.x<b.x+b.width&&point.y>=b.y&&point.y<b.y+b.height);
+           },coveredPoint);assert(safe,"Stop panel must stay visible and move off the actual input point");
+         }
+         assert(offered.has("computer_inspect"));assert(!offered.has("computer_type"));assert(!offered.has("computer_click"));response=tool("computer_inspect",{windowId},requests);}
        else if(n===4){
          const snapshot=observation();
          if(phase===0){
@@ -108,7 +127,7 @@ async function traceState(page){
    let records=await traceState(page);
    assert(records.traces.some(t=>t.kind==="run"&&t.status==="completed"));
    assert.equal(records.actions.filter(a=>a.toolName==="computer_click"&&a.status==="completed").length,1);
-   console.log("PASS: packaged agent plan -> approved native click -> fresh inspection -> verified completion; first approval visible ms:",firstVisible,"total elapsed ms:",Date.now()-started);
+   console.log("PASS: packaged agent plan -> approved native click -> fresh inspection -> verified completion; visible Stop panel repositioned away from input; first approval visible ms:",firstVisible,"total elapsed ms:",Date.now()-started);
    phase=1;turn=0;firstVisible=0;
    await prompt.fill("Focus the fixture input, then type the test marker.");
    await page.getByRole("button",{name:"Send",exact:true}).click();
