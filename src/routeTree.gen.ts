@@ -10,7 +10,37 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteImport } from './routes/app'
+import { Route as ArchitectureRouteImport } from './routes/architecture'
+import { Route as BenchmarksRouteImport } from './routes/benchmarks'
+import { Route as BlogRouteImport } from './routes/blog'
+import { Route as CareersRouteImport } from './routes/careers'
+import { Route as ChangelogRouteImport } from './routes/changelog'
+import { Route as CommunityRouteImport } from './routes/community'
+import { Route as DevelopersRouteImport } from './routes/developers'
+import { Route as DocsRouteImport } from './routes/docs'
 import { Route as DownloadRouteImport } from './routes/download'
+import { Route as ManifestoRouteImport } from './routes/manifesto'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as StatusRouteImport } from './routes/status'
+import { Route as TrustRouteImport } from './routes/trust'
+import { Route as BlogDevelopersRouteImport } from './routes/blog_.developers'
+import { Route as BlogHrRouteImport } from './routes/blog_.hr'
+import { Route as BlogOperationsRouteImport } from './routes/blog_.operations'
+import { Route as BlogPerformanceRouteImport } from './routes/blog_.performance'
+import { Route as BlogRc1RouteImport } from './routes/blog_.rc1'
+import { Route as BlogResearchersRouteImport } from './routes/blog_.researchers'
+import { Route as BlogSalesRouteImport } from './routes/blog_.sales'
+import { Route as FeaturesAgentsRouteImport } from './routes/features.agents'
+import { Route as FeaturesBrowserAgentRouteImport } from './routes/features.browser-agent'
+import { Route as FeaturesLocalModelRouteImport } from './routes/features.local-model'
+import { Route as FeaturesMemoryRouteImport } from './routes/features.memory'
+import { Route as FeaturesPasswordManagerRouteImport } from './routes/features.password-manager'
+import { Route as FeaturesVoiceRouteImport } from './routes/features.voice'
+import { Route as PolicyPrivacyRouteImport } from './routes/policy.privacy'
+import { Route as PolicySubprocessorsRouteImport } from './routes/policy.subprocessors'
+import { Route as PolicyTermsRouteImport } from './routes/policy.terms'
 import { Route as ApiKernelFetchRouteImport } from './routes/api/kernel/fetch'
 import { Route as ApiKernelSearchRouteImport } from './routes/api/kernel/search'
 import { Route as ApiOpensourceModelsRouteImport } from './routes/api/opensource/models'
@@ -22,9 +52,159 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppRoute = AppRouteImport.update({
+  id: '/app',
+  path: '/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArchitectureRoute = ArchitectureRouteImport.update({
+  id: '/architecture',
+  path: '/architecture',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BenchmarksRoute = BenchmarksRouteImport.update({
+  id: '/benchmarks',
+  path: '/benchmarks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogRoute = BlogRouteImport.update({
+  id: '/blog',
+  path: '/blog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CareersRoute = CareersRouteImport.update({
+  id: '/careers',
+  path: '/careers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChangelogRoute = ChangelogRouteImport.update({
+  id: '/changelog',
+  path: '/changelog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CommunityRoute = CommunityRouteImport.update({
+  id: '/community',
+  path: '/community',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevelopersRoute = DevelopersRouteImport.update({
+  id: '/developers',
+  path: '/developers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DownloadRoute = DownloadRouteImport.update({
   id: '/download',
   path: '/download',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManifestoRoute = ManifestoRouteImport.update({
+  id: '/manifesto',
+  path: '/manifesto',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StatusRoute = StatusRouteImport.update({
+  id: '/status',
+  path: '/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrustRoute = TrustRouteImport.update({
+  id: '/trust',
+  path: '/trust',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogDevelopersRoute = BlogDevelopersRouteImport.update({
+  id: '/blog_/developers',
+  path: '/blog/developers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogHrRoute = BlogHrRouteImport.update({
+  id: '/blog_/hr',
+  path: '/blog/hr',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogOperationsRoute = BlogOperationsRouteImport.update({
+  id: '/blog_/operations',
+  path: '/blog/operations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogPerformanceRoute = BlogPerformanceRouteImport.update({
+  id: '/blog_/performance',
+  path: '/blog/performance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogRc1Route = BlogRc1RouteImport.update({
+  id: '/blog_/rc1',
+  path: '/blog/rc1',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogResearchersRoute = BlogResearchersRouteImport.update({
+  id: '/blog_/researchers',
+  path: '/blog/researchers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogSalesRoute = BlogSalesRouteImport.update({
+  id: '/blog_/sales',
+  path: '/blog/sales',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesAgentsRoute = FeaturesAgentsRouteImport.update({
+  id: '/features/agents',
+  path: '/features/agents',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesBrowserAgentRoute = FeaturesBrowserAgentRouteImport.update({
+  id: '/features/browser-agent',
+  path: '/features/browser-agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesLocalModelRoute = FeaturesLocalModelRouteImport.update({
+  id: '/features/local-model',
+  path: '/features/local-model',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesMemoryRoute = FeaturesMemoryRouteImport.update({
+  id: '/features/memory',
+  path: '/features/memory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesPasswordManagerRoute = FeaturesPasswordManagerRouteImport.update({
+  id: '/features/password-manager',
+  path: '/features/password-manager',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesVoiceRoute = FeaturesVoiceRouteImport.update({
+  id: '/features/voice',
+  path: '/features/voice',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PolicyPrivacyRoute = PolicyPrivacyRouteImport.update({
+  id: '/policy/privacy',
+  path: '/policy/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PolicySubprocessorsRoute = PolicySubprocessorsRouteImport.update({
+  id: '/policy/subprocessors',
+  path: '/policy/subprocessors',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PolicyTermsRoute = PolicyTermsRouteImport.update({
+  id: '/policy/terms',
+  path: '/policy/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiKernelFetchRoute = ApiKernelFetchRouteImport.update({
@@ -57,7 +237,37 @@ const ApiOpensourceChatCompletionsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/app': typeof AppRoute
+  '/architecture': typeof ArchitectureRoute
+  '/benchmarks': typeof BenchmarksRoute
+  '/blog': typeof BlogRoute
+  '/careers': typeof CareersRoute
+  '/changelog': typeof ChangelogRoute
+  '/community': typeof CommunityRoute
+  '/developers': typeof DevelopersRoute
+  '/docs': typeof DocsRoute
   '/download': typeof DownloadRoute
+  '/manifesto': typeof ManifestoRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/status': typeof StatusRoute
+  '/trust': typeof TrustRoute
+  '/blog/developers': typeof BlogDevelopersRoute
+  '/blog/hr': typeof BlogHrRoute
+  '/blog/operations': typeof BlogOperationsRoute
+  '/blog/performance': typeof BlogPerformanceRoute
+  '/blog/rc1': typeof BlogRc1Route
+  '/blog/researchers': typeof BlogResearchersRoute
+  '/blog/sales': typeof BlogSalesRoute
+  '/features/agents': typeof FeaturesAgentsRoute
+  '/features/browser-agent': typeof FeaturesBrowserAgentRoute
+  '/features/local-model': typeof FeaturesLocalModelRoute
+  '/features/memory': typeof FeaturesMemoryRoute
+  '/features/password-manager': typeof FeaturesPasswordManagerRoute
+  '/features/voice': typeof FeaturesVoiceRoute
+  '/policy/privacy': typeof PolicyPrivacyRoute
+  '/policy/subprocessors': typeof PolicySubprocessorsRoute
+  '/policy/terms': typeof PolicyTermsRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
   '/api/opensource/models': typeof ApiOpensourceModelsRoute
@@ -66,7 +276,37 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/app': typeof AppRoute
+  '/architecture': typeof ArchitectureRoute
+  '/benchmarks': typeof BenchmarksRoute
+  '/blog': typeof BlogRoute
+  '/careers': typeof CareersRoute
+  '/changelog': typeof ChangelogRoute
+  '/community': typeof CommunityRoute
+  '/developers': typeof DevelopersRoute
+  '/docs': typeof DocsRoute
   '/download': typeof DownloadRoute
+  '/manifesto': typeof ManifestoRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/status': typeof StatusRoute
+  '/trust': typeof TrustRoute
+  '/blog/developers': typeof BlogDevelopersRoute
+  '/blog/hr': typeof BlogHrRoute
+  '/blog/operations': typeof BlogOperationsRoute
+  '/blog/performance': typeof BlogPerformanceRoute
+  '/blog/rc1': typeof BlogRc1Route
+  '/blog/researchers': typeof BlogResearchersRoute
+  '/blog/sales': typeof BlogSalesRoute
+  '/features/agents': typeof FeaturesAgentsRoute
+  '/features/browser-agent': typeof FeaturesBrowserAgentRoute
+  '/features/local-model': typeof FeaturesLocalModelRoute
+  '/features/memory': typeof FeaturesMemoryRoute
+  '/features/password-manager': typeof FeaturesPasswordManagerRoute
+  '/features/voice': typeof FeaturesVoiceRoute
+  '/policy/privacy': typeof PolicyPrivacyRoute
+  '/policy/subprocessors': typeof PolicySubprocessorsRoute
+  '/policy/terms': typeof PolicyTermsRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
   '/api/opensource/models': typeof ApiOpensourceModelsRoute
@@ -76,7 +316,37 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/app': typeof AppRoute
+  '/architecture': typeof ArchitectureRoute
+  '/benchmarks': typeof BenchmarksRoute
+  '/blog': typeof BlogRoute
+  '/careers': typeof CareersRoute
+  '/changelog': typeof ChangelogRoute
+  '/community': typeof CommunityRoute
+  '/developers': typeof DevelopersRoute
+  '/docs': typeof DocsRoute
   '/download': typeof DownloadRoute
+  '/manifesto': typeof ManifestoRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/status': typeof StatusRoute
+  '/trust': typeof TrustRoute
+  '/blog_/developers': typeof BlogDevelopersRoute
+  '/blog_/hr': typeof BlogHrRoute
+  '/blog_/operations': typeof BlogOperationsRoute
+  '/blog_/performance': typeof BlogPerformanceRoute
+  '/blog_/rc1': typeof BlogRc1Route
+  '/blog_/researchers': typeof BlogResearchersRoute
+  '/blog_/sales': typeof BlogSalesRoute
+  '/features/agents': typeof FeaturesAgentsRoute
+  '/features/browser-agent': typeof FeaturesBrowserAgentRoute
+  '/features/local-model': typeof FeaturesLocalModelRoute
+  '/features/memory': typeof FeaturesMemoryRoute
+  '/features/password-manager': typeof FeaturesPasswordManagerRoute
+  '/features/voice': typeof FeaturesVoiceRoute
+  '/policy/privacy': typeof PolicyPrivacyRoute
+  '/policy/subprocessors': typeof PolicySubprocessorsRoute
+  '/policy/terms': typeof PolicyTermsRoute
   '/api/kernel/fetch': typeof ApiKernelFetchRoute
   '/api/kernel/search': typeof ApiKernelSearchRoute
   '/api/opensource/models': typeof ApiOpensourceModelsRoute
@@ -87,7 +357,37 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/app'
+    | '/architecture'
+    | '/benchmarks'
+    | '/blog'
+    | '/careers'
+    | '/changelog'
+    | '/community'
+    | '/developers'
+    | '/docs'
     | '/download'
+    | '/manifesto'
+    | '/pricing'
+    | '/privacy'
+    | '/status'
+    | '/trust'
+    | '/blog/developers'
+    | '/blog/hr'
+    | '/blog/operations'
+    | '/blog/performance'
+    | '/blog/rc1'
+    | '/blog/researchers'
+    | '/blog/sales'
+    | '/features/agents'
+    | '/features/browser-agent'
+    | '/features/local-model'
+    | '/features/memory'
+    | '/features/password-manager'
+    | '/features/voice'
+    | '/policy/privacy'
+    | '/policy/subprocessors'
+    | '/policy/terms'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
     | '/api/opensource/models'
@@ -96,7 +396,37 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/app'
+    | '/architecture'
+    | '/benchmarks'
+    | '/blog'
+    | '/careers'
+    | '/changelog'
+    | '/community'
+    | '/developers'
+    | '/docs'
     | '/download'
+    | '/manifesto'
+    | '/pricing'
+    | '/privacy'
+    | '/status'
+    | '/trust'
+    | '/blog/developers'
+    | '/blog/hr'
+    | '/blog/operations'
+    | '/blog/performance'
+    | '/blog/rc1'
+    | '/blog/researchers'
+    | '/blog/sales'
+    | '/features/agents'
+    | '/features/browser-agent'
+    | '/features/local-model'
+    | '/features/memory'
+    | '/features/password-manager'
+    | '/features/voice'
+    | '/policy/privacy'
+    | '/policy/subprocessors'
+    | '/policy/terms'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
     | '/api/opensource/models'
@@ -105,7 +435,37 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/app'
+    | '/architecture'
+    | '/benchmarks'
+    | '/blog'
+    | '/careers'
+    | '/changelog'
+    | '/community'
+    | '/developers'
+    | '/docs'
     | '/download'
+    | '/manifesto'
+    | '/pricing'
+    | '/privacy'
+    | '/status'
+    | '/trust'
+    | '/blog_/developers'
+    | '/blog_/hr'
+    | '/blog_/operations'
+    | '/blog_/performance'
+    | '/blog_/rc1'
+    | '/blog_/researchers'
+    | '/blog_/sales'
+    | '/features/agents'
+    | '/features/browser-agent'
+    | '/features/local-model'
+    | '/features/memory'
+    | '/features/password-manager'
+    | '/features/voice'
+    | '/policy/privacy'
+    | '/policy/subprocessors'
+    | '/policy/terms'
     | '/api/kernel/fetch'
     | '/api/kernel/search'
     | '/api/opensource/models'
@@ -115,7 +475,37 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AppRoute: typeof AppRoute
+  ArchitectureRoute: typeof ArchitectureRoute
+  BenchmarksRoute: typeof BenchmarksRoute
+  BlogRoute: typeof BlogRoute
+  CareersRoute: typeof CareersRoute
+  ChangelogRoute: typeof ChangelogRoute
+  CommunityRoute: typeof CommunityRoute
+  DevelopersRoute: typeof DevelopersRoute
+  DocsRoute: typeof DocsRoute
   DownloadRoute: typeof DownloadRoute
+  ManifestoRoute: typeof ManifestoRoute
+  PricingRoute: typeof PricingRoute
+  PrivacyRoute: typeof PrivacyRoute
+  StatusRoute: typeof StatusRoute
+  TrustRoute: typeof TrustRoute
+  BlogDevelopersRoute: typeof BlogDevelopersRoute
+  BlogHrRoute: typeof BlogHrRoute
+  BlogOperationsRoute: typeof BlogOperationsRoute
+  BlogPerformanceRoute: typeof BlogPerformanceRoute
+  BlogRc1Route: typeof BlogRc1Route
+  BlogResearchersRoute: typeof BlogResearchersRoute
+  BlogSalesRoute: typeof BlogSalesRoute
+  FeaturesAgentsRoute: typeof FeaturesAgentsRoute
+  FeaturesBrowserAgentRoute: typeof FeaturesBrowserAgentRoute
+  FeaturesLocalModelRoute: typeof FeaturesLocalModelRoute
+  FeaturesMemoryRoute: typeof FeaturesMemoryRoute
+  FeaturesPasswordManagerRoute: typeof FeaturesPasswordManagerRoute
+  FeaturesVoiceRoute: typeof FeaturesVoiceRoute
+  PolicyPrivacyRoute: typeof PolicyPrivacyRoute
+  PolicySubprocessorsRoute: typeof PolicySubprocessorsRoute
+  PolicyTermsRoute: typeof PolicyTermsRoute
   ApiKernelFetchRoute: typeof ApiKernelFetchRoute
   ApiKernelSearchRoute: typeof ApiKernelSearchRoute
   ApiOpensourceModelsRoute: typeof ApiOpensourceModelsRoute
@@ -132,11 +522,221 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/app': {
+      id: '/app'
+      path: '/app'
+      fullPath: '/app'
+      preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/architecture': {
+      id: '/architecture'
+      path: '/architecture'
+      fullPath: '/architecture'
+      preLoaderRoute: typeof ArchitectureRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/benchmarks': {
+      id: '/benchmarks'
+      path: '/benchmarks'
+      fullPath: '/benchmarks'
+      preLoaderRoute: typeof BenchmarksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog': {
+      id: '/blog'
+      path: '/blog'
+      fullPath: '/blog'
+      preLoaderRoute: typeof BlogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/careers': {
+      id: '/careers'
+      path: '/careers'
+      fullPath: '/careers'
+      preLoaderRoute: typeof CareersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/changelog': {
+      id: '/changelog'
+      path: '/changelog'
+      fullPath: '/changelog'
+      preLoaderRoute: typeof ChangelogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/community': {
+      id: '/community'
+      path: '/community'
+      fullPath: '/community'
+      preLoaderRoute: typeof CommunityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/developers': {
+      id: '/developers'
+      path: '/developers'
+      fullPath: '/developers'
+      preLoaderRoute: typeof DevelopersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/download': {
       id: '/download'
       path: '/download'
       fullPath: '/download'
       preLoaderRoute: typeof DownloadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/manifesto': {
+      id: '/manifesto'
+      path: '/manifesto'
+      fullPath: '/manifesto'
+      preLoaderRoute: typeof ManifestoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/status': {
+      id: '/status'
+      path: '/status'
+      fullPath: '/status'
+      preLoaderRoute: typeof StatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/trust': {
+      id: '/trust'
+      path: '/trust'
+      fullPath: '/trust'
+      preLoaderRoute: typeof TrustRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/developers': {
+      id: '/blog_/developers'
+      path: '/blog/developers'
+      fullPath: '/blog/developers'
+      preLoaderRoute: typeof BlogDevelopersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/hr': {
+      id: '/blog_/hr'
+      path: '/blog/hr'
+      fullPath: '/blog/hr'
+      preLoaderRoute: typeof BlogHrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/operations': {
+      id: '/blog_/operations'
+      path: '/blog/operations'
+      fullPath: '/blog/operations'
+      preLoaderRoute: typeof BlogOperationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/performance': {
+      id: '/blog_/performance'
+      path: '/blog/performance'
+      fullPath: '/blog/performance'
+      preLoaderRoute: typeof BlogPerformanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/rc1': {
+      id: '/blog_/rc1'
+      path: '/blog/rc1'
+      fullPath: '/blog/rc1'
+      preLoaderRoute: typeof BlogRc1RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/researchers': {
+      id: '/blog_/researchers'
+      path: '/blog/researchers'
+      fullPath: '/blog/researchers'
+      preLoaderRoute: typeof BlogResearchersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog_/sales': {
+      id: '/blog_/sales'
+      path: '/blog/sales'
+      fullPath: '/blog/sales'
+      preLoaderRoute: typeof BlogSalesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/agents': {
+      id: '/features/agents'
+      path: '/features/agents'
+      fullPath: '/features/agents'
+      preLoaderRoute: typeof FeaturesAgentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/browser-agent': {
+      id: '/features/browser-agent'
+      path: '/features/browser-agent'
+      fullPath: '/features/browser-agent'
+      preLoaderRoute: typeof FeaturesBrowserAgentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/local-model': {
+      id: '/features/local-model'
+      path: '/features/local-model'
+      fullPath: '/features/local-model'
+      preLoaderRoute: typeof FeaturesLocalModelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/memory': {
+      id: '/features/memory'
+      path: '/features/memory'
+      fullPath: '/features/memory'
+      preLoaderRoute: typeof FeaturesMemoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/password-manager': {
+      id: '/features/password-manager'
+      path: '/features/password-manager'
+      fullPath: '/features/password-manager'
+      preLoaderRoute: typeof FeaturesPasswordManagerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/voice': {
+      id: '/features/voice'
+      path: '/features/voice'
+      fullPath: '/features/voice'
+      preLoaderRoute: typeof FeaturesVoiceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/policy/privacy': {
+      id: '/policy/privacy'
+      path: '/policy/privacy'
+      fullPath: '/policy/privacy'
+      preLoaderRoute: typeof PolicyPrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/policy/subprocessors': {
+      id: '/policy/subprocessors'
+      path: '/policy/subprocessors'
+      fullPath: '/policy/subprocessors'
+      preLoaderRoute: typeof PolicySubprocessorsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/policy/terms': {
+      id: '/policy/terms'
+      path: '/policy/terms'
+      fullPath: '/policy/terms'
+      preLoaderRoute: typeof PolicyTermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/kernel/fetch': {
@@ -179,7 +779,37 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AppRoute: AppRoute,
+  ArchitectureRoute: ArchitectureRoute,
+  BenchmarksRoute: BenchmarksRoute,
+  BlogRoute: BlogRoute,
+  CareersRoute: CareersRoute,
+  ChangelogRoute: ChangelogRoute,
+  CommunityRoute: CommunityRoute,
+  DevelopersRoute: DevelopersRoute,
+  DocsRoute: DocsRoute,
   DownloadRoute: DownloadRoute,
+  ManifestoRoute: ManifestoRoute,
+  PricingRoute: PricingRoute,
+  PrivacyRoute: PrivacyRoute,
+  StatusRoute: StatusRoute,
+  TrustRoute: TrustRoute,
+  BlogDevelopersRoute: BlogDevelopersRoute,
+  BlogHrRoute: BlogHrRoute,
+  BlogOperationsRoute: BlogOperationsRoute,
+  BlogPerformanceRoute: BlogPerformanceRoute,
+  BlogRc1Route: BlogRc1Route,
+  BlogResearchersRoute: BlogResearchersRoute,
+  BlogSalesRoute: BlogSalesRoute,
+  FeaturesAgentsRoute: FeaturesAgentsRoute,
+  FeaturesBrowserAgentRoute: FeaturesBrowserAgentRoute,
+  FeaturesLocalModelRoute: FeaturesLocalModelRoute,
+  FeaturesMemoryRoute: FeaturesMemoryRoute,
+  FeaturesPasswordManagerRoute: FeaturesPasswordManagerRoute,
+  FeaturesVoiceRoute: FeaturesVoiceRoute,
+  PolicyPrivacyRoute: PolicyPrivacyRoute,
+  PolicySubprocessorsRoute: PolicySubprocessorsRoute,
+  PolicyTermsRoute: PolicyTermsRoute,
   ApiKernelFetchRoute: ApiKernelFetchRoute,
   ApiKernelSearchRoute: ApiKernelSearchRoute,
   ApiOpensourceModelsRoute: ApiOpensourceModelsRoute,

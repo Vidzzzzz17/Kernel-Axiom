@@ -30,6 +30,8 @@ jobs:
         env:
           KERNEL_ELECTRON: "1"
           VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
+      - name: Check generated route tree is current
+        run: git diff --exit-code -- src/routeTree.gen.ts
       - name: Package unsigned Windows test app
         run: bunx electron-builder --win --x64 --dir --publish never
         env:
