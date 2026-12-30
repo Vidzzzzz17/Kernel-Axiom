@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/policy/subprocessors")({head:()=>({meta:[{title:"Subprocessors · Kernel Axiom"},{name:"description",content:"Known service categories for the current project, not an audited or contractual subprocessor register."},{property:"og:title",content:"Subprocessors · Kernel Axiom"},{property:"og:description",content:"Known service categories for the current project, not an audited or contractual subprocessor register."}]}),component:()=> <DetailPage pageKey="subprocessors" />});

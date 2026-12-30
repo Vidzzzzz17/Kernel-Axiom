@@ -107,7 +107,7 @@ function createWindow() {
   });
   win.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) stopComputer(); });
   win.webContents.on("render-process-gone", stopComputer);
-  win.loadURL(isDev ? DEV_URL : "app://kernel/");
+  win.loadURL(isDev ? new URL("/app", DEV_URL).toString() : "app://kernel/app");
 }
 
 function showWindow(focusBar = false) {

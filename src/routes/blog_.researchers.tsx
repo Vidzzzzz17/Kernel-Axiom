@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/blog_/researchers")({head:()=>({meta:[{title:"Researchers · Kernel Axiom"},{name:"description",content:"Example workflow: start with a question, find relevant material, and prepare a cited summary to review."},{property:"og:title",content:"Researchers · Kernel Axiom"},{property:"og:description",content:"Example workflow: start with a question, find relevant material, and prepare a cited summary to review."}]}),component:()=> <DetailPage pageKey="researchers" />});

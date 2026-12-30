@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/architecture")({head:()=>({meta:[{title:"Architecture · Kernel Axiom"},{name:"description",content:"Axiom combines the existing React workspace, a bounded agent runtime and a permission-gated Windows desktop bridge, with optional local text inference."},{property:"og:title",content:"Architecture · Kernel Axiom"},{property:"og:description",content:"Axiom combines the existing React workspace, a bounded agent runtime and a permission-gated Windows desktop bridge, with optional local text inference."}]}),component:()=> <DetailPage pageKey="architecture" />});

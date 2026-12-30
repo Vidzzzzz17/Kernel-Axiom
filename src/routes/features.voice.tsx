@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/features/voice")({head:()=>({meta:[{title:"Voice input · Kernel Axiom"},{name:"description",content:"Explicit Windows voice commands help prepare an instruction for review without giving up control of your computer."},{property:"og:title",content:"Voice input · Kernel Axiom"},{property:"og:description",content:"Explicit Windows voice commands help prepare an instruction for review without giving up control of your computer."}]}),component:()=> <DetailPage pageKey="voice" />});

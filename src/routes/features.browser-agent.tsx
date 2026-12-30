@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/features/browser-agent")({head:()=>({meta:[{title:"Browser & Computer Use · Kernel Axiom"},{name:"description",content:"An AI workspace that works with supported Windows controls, finds information, and lets you approve its next move."},{property:"og:title",content:"Browser & Computer Use · Kernel Axiom"},{property:"og:description",content:"An AI workspace that works with supported Windows controls, finds information, and lets you approve its next move."}]}),component:()=> <DetailPage pageKey="browser-agent" />});

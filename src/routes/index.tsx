@@ -1,26 +1,6 @@
-import { ClientOnly, createFileRoute } from "@tanstack/react-router";
-import { KernelApp } from "@/components/kernel/KernelApp";
-import { Backdrop } from "@/components/kernel/Backdrop";
-
+import { createFileRoute } from "@tanstack/react-router";
+import { Home } from "@/components/marketing/Marketing";
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "Kernel Axiom — a calm, local-first AI agent" },
-      { name: "description", content: "Kernel Axiom plans, searches, reads and runs code for you, and asks before it changes anything. Everything stays on your device." },
-      { property: "og:title", content: "Kernel Axiom — a calm, local-first AI agent" },
-      { property: "og:description", content: "Plans, reads and runs code for you, and asks before it changes anything." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Index,
+ head:()=>({meta:[{title:"The AI workspace that turns your ideas into real work · Kernel Axiom"},{name:"description",content:"Axiom helps you plan, research, and interact with your Windows computer with explicit approval."},{property:"og:title",content:"The AI workspace that turns your ideas into real work · Kernel Axiom"},{property:"og:description",content:"Axiom helps you plan, research, and interact with your Windows computer with explicit approval."},{property:"og:type",content:"website"}]}),
+ component:Home,
 });
-
-function Index() {
-  // All data lives in IndexedDB, so the app renders on the client only.
-  return (
-    <ClientOnly fallback={<Backdrop />}>
-      <KernelApp />
-    </ClientOnly>
-  );
-}
