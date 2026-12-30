@@ -511,8 +511,11 @@ export function KernelApp() {
             running={running}
             orb={run?.orb ?? "listening"}
             toolLabel={run?.steps.at(-1)?.status === "running" ? run.steps.at(-1)?.title ?? "" : run?.label ?? ""}
-            reply={run?.text ?? ""}
+            reply={run?.text ?? messages.filter(message=>message.role==="assistant").at(-1)?.content ?? ""}
+            hasPending={!!pending}
             onSend={send}
+            onStop={stop}
+            onReviewApproval={() => setVoiceOpen(false)}
             onClose={() => setVoiceOpen(false)}
           />
         )}

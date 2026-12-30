@@ -11,7 +11,9 @@ export type TaskJournalRecord =
   | { taskId: string; kind: "subtask-state"; subtaskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string; at?: number };
 
 export interface EmbeddedStatus { supported: boolean; downloaded: boolean; running: boolean; installing: boolean }
+export interface VoiceResult { status: "recognized" | "empty" | "unavailable" | "cancelled" | "error"; text: string; confidence: number }
 export interface KernelBridge {
+  voice?: { status(): Promise<{supported:boolean}>; recognize(): Promise<VoiceResult>; cancel(): Promise<void> };
   embedded?: { status(): Promise<EmbeddedStatus>; install(): Promise<EmbeddedStatus>; stop(): Promise<EmbeddedStatus> };
   computer?: {
     status(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;

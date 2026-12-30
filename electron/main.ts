@@ -13,6 +13,8 @@ import { TaskAuthorizationStore } from "./task-authorization";
 import { assertApprovalInput, authorizeExecution } from "./execution-approval";
 import { EmbeddedEngine } from "./embedded-engine.mjs";
 import { embeddedProxy } from "./embedded-proxy.mjs";
+import { voiceCapture } from "./voice";
+const voice = voiceCapture(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "voice-recognition.ps1"));
 const embedded = new EmbeddedEngine(process.env.LOCALAPPDATA || app.getPath("userData"));
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
@@ -72,6 +74,7 @@ function assertOverlaySender(event: Electron.IpcMainEvent) {
 }
 
 function stopComputer() {
+  voice.cancel();
   executionGrants.revokeAll();
   controlEpoch++;
   const status = computer.stop();
@@ -217,6 +220,7 @@ app.on("window-all-closed", () => {
 
 /* ---------- IPC ---------- */
 const IPC_CAPABILITIES = {
+  "voice:status": "voice.status", "voice:recognize": "voice.recognize", "voice:cancel": "voice.cancel",
   "embedded:status": "embedded.status", "embedded:install": "embedded.install", "embedded:stop": "embedded.stop",
   "computer:status": "computer.status", "computer:enable": "computer.enable", "computer:stop": "computer.stop", "computer:execute": "computer.execute",
   "secrets:get": "secrets.read", "secrets:set": "secrets.write",
@@ -233,6 +237,12 @@ const assertIpcCapability = (channel: string, capability: IpcCapability) => {
 };
 const handle = (channel: keyof typeof IPC_CAPABILITIES, capability: IpcCapability, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
   ipcMain.handle(channel, (event, ...args) => { assertSender(event); assertIpcCapability(channel, capability); return listener(event, ...args); });
+handle("voice:status", "voice.status", () => ({ supported: voice.supported }));
+handle("voice:recognize", "voice.recognize", () => {
+  if (!win?.isVisible() || !win.isFocused()) throw new Error("Focus Axiom before using your microphone.");
+  return voice.recognize();
+});
+handle("voice:cancel", "voice.cancel", () => voice.cancel());
 handle("embedded:status", "embedded.status", () => embedded.status());
 handle("embedded:install", "embedded.install", async () => {
   if (!win || win.isDestroyed()) throw new Error("Open Axiom Settings to download a model.");

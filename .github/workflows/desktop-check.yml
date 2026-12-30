@@ -51,6 +51,9 @@ jobs:
       - name: Smoke-test packaged Windows app
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: node scripts/desktop-smoke.cjs
+      - name: Check actual packaged Windows local speech engine
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: node scripts/voice-native-smoke.cjs
       - name: Exercise full agent loop with disposable Windows PC fixture
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         timeout-minutes: 5

@@ -34,6 +34,7 @@ mkdirSync("build", { recursive: true });
 copyFileSync("src/assets/kernel-logo.png", "build/icon.png");
 copyFileSync("src/assets/kernel-logo.png", "build/tray.png");
 copyFileSync("electron/computer.ps1", "dist-electron/computer.ps1");
+copyFileSync("electron/voice-recognition.ps1", "dist-electron/voice-recognition.ps1");
 if (existsSync("build/kernel-appcontainer.exe")) copyFileSync("build/kernel-appcontainer.exe", "dist-electron/kernel-appcontainer.exe");
 
 if (mode === "dev") run("npx", ["electron", "."]);
