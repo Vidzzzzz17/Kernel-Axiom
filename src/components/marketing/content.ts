@@ -786,6 +786,154 @@ export const pages:MarketingPage[]=[
         "https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/52838337560"
       ]
     ]
+  },
+  {
+    "key": "voice",
+    "path": "/features/voice",
+    "title": "Speak your next step.",
+    "label": "Voice input",
+    "intro": "Explicit Windows voice commands help prepare an instruction for review without giving up control of your computer.",
+    "kind": "feature",
+    "visual": "voice",
+    "sections": [
+      [
+        "Listen only when asked",
+        "The fixed local recognizer opens the microphone for an explicit recognition request and disconnects it afterward."
+      ],
+      [
+        "Review a fresh utterance",
+        "Recognized text is a proposed instruction; it cannot authorize desktop actions. Stop terminates active recognition and control."
+      ],
+      [
+        "Measured, not overpromised",
+        "Warm synthetic command processing on a prior runner was 94–167 ms. Physical microphone and continuous voice collaboration are not verified."
+      ]
+    ],
+    "links": [
+      [
+        "Architecture",
+        "/architecture"
+      ],
+      [
+        "Windows access",
+        "/download"
+      ],
+      [
+        "Performance checks",
+        "/benchmarks"
+      ]
+    ]
+  },
+  {
+    "key": "local-model",
+    "path": "/features/local-model",
+    "title": "Local text. No Ollama setup.",
+    "label": "Local model",
+    "intro": "The Windows release candidate includes an optional local text runtime. After a verified one-time model download, basic text generation can run on the device.",
+    "kind": "feature",
+    "visual": "local",
+    "sections": [
+      [
+        "One deliberate download",
+        "Get the pinned runtime and Qwen2.5-Coder 1.5B instruction model, approximately 1.12 GB. Setup is explicit and checksum-verified."
+      ],
+      [
+        "Text and coding help",
+        "The model can answer basic questions and explain simple code. Small local models can be incorrect; review outputs and complex code."
+      ],
+      [
+        "Separate from tool-capable agents",
+        "Local text mode does not provide verified agent tool calling. Configure a reliable compatible provider for autonomous tool workflows."
+      ]
+    ],
+    "links": [
+      [
+        "Developer documentation",
+        "/developers"
+      ],
+      [
+        "Model setup",
+        "/docs"
+      ],
+      [
+        "Pricing",
+        "/pricing"
+      ]
+    ]
+  },
+  {
+    "key": "benchmarks",
+    "path": "/benchmarks",
+    "title": "Performance you can inspect.",
+    "label": "Benchmarks",
+    "intro": "The exact release checks and engineering timing observations that informed this candidate. No cross-product rankings or unverified benchmark scores.",
+    "kind": "benchmark",
+    "visual": "metrics",
+    "sections": [
+      [
+        "Verified release candidate",
+        "207 application tests and 37 native tests passed at the exact 0.2.0 RC1 commit. The installer was installed and compared against tested packaged files, native control smoke was run, and uninstall removed the executable."
+      ],
+      [
+        "Earlier integration measurements",
+        "The native worker measured 15–27 ms for inspection and 146–217 ms for approved click/type in one prior CI run; warm synthetic voice took 94–167 ms. These are runner measurements, not general product latency or actual microphone duration."
+      ],
+      [
+        "Outstanding gates",
+        "Dependency audits returned nonzero. Trusted signing, independent dependency review, physical device upgrade and rollback, and real microphone/vision validation remain outstanding."
+      ]
+    ],
+    "links": [
+      [
+        "RC1 CI",
+        "https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/52838337560"
+      ],
+      [
+        "Prior integration CI",
+        "https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/52835691767"
+      ],
+      [
+        "Release access",
+        "/download"
+      ]
+    ]
+  },
+  {
+    "key": "architecture",
+    "path": "/architecture",
+    "title": "Designed around a visible agent loop.",
+    "label": "Architecture",
+    "intro": "Axiom combines the existing React workspace, a bounded agent runtime and a permission-gated Windows desktop bridge, with optional local text inference.",
+    "kind": "feature",
+    "visual": "agent",
+    "sections": [
+      [
+        "Workspace and runtime",
+        "The application stores local notes and task history and runs a step-by-step tool loop. Streaming model outputs and tool responses are evaluated within bounded execution."
+      ],
+      [
+        "Desktop bridge",
+        "A temporary native session can observe accessible foreground app controls. The worker uses fresh observations, explicit approval and Stop; it does not replay uncertain actions automatically."
+      ],
+      [
+        "Model layer",
+        "Hosted model providers can support configured tool use. The optional pinned llama.cpp local text path is separate and does not claim autonomous control or continuous vision."
+      ]
+    ],
+    "links": [
+      [
+        "Developer documentation",
+        "/developers"
+      ],
+      [
+        "Verified checks",
+        "/benchmarks"
+      ],
+      [
+        "Security and privacy",
+        "/privacy"
+      ]
+    ]
   }
 ];
 export const repo="https://github.com/Vidzzzzz17/Kernel-Axiom";

@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/features/local-model")({head:()=>({meta:[{title:"Local model · Kernel Axiom"},{name:"description",content:"The Windows release candidate includes an optional local text runtime. After a verified one-time model download, basic text generation can run on the device."},{property:"og:title",content:"Local model · Kernel Axiom"},{property:"og:description",content:"The Windows release candidate includes an optional local text runtime. After a verified one-time model download, basic text generation can run on the device."}]}),component:()=> <DetailPage pageKey="local-model" />});

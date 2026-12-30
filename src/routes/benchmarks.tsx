@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/benchmarks")({head:()=>({meta:[{title:"Benchmarks · Kernel Axiom"},{name:"description",content:"The exact release checks and engineering timing observations that informed this candidate. No cross-product rankings or unverified benchmark scores."},{property:"og:title",content:"Benchmarks · Kernel Axiom"},{property:"og:description",content:"The exact release checks and engineering timing observations that informed this candidate. No cross-product rankings or unverified benchmark scores."}]}),component:()=> <DetailPage pageKey="benchmarks" />});
