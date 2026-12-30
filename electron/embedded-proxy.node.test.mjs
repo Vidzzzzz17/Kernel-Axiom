@@ -24,3 +24,16 @@ test("no downloads or fallback on ordinary chat",async()=>{
   const args=buildLaunchArgs("model",5678,"private-token",4);
   assert.equal(args[args.indexOf("--host")+1],"127.0.0.1");
 });
+
+test("candidate profile is fixed, separate and not the default text runtime",()=>{
+  const baseline=new EmbeddedEngine("root",{platform:"win32",arch:"x64"});
+  const candidate=new EmbeddedEngine("root",{platform:"win32",arch:"x64",profile:"agent-preview"});
+  assert.notEqual(baseline.root,candidate.root);
+  assert.equal(baseline.modelId,EMBEDDED_MODEL);
+  assert.equal(candidate.modelId,"qwen3-4b-q4_k_m");
+  assert.throws(()=>new EmbeddedEngine("root",{profile:"arbitrary"}));
+  const normal=buildLaunchArgs("model",1,"key",4);
+  const agent=buildLaunchArgs("model",1,"key",4,"agent-preview");
+  assert(!normal.includes("--jinja"));assert(agent.includes("--jinja"));
+  assert.equal(agent[agent.indexOf("--host")+1],"127.0.0.1");
+});

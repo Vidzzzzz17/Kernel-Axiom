@@ -10,9 +10,14 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 export const EMBEDDED_MODEL = "qwen2.5-coder-1.5b-instruct-q4_k_m";
+export const EMBEDDED_AGENT_MODEL = "qwen3-4b-q4_k_m";
 export const ASSETS = Object.freeze([
   Object.freeze({ name: "llama-b13435-bin-win-cpu-x64.zip", url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-win-cpu-x64.zip", sha256: "370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c", maxSize: 512 * 1024 ** 2 }),
   Object.freeze({ name: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", url: "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", sha256: "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046", maxSize: 1_300_000_000 }),
+]);
+const AGENT_ASSETS = Object.freeze([
+  ASSETS[0],
+  Object.freeze({ name: "Qwen3-4B-Q4_K_M.gguf", url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf", sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", maxSize: 2_800_000_000 }),
 ]);
 
 export function isDownloadHost(raw) {
@@ -62,10 +67,11 @@ export async function downloadVerified(asset, destination, { fetchImpl = fetch, 
   } finally { await fsp.unlink(tmp).catch(() => {}); }
 }
 
-export function buildLaunchArgs(modelPath, port, key, threads) {
+export function buildLaunchArgs(modelPath, port, key, threads, profile = "text") {
+  if (profile !== "text" && profile !== "agent-preview") throw new Error("Unknown embedded model profile.");
   return ["--model", modelPath, "--host", "127.0.0.1", "--port", String(port), "--api-key", key,
-    "--alias", EMBEDDED_MODEL, "--ctx-size", "8192", "--parallel", "1", "--threads", String(threads),
-    "--n-gpu-layers", "0", "--no-webui"];
+    "--alias", profile === "agent-preview" ? EMBEDDED_AGENT_MODEL : EMBEDDED_MODEL, "--ctx-size", "8192", "--parallel", "1", "--threads", String(threads),
+    "--n-gpu-layers", "0", "--no-webui", ...(profile === "agent-preview" ? ["--jinja"] : [])];
 }
 function portOnLoopback() {
   return new Promise((resolve, reject) => {
@@ -100,8 +106,11 @@ async function findRuntime(dir) {
 }
 
 export class EmbeddedEngine {
-  constructor(base, { platform = process.platform, arch = process.arch, fetchImpl = fetch } = {}) {
-    this.root = path.join(base, "Substrate", "LocalModel", "qwen-coder-v1");
+  constructor(base, { platform = process.platform, arch = process.arch, fetchImpl = fetch, profile = "text" } = {}) {
+    if (profile !== "text" && profile !== "agent-preview") throw new Error("Unknown embedded model profile.");
+    this.profile = profile; this.assets = profile === "agent-preview" ? AGENT_ASSETS : ASSETS;
+    this.modelId = profile === "agent-preview" ? EMBEDDED_AGENT_MODEL : EMBEDDED_MODEL;
+    this.root = path.join(base, "Substrate", "LocalModel", profile === "agent-preview" ? "qwen3-agent-preview-v1" : "qwen-coder-v1");
     this.platform = platform; this.arch = arch; this.fetchImpl = fetchImpl;
     this.installing = null; this.starting = null; this.process = null; this.runtime = null;
     this.session = null; this.controller = null; this.generation = 0;
@@ -109,7 +118,7 @@ export class EmbeddedEngine {
   get supported() { return this.platform === "win32" && this.arch === "x64"; }
   assetPath(asset) { return path.join(this.root, asset.name); }
   async status() {
-    const downloaded = this.supported && (await Promise.all(ASSETS.map(async a => {
+    const downloaded = this.supported && (await Promise.all(this.assets.map(async a => {
       const s = await fsp.lstat(this.assetPath(a)).catch(() => null);
       return !!s?.isFile() && !s.isSymbolicLink() && s.size > 0 && s.size <= a.maxSize;
     }))).every(Boolean);
@@ -127,7 +136,7 @@ export class EmbeddedEngine {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30 * 60_000)]);
     const work = (async () => {
       await this.ensureCache();
-      for (const asset of ASSETS) {
+      for (const asset of this.assets) {
         const file = this.assetPath(asset);
         let existing = null;
         try { existing = await hashFile(file, asset.maxSize, signal); } catch (error) { if (error.code !== "ENOENT") throw error; }
@@ -153,7 +162,7 @@ export class EmbeddedEngine {
       const signal = AbortSignal.timeout(120_000);
       if (!(await this.status()).downloaded) throw new Error("Download the built-in model in Settings first.");
       await this.ensureCache();
-      for (const asset of ASSETS) {
+      for (const asset of this.assets) {
         if (await hashFile(this.assetPath(asset), asset.maxSize, signal) !== asset.sha256) throw new Error("Local model or runtime failed SHA-256 verification.");
       }
       if (generation !== this.generation) throw new Error("Local model startup cancelled.");
@@ -161,13 +170,13 @@ export class EmbeddedEngine {
       let child;
       try {
         const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
-        await runProcess(tar, ["-xf", this.assetPath(ASSETS[0]), "-C", dir], dir, signal);
+        await runProcess(tar, ["-xf", this.assetPath(this.assets[0]), "-C", dir], dir, signal);
         const exec = await findRuntime(dir);
         if (generation !== this.generation) throw new Error("Local model startup cancelled.");
         const port = await portOnLoopback(), key = randomBytes(32).toString("hex");
         if (generation !== this.generation) throw new Error("Local model startup cancelled.");
         const origin = "http://127.0.0.1:" + port;
-        child = spawn(exec, buildLaunchArgs(this.assetPath(ASSETS[1]), port, key, Math.max(1, Math.min(os.availableParallelism() - 1, 8))), {
+        child = spawn(exec, buildLaunchArgs(this.assetPath(this.assets[1]), port, key, Math.max(1, Math.min(os.availableParallelism() - 1, 8)), this.profile), {
           cwd: path.dirname(exec), env: cleanEnvironment(), shell: false, windowsHide: true, stdio: "ignore",
         });
         this.process = child;
@@ -182,7 +191,7 @@ export class EmbeddedEngine {
           try {
             const auth = { Authorization: "Bearer " + key };
             const res = await this.fetchImpl(origin + "/v1/models", { headers: auth, redirect: "error", signal: AbortSignal.timeout(1500) });
-            if (res.ok && (await res.json()).data?.some(m => m.id === EMBEDDED_MODEL)) {
+            if (res.ok && (await res.json()).data?.some(m => m.id === this.modelId)) {
               const denied = await this.fetchImpl(origin + "/v1/models", { redirect: "error", signal: AbortSignal.timeout(1500) });
               await denied.body?.cancel();
               if (denied.status === 401 && !failed && generation === this.generation) { this.session = { origin, key }; return this.session; }
@@ -208,7 +217,7 @@ export class EmbeddedEngine {
     const res = await this.fetchImpl(session.origin + "/v1/chat/completions", {
       method: "POST", redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000),
       headers: { Authorization: "Bearer " + session.key, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: EMBEDDED_MODEL, stream: false, temperature: 0.1, max_tokens: maxTokens,
+      body: JSON.stringify({ model: this.modelId, stream: false, temperature: 0.1, max_tokens: maxTokens,
         messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
         ...(json ? { response_format: { type: "json_object" } } : {}) }),
     });
