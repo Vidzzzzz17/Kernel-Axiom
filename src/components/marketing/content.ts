@@ -1,4 +1,4 @@
-export type MarketingPage = { key: string; path: string; title:string; label:string; intro:string; kind:string; visual:string; sections:string[][]; links:string[][] };
+export type MarketingPage = { key: string; path: string; title:string; label:string; intro:string; kind:string; visual:string; sections:[string,string][]; links:[string,string][] };
 export const pages:MarketingPage[]=[
   {
     "key": "browser-agent",

@@ -2,6 +2,8 @@ name: Desktop checks
 on:
   pull_request:
   workflow_dispatch:
+  push:
+    branches: ["fix/repository-ci"]
 permissions:
   contents: read
 jobs:
@@ -33,6 +35,12 @@ jobs:
         env:
           KERNEL_ELECTRON: "1"
           VITE_KERNEL_REMOTE_URL: https://kernel-axiom.vercel.app
+      - name: Capture router-generated source for review
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $data = [System.IO.File]::ReadAllBytes((Resolve-Path src/routeTree.gen.ts))
+          Write-Output ('ROUTE_TREE_BASE64=' + [Convert]::ToBase64String($data))
       - name: Package Windows app
         id: package
         if: ${{ !cancelled() && steps.compile.outcome == 'success' && steps.build.outcome == 'success' }}
