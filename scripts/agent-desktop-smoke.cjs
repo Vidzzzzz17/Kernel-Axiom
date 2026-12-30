@@ -144,6 +144,8 @@ async function traceState(page){
    assert.equal(requests,callsAtStop);
    assert.equal(stoppedBeforeVerification,false);
    assert.equal(routeErrors.length,0);
+   // Re-enable only after the previous fixed native worker actually closes.
+   await page.waitForFunction(async()=>!(await window.kernel.computer.status()).busy);
    // Re-enable solely to read the disposable fixture and verify the text was not entered.
    overlay=await enable();
    const snapshot=await page.evaluate(id=>window.kernel.computer.execute({action:"inspect",windowId:id}),windowId);

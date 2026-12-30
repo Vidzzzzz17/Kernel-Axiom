@@ -1,12 +1,11 @@
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding
-$request = [Console]::In.ReadToEnd() | ConvertFrom-Json
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
 # Load the exact same input helper, compiled once at build time.
-# Every action still runs in a separate bounded PowerShell process.
+# Reuse this isolated worker for sequential requests in one enabled session.
 $helper = Join-Path $PSScriptRoot 'AxiomInput.dll'
 if (!(Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Axiom input helper is missing. Repair or reinstall Axiom.' }
 Add-Type -Path $helper
@@ -49,6 +48,7 @@ function Get-Target([IntPtr]$handle) {
   $rect = [AxiomInput]::Bounds($handle)
   return @{ windowId=$handle.ToInt64().ToString(); processId=$processId; title=$element.Current.Name; left=$rect.Left; top=$rect.Top; right=$rect.Right; bottom=$rect.Bottom }
 }
+function Invoke-ComputerRequest($request) {
 if ($request.action -eq 'inspect') {
   $windows = @([AxiomInput]::Windows() | Where-Object { [AxiomInput]::ProcessId($_) -ne $request.ownPid } | Select-Object -First 60 | ForEach-Object {
     $windowProcessId = [AxiomInput]::ProcessId($_)
@@ -57,7 +57,7 @@ if ($request.action -eq 'inspect') {
   $handle = if ($request.windowId) { [IntPtr][long]$request.windowId } else { [AxiomInput]::GetForegroundWindow() }
   if ($handle -eq [IntPtr]::Zero -or [AxiomInput]::ProcessId($handle) -eq $request.ownPid) {
     @{ windows=$windows; note='Choose a windowId from this list and inspect it.' } | ConvertTo-Json -Depth 6 -Compress
-    exit
+    return
   }
   if ([AxiomInput]::IsIconic($handle)) { throw 'The target is minimized. Restore it before inspection.' }
   $target = Get-Target $handle
@@ -137,7 +137,7 @@ if ($request.action -eq 'inspect') {
     $stream.Dispose(); $encoderParams.Dispose(); $scaled.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
   }
   $inspection | ConvertTo-Json -Depth 7 -Compress
-  exit
+  return
 }
 $expected = $request.target
 if (!$expected) { throw 'A fresh observation is required.' }
@@ -185,3 +185,23 @@ switch ($request.action) {
   default { throw 'Unsupported action.' }
 }
 @{ ok=$true; action=$request.action; note='Input sent. Inspect the target again to verify the result.' } | ConvertTo-Json -Compress
+
+}
+# One JSON request per line; no executable source, background work, or queued input.
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $id = $null
+  try {
+    if ($line.Length -gt 16000) { throw 'Oversized native request.' }
+    $envelope = $line | ConvertFrom-Json
+    $id = $envelope.id
+    if ($id -notmatch '^[a-f0-9-]{36}$' -or !$envelope.request) { throw 'Invalid native request.' }
+    $payload = Invoke-ComputerRequest $envelope.request
+    if ($payload -isnot [string]) { throw 'Invalid native result.' }
+    [Console]::WriteLine((@{id=$id; payload=$payload} | ConvertTo-Json -Compress))
+  } catch {
+    [Console]::WriteLine((@{id=$id; error=$_.Exception.Message} | ConvertTo-Json -Compress))
+    break
+  } finally {
+    $line = $null; $envelope = $null; $payload = $null
+  }
+}
