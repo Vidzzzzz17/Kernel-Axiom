@@ -15,7 +15,7 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 | Boundary | Current control | Limitation |
 | --- | --- | --- |
 | Renderer → Electron main | Context isolation, sandboxed renderer, narrow preload API, IPC sender/frame/URL checks | Review every newly exposed IPC method |
-| Agent → risky tool | Approval callback before risky tools | Approval text must accurately describe the action |
+| Agent → local process execution | Native Electron confirmation in the trusted main process; sender/frame/URL validation; bounded command/code size | Commands still run with the current OS account permissions; the workspace is not a sandbox |
 | Computer action → target app | Short-lived one-use observation, target validation, stop generation | Delivered input may not be reversible |
 | File API → workspace | Resolved path and real-path checks | Applies to file APIs, not arbitrary shell commands |
 | App → provider | User-selected provider and server-side gateway routing | Prompts and approved visible text leave the device |
@@ -23,6 +23,8 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Current safeguards
 
+- Local shell/code execution requires a native main-process confirmation for each invocation; renderer-side approval alone is not treated as the security boundary.
+- Active local child processes are terminated when the desktop app exits, subject to OS process-tree termination behavior.
 - Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
 - Observations expire after two minutes and are consumed by one action.
@@ -35,13 +37,20 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 
 ## Known gaps and limitations
 
-### Command execution is not sandboxed
+### Windows command execution uses AppContainer isolation
 
-The workspace is only the starting directory for shell commands. A command may access files and resources outside the selected workspace with the permissions of the application user. Approval does not make a command safe. Do not run untrusted commands. A true isolation boundary (for example, a restricted OS account or disposable VM/container with enforced filesystem and network policy) is required before describing this capability as sandboxed.
+On Windows, every approved shell/code invocation now uses a native launcher that creates a unique AppContainer profile with no declared capabilities. The target is created with `CreateProcessW` and `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES`, starts suspended, and is assigned to a Job Object before it resumes. The Job Object kills the process tree when closed, limits the tree to 64 processes, applies a 1 GiB per-process and 2 GiB aggregate memory ceiling, and is bounded by the execution timeout. The helper also watches the Electron main-process handle so an unexpected app exit terminates the job.
 
-### Computer interaction is not visually grounded
+Each invocation receives a disposable copy of the selected workspace. Staging refuses symbolic links, reparse points, and special filesystem entries, and is limited to 1 GiB and 100,000 entries. The AppContainer SID receives access to the staged tree and read/execute access to the target executable's runtime directory when required. Temporary, user-profile, and application-data environment paths are redirected into the stage. No network capabilities are granted. Missing helpers, ACL failures, and process-creation failures stop execution rather than falling back to unrestricted spawning.
 
-The current Windows helper uses accessibility information, not continuous screenshot/video understanding. Apps that expose incomplete or misleading accessibility data may be difficult to operate. User approval and post-action inspection reduce risk but do not eliminate mistakes.
+After execution, changed and newly created regular files are copied back only when their original versions have not changed concurrently. Conflicts are skipped and reported; deletions are not propagated. The staged tree is removed after completion. Each invocation has its own AppContainer identity to prevent one task from accessing another task's staging area.
+
+AppContainer is an OS-enforced process boundary, not a virtual machine. The target can still access Windows resources that the OS already exposes to AppContainer processes and the read-only runtime files required to launch it. It is not a defense against Windows kernel vulnerabilities or malicious privileged software. The current policy does not grant network access; tasks requiring network access or files outside the selected workspace are expected to fail. Non-Windows development execution still uses the unrestricted development fallback and must not be described as sandboxed. The current Job Object does not impose a CPU-rate quota.
+
+Windows CI exercises staged workspace writes, denial of reads outside the workspace, denial of loopback network access, timeout, and process-tree cancellation. Do not treat the feature as release-verified until those Windows checks and the packaged-app checks pass.
+### Visual inspection is one-shot, not continuous
+
+Windows PC control can capture a compressed screenshot of one selected app window after a separate user approval. Accessibility-exposed password controls are obscured, but other visible sensitive information may remain in the image and is sent to the selected model. Visual clicks use screenshot-relative coordinates, are bounds-checked, and trigger a fresh native capture whose local image fingerprint must match the observed frame. This freshness check reduces stale-target errors but does not prove the model selected the semantically correct target. The product does not provide continuous screen video or a live desktop stream. User approval and post-action inspection reduce risk but do not eliminate mistakes. While PC control is enabled, a separate always-on-top panel provides an independent stop control and a bounded text-steering channel. Hiding the panel does not disable PC control; the Stop button or emergency shortcut does. Voice recognition is opt-in and may be processed by the browser speech service.
 
 ### Provider data leaves the device
 
@@ -64,4 +73,4 @@ The current app is a single-user desktop application, not a controller for isola
 
 ## Safe testing
 
-Use disposable test accounts, test files, and non-sensitive applications. Do not test against another person's computer or data without their explicit permission. Never include API keys, private content, or personal information in test fixtures or issue reports.
+Use disposable test accounts, test files, and non-sensitive applications. Do not test against another person’s computer or data without their explicit permission. Never include API keys, private content, or personal information in test fixtures or issue reports.

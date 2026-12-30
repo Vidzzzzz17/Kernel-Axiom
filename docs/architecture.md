@@ -23,6 +23,8 @@ React UI
 ### Main boundaries
 
 - **UI and orchestration:** agent work enters through `runAgent()`. The UI supplies cancellation, approval callbacks, and user steering.
+- **Task scheduler:** tool-based runs validate one bounded dependency-aware plan, then assign one eligible subtask at a time. Tools are gated to the active subtask; completion requires a result summary and verification note. Failed prerequisites block descendants, while independent tasks may continue.
+- **Task journal:** Electron stores bounded plan and subtask lifecycle metadata in an append-only local journal. It excludes prompts and generated response bodies. Startup can flag an interrupted run for review, but it never replays or automatically resumes side effects.
 - **Model providers:** `modelClient.ts` handles the provider protocol. Provider settings remain swappable; hosted gateway credentials stay server-side.
 - **Local data:** Dexie stores tasks, messages, memory notes, and settings in IndexedDB.
 - **Secrets:** the bridge uses Electron `safeStorage` on desktop and memory-only storage in a regular browser session.
@@ -32,9 +34,9 @@ React UI
 
 ## Current computer interaction
 
-The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. The agent reinspects after actions to check outcomes.
+The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. When accessibility is insufficient, it can capture one selected app window after separate approval and send that screenshot to an image-capable configured model. Visual clicks are mapped from screenshot coordinates, bounds-checked, and rejected if a fresh native capture no longer matches the observed image fingerprint. The agent reinspects after actions to check outcomes.
 
-This is not a continuous screen-video pipeline, visual grounding model, or multi-machine runtime. Some apps do not expose usable accessibility information.
+This is a bounded one-shot visual inspection path, not a continuous screen-video pipeline, live desktop stream, multi-agent runtime, or multi-machine controller. A separate always-on-top Windows control panel remains visible while PC control is enabled and can send text steering to the active run or stop PC control. Voice and in-app text steering are also available, but do not create a continuous screen feed. Some apps do not expose usable accessibility information; image-capable model support varies by provider.
 
 ## Target architecture
 

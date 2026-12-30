@@ -42,19 +42,19 @@ export function ComputerSetup({ settings, onClose, onStatus }: { settings: Setti
       <div className="space-y-6 p-5 sm:p-6">
         <section className="rounded-2xl border border-border p-4">
           <h3 className="mb-4 flex items-center gap-2 text-lg"><Monitor className="size-5" /> PC control <span className="ml-auto rounded-full bg-secondary px-3 py-1 text-xs">{enabled ? "Enabled" : "Off"}</span></h3>
-          <p className="text-sm text-muted-foreground">Inspect visible app controls, click, type, scroll and use keyboard shortcuts. Every action asks first. App text is shared with your selected model only after approval.</p>
+          <p className="text-sm text-muted-foreground">Inspect visible app controls, click, type, scroll and use keyboard shortcuts. Every action asks first. When enabled, a small always-on-top control panel stays visible above other apps so you can steer the active task or stop PC control. Optional screenshot inspection sends a one-time image to your selected model only after separate approval. Password controls exposed by Windows accessibility are obscured; other visible sensitive information may remain.</p>
           {!desktop ? <p className="mt-3 text-sm">PC control requires the Windows desktop app. <a className="underline" href="https://github.com/Vidzzzzz17/Kernel-Axiom/releases" target="_blank" rel="noreferrer">Windows releases</a></p> : !supported ? <p className="mt-3 text-sm">PC control is available on Windows only.</p> : (
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <KButton variant="primary" disabled={busy || (!enabled && settings.provider === "demo")} onClick={toggle}>{enabled ? "Disable PC control" : "Enable PC control"}</KButton>
+              <KButton variant="primary" disabled={busy || (!enabled && (settings.provider === "demo" || settings.provider === "embedded"))} onClick={toggle}>{enabled ? "Disable PC control" : "Enable PC control"}</KButton>
               <span className="text-xs text-muted-foreground">Emergency stop: <kbd>Ctrl + Alt + Esc</kbd></span>
             </div>
           )}
-          {settings.provider === "demo" && <p className="mt-3 text-sm">Save a real model below before enabling PC control.</p>}
+          {(settings.provider === "demo" || settings.provider === "embedded") && <p className="mt-3 text-sm">Choose and test a tool-capable model before enabling PC control. Built-in local text cannot control your PC.</p>}
           <p className="mt-3 flex gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0" /> Access resets when Axiom closes or reloads. Password fields and elevated apps need your input.</p>
         </section>
         {desktop && <section className="rounded-2xl border border-border p-4">
           <h3 className="flex items-center gap-2 text-lg"><FolderOpen className="size-5" /> Workspace folder</h3>
-          <p className="my-3 break-all text-sm text-muted-foreground">{folder ?? "Choose where Axiom reads and writes files. Commands start here; they are not sandboxed to this folder."}</p>
+          <p className="my-3 break-all text-sm text-muted-foreground">{folder ?? "Choose where Axiom reads and writes files. Approved commands run in an isolated Windows workspace when the native sandbox is available."}</p>
           <KButton onClick={async () => { try { setFolder(await window.kernel!.workspace!.choose()); } catch (e) { setError((e as Error).message); } }}>Choose folder</KButton>
         </section>}
         <section><h3 className="mb-4 text-lg">AI model</h3><ProviderForm settings={settings} onSave={saveSettings} /></section>

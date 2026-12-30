@@ -11,7 +11,7 @@ import { IconButton, KButton, spring } from "./ui";
 
 type Tab = "Model" | "Memory" | "Data" | "Orb";
 
-export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { settings: Settings; onClose: () => void; initialTab?: Tab }) {
+export function SettingsPanel({ settings, onClose, initialTab = "Model", busy = false }: { settings: Settings; onClose: () => void; initialTab?: Tab; busy?: boolean }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [msg, setMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -95,14 +95,17 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
               <p className="text-sm text-muted-foreground">
                 Everything lives on this device. Export a JSON backup of tasks, chats, memory and settings, or restore one.
               </p>
+              {busy && <p role="status" className="text-xs text-muted-foreground">Stop the active task and wait for it to finish before importing or deleting history.</p>}
               <div className="flex flex-wrap gap-2">
                 <KButton variant="primary" onClick={doExport}>
                   Export data
                 </KButton>
-                <KButton onClick={() => fileRef.current?.click()}>Import data</KButton>
+                <KButton disabled={busy} onClick={() => fileRef.current?.click()}>Import data</KButton>
                 <KButton
                   variant="ghost"
+                  disabled={busy}
                   onClick={async () => {
+                    if (busy) return;
                     if (!confirm("Delete all chats? Notes and memory are kept. This can't be undone.")) return;
                     await deleteAllChats();
                     setMsg("All chats deleted.");
@@ -117,7 +120,7 @@ export function SettingsPanel({ settings, onClose, initialTab = "Model" }: { set
                   className="hidden"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (!f) return;
+                    if (!f || busy) return;
                     try {
                       await importAll(JSON.parse(await f.text()));
                       setMsg("Imported.");
