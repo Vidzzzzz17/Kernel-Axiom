@@ -34,4 +34,4 @@ This is a maintainer-led project and does not currently promise a response or re
 
 ## Known limitations
 
-The project is experimental. In particular, shell commands are not sandboxed: selecting a workspace sets the command's working directory but does not restrict operating-system access. Do not treat this as a security boundary. Computer interaction is Windows-only and approval-gated; it is not a guarantee that every downstream application action can be reversed.
+The project is experimental. Approved Windows command execution uses an AppContainer and disposable staged workspace with no declared network capabilities; it is not a VM or a defense against OS-level exploits. Selecting a workspace alone is not a security boundary. Non-Windows development fallback is unrestricted and not suitable for untrusted commands. See [security model](docs/security.md). The unsigned release candidate is for owner testing only; automatic updates are disabled. Computer interaction is Windows-only and approval-gated; it is not a guarantee that every downstream application action can be reversed.

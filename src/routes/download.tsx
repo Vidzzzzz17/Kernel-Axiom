@@ -6,10 +6,7 @@ import { Backdrop } from "@/components/kernel/Backdrop";
 import kernelLogo from "@/assets/kernel-logo.png";
 import { KButton, spring } from "@/components/kernel/ui";
 
-import windowsBuild from "@/assets/downloads/KernelAxiom-Setup-x64.exe.asset.json";
-
-const WINDOWS_URL = windowsBuild.url;
-const WINDOWS_SIZE_MB = Math.round(windowsBuild.size / 1_000_000);
+const WINDOWS_RELEASES = "https://github.com/Vidzzzzz17/Kernel-Axiom/releases";
 
 export const Route = createFileRoute("/download")({
   head: () => ({
@@ -45,13 +42,13 @@ function DownloadPage() {
       icon: Monitor,
       label: "Windows",
       title: "Desktop app",
-      body: "Free GPT-OSS chat, files, commands and approved Windows app control. Includes the latest notes, prompts and reply downloads.",
+      body: "Optional free local text model, files and approval-gated Windows app control with a configured tool-capable model.",
       action: (
-        <a href={WINDOWS_URL} download="KernelAxiom-Setup-x64.exe" className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85">
-          Download for Windows ({WINDOWS_SIZE_MB} MB)
+        <a href={WINDOWS_RELEASES} className="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm text-primary-foreground hover:bg-primary/85">
+          View Windows releases
         </a>
       ),
-      note: "Windows 10 and 11, 64-bit. Open the setup file to install. No administrator access needed. Free chat needs internet; the free service may be busy. This installer is unsigned and Windows may warn you. Installation and PC control have not been tested on a real Windows computer.",
+      note: "Windows 10/11 x64 target. The current release candidate is an unsigned test preview, not a stable public download. Check the release notes and SHA-256 before installing. Local text requires a one-time verified download (~1.12 GB); Windows will warn about unsigned builds. Physical device testing is still required.",
     },
     {
       icon: Smartphone,

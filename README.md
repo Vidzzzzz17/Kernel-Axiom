@@ -4,21 +4,22 @@
 
 Kernel Axiom brings model-powered chat, a personal workspace, and approval-gated Windows computer interaction into one desktop application. It is designed around a simple principle: the user stays in control of their data and every consequential computer action.
 
-> **Project status:** Experimental, Windows-first desktop software. Computer interaction and user-invoked code execution can affect real files and applications. Review every approval request and keep backups of important data.
+> **Project status:** Windows-first release candidate (0.2.0-rc.1). The build is an unsigned, owner-test prerelease, not a stable public release. Computer interaction and user-invoked code execution can affect real files and applications. Review every approval request and keep backups of important data.
 
 ## What it does today
 
 - **Local-first conversations and notes.** Chats, tasks, memory notes, and settings are stored in the browser's IndexedDB database through Dexie.
-- **Bring your own model.** Select from supported providers and compatible endpoints. Provider requests are sent to the provider you configure.
+- **Local text or bring your own model.** Windows x64 offers an optional verified Qwen2.5-Coder 1.5B download (~1.12 GB) that runs without an API key or Ollama. It is text-only; agent tasks require a separately configured tool-capable model.
 - **Desktop credential handling.** On Electron, API keys are protected with Electron `safeStorage`; in a normal browser session, keys are held in memory only.
 - **Windows computer interaction.** The desktop app can inspect Windows accessibility information and, with approval, click, type text, use keyboard shortcuts, and scroll.
-- **Workspace tools.** Choose a folder for file operations. File APIs validate paths against that workspace; agent-invoked JavaScript, Python, and shell execution are disabled until the native Windows isolation runtime is implemented and validated.
+- **Workspace tools.** Choose a folder for file operations. File APIs validate paths against that workspace; approved supported commands can run on Windows with the native AppContainer launcher. The staged workspace is bounded, network access is denied, and changes are copied back only on successful completion.
 - **User-controlled actions.** Risky agent tools request approval before execution. Computer observations expire and are consumed by one action; stopping the session revokes access.
+- **Offline voice commands.** Explicit listening with Windows English speech recognition; input detaches between utterances. Voice cannot approve computer or file actions.
 - **Bounded task recovery.** Multi-step plans have ordered progress and capped retries. Interrupted, stopped, or failed conversations can be explicitly continued after reviewing recorded progress; unresolved side effects stay locked while read-only inspection remains available.
 
 ## What it is not yet
 
-Kernel Axiom is not yet a continuous live-video computer agent, a multi-agent research framework, or a cross-platform computer-control runtime. Visual inspection is a one-shot, approval-gated selected-window capability on Windows. macOS support and isolated code execution are future work, not current capabilities.
+Kernel Axiom is not yet a continuous live-video computer agent, a multi-agent research framework, or a cross-platform computer-control runtime. Visual inspection is a one-shot, approval-gated selected-window capability on Windows. macOS native PC control, continuous vision, and reliable embedded local agent tool calling are not current capabilities.
 
 The project takes inspiration from research into computer-use agents and real-time desktop assistance, including NVIDIA NOCA and OpenAI Skydive. Kernel Axiom is an independent project and is not affiliated with or endorsed by either organization.
 
@@ -26,7 +27,11 @@ The project takes inspiration from research into computer-use agents and real-ti
 
 The agent validates bounded plans before tool execution and requires a fresh desktop inspection after each successful computer action. Optional visual inspection captures one selected window after approval; visual clicks name their target, disclose model-reported confidence, and are rejected if the window changed after capture. These controls improve task discipline but do not establish full visual understanding or guarantee task success. See [the architecture](docs/architecture.md), [security model](docs/security.md), and [roadmap](docs/roadmap.md) for the current design and planned work.
 
-## Quick start
+## Windows release candidate
+
+See [release notes and installation requirements](docs/RELEASE-CANDIDATE.md). Obtain the exact installer and SHA-256 checksum from a verified GitHub release. Until a draft is deliberately published, it is available only to authorized maintainers. This unsigned preview does not check for or install automatic updates.
+
+## Developer quick start
 
 ### Requirements
 
@@ -50,11 +55,11 @@ bun run electron:dev
 Complete onboarding, then open **PC setup** in the top bar:
 
 1. Choose a model and enter an API key if required. **Test connection** sends a small model request and checks tool calling without executing an action.
-2. Choose a workspace folder for file operations. Code execution is currently disabled.
+2. Choose a workspace folder for file operations. Native code execution requires explicit separate approval and the Windows isolation helper.
 3. Select **Enable PC control** and accept the native session permission dialog.
 4. Open Notepad and try: “Inspect Notepad and type Hello from Axiom.” Review and approve each proposed action.
 
-The free model and Kernel AI require a working hosted backend and available provider quota; they are not bundled offline models. For local inference, select Ollama and an installed tool-capable model. Configure Ollama origins for `app://kernel` and `http://localhost:8080`. OpenAI-compatible endpoints can also be configured. Demo mode cannot enable PC control.
+Legacy hosted free models and Kernel AI require a working backend and available provider quota. For offline text, select Built-in local text and approve the one-time verified download; no Ollama required. For agent tasks, use a configured reliable tool-capable provider or Ollama model. Configure Ollama origins for `app://kernel` and `http://localhost:8080`. OpenAI-compatible endpoints can also be configured. Demo mode cannot enable PC control.
 
 ## Computer interaction and safety
 
@@ -65,7 +70,7 @@ The free model and Kernel AI require a working hosted backend and available prov
 - **Stop PC**, the tray menu, or **Ctrl+Alt+Escape** revoke computer access and terminate the automation helper. Input already delivered to another application cannot be undone.
 - Observations expire after two minutes and authorize one action. The native helper validates the target window, bounds, and foreground focus.
 - Workspace file APIs reject paths that resolve outside the selected folder, including through links.
-- **Shell execution is disabled:** Axiom no longer exposes arbitrary shell commands to the agent. It will remain disabled until an OS-enforced isolated execution runtime is implemented and tested. The current workspace folder is not a security boundary for code execution.
+- **Command execution:** Windows commands require a separate native confirmation and a verified AppContainer launcher, which uses a disposable workspace copy and no declared network capability. This is not a VM, and the folder itself is not a sandbox. Read [the limits](docs/security.md) before use.
 
 Read the [security model and threat boundaries](docs/security.md) before enabling computer interaction.
 

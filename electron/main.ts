@@ -1,5 +1,4 @@
 import { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, net, protocol, safeStorage, shell, dialog, screen } from "electron";
-import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -223,7 +222,8 @@ app.whenReady().then(() => {
   });
 
   globalShortcut.register("Control+Alt+Escape", () => { stopComputer(); showWindow(); });
-  if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
+  // Unsigned release candidates are installed manually. A separately reviewed,
+  // signed update channel must precede enabling automatic updates.
 });
 
 app.on("before-quit", () => { quitting = true; embedded.stop(); if (win && !win.isDestroyed()) revokeTaskScopes(win.webContents.id); stopComputer(); stopAllWorkspaceProcesses(); });

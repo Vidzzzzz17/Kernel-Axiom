@@ -6,12 +6,14 @@ const { spawn } = require('node:child_process');
 
 (async () => {
   const app = await electron.launch({
-    executablePath: path.resolve('release/win-unpacked/Kernel Axiom.exe'),
+    executablePath: path.resolve(process.env.AXIOM_SMOKE_EXE || 'release/win-unpacked/Kernel Axiom.exe'),
+    ...(process.env.AXIOM_SMOKE_PROFILE ? {args:['--user-data-dir='+process.env.AXIOM_SMOKE_PROFILE],env:{...process.env,APPDATA:process.env.AXIOM_SMOKE_PROFILE,LOCALAPPDATA:process.env.AXIOM_SMOKE_PROFILE}} : {}),
     timeout: 60000,
   });
   let page;
   let fixture;
   try {
+    if(process.env.AXIOM_EXPECT_VERSION && await app.evaluate(({app})=>app.getVersion()) !== process.env.AXIOM_EXPECT_VERSION) throw Error('Installed app version mismatch');
     page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     const errors = [];

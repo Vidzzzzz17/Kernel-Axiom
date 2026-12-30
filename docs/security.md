@@ -15,9 +15,9 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 | Boundary | Current control | Limitation |
 | --- | --- | --- |
 | Renderer → Electron main | Context isolation, sandboxed renderer, narrow preload API, IPC sender/frame/URL checks | Review every newly exposed IPC method |
-| Agent → local process execution | Native Electron confirmation in the trusted main process; sender/frame/URL validation; bounded command/code size | Commands still run with the current OS account permissions; the workspace is not a sandbox |
+| Agent → local process execution | Native Electron confirmation in the trusted main process; sender/frame/URL validation; bounded command/code size | Windows uses AppContainer and a disposable staged copy; non-Windows development fallback is unrestricted |
 | Computer action → target app | Short-lived one-use observation, target validation, stop generation | Delivered input may not be reversible |
-| File API → workspace | Resolved path and real-path checks | Applies to file APIs, not arbitrary shell commands |
+| File API → workspace | Resolved path and real-path checks | File APIs do not themselves sandbox arbitrary commands; the Windows AppContainer launcher provides a separate boundary |
 | App → provider | User-selected provider and server-side gateway routing | Prompts and approved visible text leave the device |
 | Desktop → credentials | Electron safeStorage; browser memory only | OS account/device compromise is outside this protection |
 
@@ -50,11 +50,11 @@ AppContainer is an OS-enforced process boundary, not a virtual machine. The targ
 Windows CI exercises staged workspace writes, denial of reads outside the workspace, denial of loopback network access, timeout, and process-tree cancellation. Do not treat the feature as release-verified until those Windows checks and the packaged-app checks pass.
 ### Visual inspection is one-shot, not continuous
 
-Windows PC control can capture a compressed screenshot of one selected app window after a separate user approval. Accessibility-exposed password controls are obscured, but other visible sensitive information may remain in the image and is sent to the selected model. Visual clicks use screenshot-relative coordinates, are bounds-checked, and trigger a fresh native capture whose local image fingerprint must match the observed frame. This freshness check reduces stale-target errors but does not prove the model selected the semantically correct target. The product does not provide continuous screen video or a live desktop stream. User approval and post-action inspection reduce risk but do not eliminate mistakes. While PC control is enabled, a separate always-on-top panel provides an independent stop control and a bounded text-steering channel. Hiding the panel does not disable PC control; the Stop button or emergency shortcut does. Voice recognition is opt-in and may be processed by the browser speech service.
+Windows PC control can capture a compressed screenshot of one selected app window after a separate user approval. Accessibility-exposed password controls are obscured, but other visible sensitive information may remain in the image and is sent to the selected model. Visual clicks use screenshot-relative coordinates, are bounds-checked, and trigger a fresh native capture whose local image fingerprint must match the observed frame. This freshness check reduces stale-target errors but does not prove the model selected the semantically correct target. The product does not provide continuous screen video or a live desktop stream. User approval and post-action inspection reduce risk but do not eliminate mistakes. While PC control is enabled, a separate always-on-top panel provides an independent stop control and a bounded text-steering channel. Hiding the panel does not disable PC control; the Stop button or emergency shortcut does. Voice recognition is opt-in. Windows local speech detaches its input before returning each result, and idle workers time out; browser speech is an explicit separate option that may transmit audio to its service. Voice cannot approve actions.
 
 ### Provider data leaves the device
 
-Local-first storage does not mean all processing is local. Prompts go to the selected model provider. Approved app inspection can include visible text from other applications. Users should avoid exposing passwords, private messages, financial data, or other sensitive information.
+Local-first storage does not mean all processing is local. Prompts go to the selected model provider, except the built-in text model which runs on loopback with verified local weights and no silent cloud fallback. Approved app inspection can include visible text from other applications. Users should avoid exposing passwords, private messages, financial data, or other sensitive information.
 
 ### No multi-machine isolation
 

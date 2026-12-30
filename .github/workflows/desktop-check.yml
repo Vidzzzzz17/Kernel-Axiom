@@ -1,6 +1,8 @@
 name: Desktop checks
 on:
   pull_request:
+  push:
+    branches: [release/axiom-0.2.0-rc.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,6 +68,23 @@ jobs:
         run: bunx electron-builder --win --x64 --prepackaged release/win-unpacked --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify actual release candidate installation and uninstall
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/axiom-0.2.0-rc.1'
+        timeout-minutes: 8
+        run: ./scripts/verify-windows-release.ps1
+      - name: Record dependency audit for owner review
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/axiom-0.2.0-rc.1'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          bun audit --prod --json > release/PRODUCTION-AUDIT.json
+          $prod = $LASTEXITCODE
+          bun audit --json > release/BUILD-AUDIT.json
+          $all = $LASTEXITCODE
+          @{production_exit_code=$prod; all_dependencies_exit_code=$all; note='Nonzero may mean advisories or unavailable audit; review before any public release.'} | ConvertTo-Json | Set-Content release/AUDIT-STATUS.json
+          Write-Host "Production audit exit: $prod; full audit exit: $all"
+          Copy-Item docs/RELEASE-CANDIDATE.md release/RELEASE-NOTES.md
+          exit 0
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
@@ -76,3 +95,44 @@ jobs:
           name: Kernel-Axiom-Windows
           path: release/*.exe
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/axiom-0.2.0-rc.1'
+        with:
+          name: Axiom-release-candidate
+          path: |
+            release/KernelAxiom-Setup-x64.exe
+            release/SHA256SUMS.txt
+            release/BUILD-PROVENANCE.json
+            release/RELEASE-NOTES.md
+            release/PRODUCTION-AUDIT.json
+            release/BUILD-AUDIT.json
+            release/AUDIT-STATUS.json
+          if-no-files-found: error
+  draft:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/axiom-0.2.0-rc.1'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Axiom-release-candidate
+          path: candidate
+      - name: Verify exact release artifact and prepare draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+          jq -e --arg sha "$GITHUB_SHA" '.source_commit == $sha and .version == "0.2.0-rc.1" and .installed_smoke == "passed" and .uninstaller == "passed"' BUILD-PROVENANCE.json
+          tag=v0.2.0-rc.1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "An existing release uses this version. Refusing to replace its assets."
+            exit 1
+          fi
+          gh release create "$tag" KernelAxiom-Setup-x64.exe SHA256SUMS.txt BUILD-PROVENANCE.json RELEASE-NOTES.md PRODUCTION-AUDIT.json BUILD-AUDIT.json AUDIT-STATUS.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false --title "Kernel Axiom 0.2.0-rc.1 (unsigned Windows candidate)" --notes-file RELEASE-NOTES.md
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url,assets,targetCommitish | tee release-verification.json
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .isPrerelease and .targetCommitish == $sha and (.assets | length == 7)' release-verification.json

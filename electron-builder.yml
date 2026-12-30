@@ -29,6 +29,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  runAfterFinish: false
   shortcutName: Kernel Axiom
   perMachine: false
   artifactName: KernelAxiom-Setup-${arch}.exe
