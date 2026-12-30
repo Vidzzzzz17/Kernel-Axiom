@@ -5,6 +5,7 @@ import { Copy, Download, Menu, Monitor, PanelLeft, PanelRight, X } from "lucide-
 import ReactMarkdownLite from "./MessageText";
 import { db, DEFAULT_SETTINGS, deleteTask, getInterruptedAgentRuns, getSettings, saveSettings, uid } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
+import { createFramePublisher } from "@/lib/kernel/framePublisher";
 import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
 import type { TaskJournalRecord } from "@/lib/kernel/bridge";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -144,7 +145,7 @@ export function KernelApp() {
   }, []);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: run?.orb==="speaking" ? "auto" : "smooth" });
   }, [messages.length, run?.text, run?.steps.length, pending]);
 
   const send = useCallback(
@@ -176,7 +177,7 @@ export function KernelApp() {
       setRun({ ...state });
       recordTaskEvent({ taskId, kind: "task-started", at: ts });
       setInterruptedTaskIds((ids) => ids.filter((id) => id !== taskId));
-      const commit = () => setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] });
+      const publisher = createFramePublisher(() => setRun({ ...state, steps: [...state.steps], approvals: [...state.approvals] }), cb=>requestAnimationFrame(cb), id=>cancelAnimationFrame(id));
 
       try {
         await runAgent({
@@ -228,7 +229,7 @@ export function KernelApp() {
               setView((v) => ({ ...v, ...e.patch }));
               if (e.patch.url && !isMobile) setWsOpen(true);
             }
-            commit();
+            if(e.type==="text")publisher.queue();else publisher.immediate();
           },
         });
       } catch (err) {
@@ -240,8 +241,9 @@ export function KernelApp() {
           state.text += `\n\n${(err as Error).message}`;
         }
         state.steps = state.steps.map((x) => (x.status === "running" ? { ...x, status: "failed", endedAt: Date.now() } : x));
-        commit();
+        publisher.immediate();
       }
+      publisher.immediate(); publisher.close();
       recordTaskEvent({ taskId, kind: state.orb === "error" ? "task-failed" : state.label === "Stopped" ? "task-stopped" : "task-finished" });
       await db.messages.put({
         id: uid(),
