@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/policy/privacy")({head:()=>({meta:[{title:"Privacy policy · Kernel Axiom"},{name:"description",content:"A factual overview of the current architecture. A final formal privacy policy is still subject to review before stable release."},{property:"og:title",content:"Privacy policy · Kernel Axiom"},{property:"og:description",content:"A factual overview of the current architecture. A final formal privacy policy is still subject to review before stable release."}]}),component:()=> <DetailPage pageKey="policy-privacy" />});

@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/blog_/hr")({head:()=>({meta:[{title:"Hiring teams · Kernel Axiom"},{name:"description",content:"Example workflow: draft a role description and a consistent interview checklist from provided information."},{property:"og:title",content:"Hiring teams · Kernel Axiom"},{property:"og:description",content:"Example workflow: draft a role description and a consistent interview checklist from provided information."}]}),component:()=> <DetailPage pageKey="hr" />});

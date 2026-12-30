@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/features/password-manager")({head:()=>({meta:[{title:"Credential protection · Kernel Axiom"},{name:"description",content:"Connect a model without handing its keys over to your chat history. No general password autofill or payment vault is available yet."},{property:"og:title",content:"Credential protection · Kernel Axiom"},{property:"og:description",content:"Connect a model without handing its keys over to your chat history. No general password autofill or payment vault is available yet."}]}),component:()=> <DetailPage pageKey="password-manager" />});

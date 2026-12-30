@@ -1,0 +1,3 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { DetailPage } from "@/components/marketing/Marketing";
+export const Route = createFileRoute("/features/memory")({head:()=>({meta:[{title:"Memory · Kernel Axiom"},{name:"description",content:"Save notes and revisit task history on the device, rather than repeating the same background each session."},{property:"og:title",content:"Memory · Kernel Axiom"},{property:"og:description",content:"Save notes and revisit task history on the device, rather than repeating the same background each session."}]}),component:()=> <DetailPage pageKey="memory" />});

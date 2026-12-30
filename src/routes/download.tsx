@@ -1,17 +1,6 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, ArrowUpRight, Download, Github, Monitor, ShieldCheck } from "lucide-react";
-import logo from "@/assets/kernel-logo.png";
+import { createFileRoute } from "@tanstack/react-router";
+import { Download } from "@/components/marketing/Marketing";
 export const Route = createFileRoute("/download")({
-  head: () => ({ meta: [{ title: "Download · Kernel Axiom" }, { name: "description", content: "Windows release candidate access and verified build details for Kernel Axiom." }] }),
-  component: Downloads,
+ head:()=>({meta:[{title:"Download · Kernel Axiom"},{name:"description",content:"Windows x64 candidate release access and verified build details."},{property:"og:title",content:"Download · Kernel Axiom"},{property:"og:description",content:"Windows x64 candidate release access and verified build details."},{property:"og:type",content:"website"}]}),
+ component:Download,
 });
-const releases = "https://github.com/Vidzzzzz17/Kernel-Axiom/releases";
-const draft = releases + "/tag/untagged-467eb99517028e3e3b9a";
-const checksum = "4a49799ff5412f184dd2f4a99d08559678bfd1acf991818110fec72044fcea53";
-function Downloads() {
- return <div className="min-h-screen bg-[#f8f7f4] px-5 py-7 text-[#1b211e] sm:px-10"><main className="mx-auto max-w-[1080px]"><Link to="/" className="inline-flex items-center gap-2 text-sm"><ArrowLeft size={16}/> Back to Axiom</Link>
- <header className="mt-16"><img src={logo} alt="" className="size-14 rounded-2xl"/><p className="mt-8 text-[11px] uppercase tracking-[.18em] text-[#52725a]">Release access</p><h1 className="mt-4 text-[clamp(3.3rem,8vw,7rem)] leading-[.92] tracking-[-.08em]">Get Kernel Axiom.</h1><p className="mt-5 max-w-xl text-lg text-[#59645c]">The Windows 0.2.0 RC1 candidate is prepared for owner testing. Public stable distribution is not yet available.</p></header>
- <div className="mt-12 grid gap-5 md:grid-cols-[1.2fr_1fr]"><section className="rounded-[28px] border border-[#c6d0c4] bg-[#e0e9de] p-7 sm:p-10"><Monitor size={28}/><h2 className="mt-8 text-3xl tracking-[-.055em]">Windows x64</h2><p className="mt-3 text-sm leading-relaxed text-[#49584d]">0.2.0 RC1 · 148.5 MB · Windows 10/11 x64 target. Owner-only GitHub draft; sign in to the authorized account. The installer is unsigned and may trigger Windows warnings.</p><a href={draft} className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#233529] px-5 py-3 text-sm text-white"><Download size={16}/> Open RC1 download & notes <ArrowUpRight size={14}/></a><p className="mt-5 text-xs leading-relaxed text-[#49584d]">Do not bypass operating-system warnings on an untrusted download. No public stable installer has been published from this candidate.</p><a href={releases} className="mt-4 inline-flex items-center gap-2 text-sm underline underline-offset-4"><Github size={15}/> Browse public releases</a></section>
- <section className="rounded-[28px] border border-[#d2d9ce] bg-white p-7 sm:p-10"><ShieldCheck size={28}/><h2 className="mt-8 text-3xl tracking-[-.055em]">Verified build</h2><ul className="mt-4 space-y-3 text-sm text-[#49584d]"><li>244 automated application and native tests passed.</li><li>Windows runner installation, native control smoke test and uninstall passed.</li><li>SHA-256 recorded below; signing and independent dependency review pending.</li><li>Physical microphone, vision and user-device tests pending.</li></ul><p className="mt-6 text-xs font-medium">Installer SHA-256</p><code className="mt-2 block break-all rounded-xl bg-[#f2f5ef] p-3 text-[11px]">{checksum}</code><a className="mt-5 inline-flex items-center gap-2 text-sm underline underline-offset-4" href="https://github.com/Vidzzzzz17/Kernel-Axiom/actions/runs/52838337560">View verified CI run <ArrowUpRight size={14}/></a></section></div>
- <div className="my-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#d2d9ce] p-6"><div><h2 className="text-xl">Prefer your browser?</h2><p className="mt-2 text-sm text-[#59645c]">Open the existing web workspace. Native PC control and optional local inference are Windows features.</p></div><Link to="/app" className="rounded-full border border-[#819584] px-5 py-3 text-sm">Open web workspace <ArrowUpRight size={14} className="inline"/></Link></div></main></div>;
-}
