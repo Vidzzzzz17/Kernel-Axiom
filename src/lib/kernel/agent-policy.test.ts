@@ -25,7 +25,8 @@ describe("agent tool dispatch policy", () => {
     })).toContain("Start the next accepted plan step");
     expect(getAgentToolPolicyDenial("start_plan_step", browser, {
       ...active, hasRunningPlanStep: false,
-    })).toBeNull();
+    })).toContain("capability manifest");
+    expect(getAgentToolPolicyDenial("complete_task", browser, active)).toBeNull();
   });
 
   it("blocks every tool except fresh computer inspection while an action awaits assessment", () => {
@@ -33,6 +34,7 @@ describe("agent tool dispatch policy", () => {
     expect(getAgentToolPolicyDenial("read_file", { desktop: true, computerSessionEnabled: true }, state)).toContain("awaiting verification");
     expect(getAgentToolPolicyDenial("computer_click", { desktop: true, computerSessionEnabled: true }, state)).toContain("awaiting verification");
     expect(getAgentToolPolicyDenial("computer_inspect", { desktop: true, computerSessionEnabled: true }, state)).toBeNull();
+    expect(getAgentToolPolicyDenial("computer_visual_inspect", { desktop: true, computerSessionEnabled: true }, state)).toBeNull();
   });
 
   it("allows eligible tools when all dispatch preconditions hold", () => {

@@ -426,3 +426,40 @@ describe("two-step interruption boundary", () => {
     expect(emit).not.toHaveBeenCalledWith({ type: "text", delta: "late token" });
   });
 });
+
+describe("real dispatcher capability enforcement", () => {
+  it("does not advertise or dispatch shell without a native command scope, including injected names", async () => {
+    const bridge = makeWorkspaceBridge();
+    Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
+    const approve=vi.fn(async()=>true);
+    await runAndCollect([
+      planCall(),
+      toolCallReply("run_command",{command:"echo blocked"}),
+      toolCallReply("constructor",{}),
+      toolCallReply("start_plan_step",{}),
+      completeCall(),
+      textReply(),
+    ],approve);
+    const request=mocks.streamChat.mock.calls[0]?.[0] as {tools: {function:{name:string}}[]};
+    const names=request.tools.map(tool=>tool.function.name);
+    expect(names).toContain("complete_task");
+    expect(names).not.toContain("run_command");
+    expect(names).not.toContain("computer_visual_click");
+    expect(bridge.workspace.runCommand).not.toHaveBeenCalled();
+    expect(approve).not.toHaveBeenCalled();
+    const lastRequest=mocks.streamChat.mock.calls.at(-1)?.[0] as {messages: {role:string;content:unknown}[]};
+    expect(lastRequest.messages.filter(m=>m.role==="tool" && typeof m.content==="string" && m.content.includes("not granted by the current runtime capability manifest"))).toHaveLength(3);
+  });
+  it("does not execute malformed or non-object tool arguments", async () => {
+    const bridge=makeWorkspaceBridge();
+    Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
+    const approve=vi.fn(async()=>true);
+    const malformed=toolCallReply("write_file", {});
+    malformed.toolCalls[0]!.function.arguments="not-json";
+    const array=toolCallReply("write_file", {});
+    array.toolCalls[0]!.function.arguments="[]";
+    await runAndCollect([planCall(),malformed,array,completeCall(),textReply()],approve);
+    expect(approve).not.toHaveBeenCalled();
+    expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
+  });
+});

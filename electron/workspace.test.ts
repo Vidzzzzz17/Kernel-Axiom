@@ -38,7 +38,7 @@ describe("desktop safe folder", () => {
     const c = await ws.cmd("echo hi");
     expect(c.code, c.stderr).toBe(0);
     expect(c.stdout.trim()).toBe("hi");
-  });
+  }, 30_000); // Two real AppContainer launches can exceed Vitest's 5s default on CI.
   it("does not pass unrelated application secrets into child processes", async () => {
     const key = "KERNEL_TEST_PRIVATE_VALUE";
     const previous = process.env[key];

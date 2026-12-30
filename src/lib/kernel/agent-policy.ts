@@ -6,7 +6,7 @@ export interface AgentToolPolicyState {
   computerAssessmentPending: boolean;
 }
 
-const PLAN_CONTROL_TOOLS = new Set(["plan", "start_plan_step", "complete_plan_step", "fail_plan_step"]);
+const PLAN_CONTROL_TOOLS = new Set(["plan", "complete_task", "fail_task"]);
 
 /**
  * Central fail-closed dispatch policy. This is a precondition check only;
@@ -26,7 +26,7 @@ export function getAgentToolPolicyDenial(
   if (state.planAccepted && !PLAN_CONTROL_TOOLS.has(name) && !state.hasRunningPlanStep) {
     return "Start the next accepted plan step before using tools. No action was performed.";
   }
-  if (state.computerAssessmentPending && name !== "computer_inspect") {
+  if (state.computerAssessmentPending && name !== "computer_inspect" && name !== "computer_visual_inspect") {
     return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
   }
   return null;

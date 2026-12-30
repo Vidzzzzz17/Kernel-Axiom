@@ -18,6 +18,9 @@ describe("agent capability manifest", () => {
 
   it("fails closed for unknown tool names", () => {
     expect(getAgentToolCapability("run_shell")).toBeUndefined();
+    expect(getAgentToolCapability("constructor")).toBeUndefined();
+    expect(getAgentToolCapability("__proto__")).toBeUndefined();
+    expect(getAgentToolCapability("start_plan_step")).toBeUndefined();
     expect(isAgentToolAvailable("run_shell", { desktop: true, computerSessionEnabled: true })).toBe(false);
   });
 
@@ -40,5 +43,20 @@ describe("agent capability manifest", () => {
     expect(getAgentToolCapability("open_url")?.approval).toBe("user");
     expect(getAgentToolCapability("share")?.approval).toBe("user");
     expect(getAgentToolCapability("remember")?.approval).toBe("user");
+  });
+});
+
+describe("current execution capabilities", () => {
+  it("requires a native command scope before advertising shell execution", () => {
+    expect(isAgentToolAvailable("run_command", {desktop:false,computerSessionEnabled:false,commandScopeReady:true})).toBe(false);
+    expect(isAgentToolAvailable("run_command", {desktop:true,computerSessionEnabled:false})).toBe(false);
+    expect(isAgentToolAvailable("run_command", {desktop:true,computerSessionEnabled:false,commandScopeReady:true})).toBe(true);
+    expect(getAgentToolCapability("run_command")?.approval).toBe("user");
+  });
+  it("declares the current planner and visual tools", () => {
+    expect(getAgentToolCapability("complete_task")?.risk).toBe("control");
+    expect(getAgentToolCapability("fail_task")?.risk).toBe("control");
+    expect(isAgentToolAvailable("computer_visual_click",{desktop:true,computerSessionEnabled:false})).toBe(false);
+    expect(isAgentToolAvailable("computer_visual_click",{desktop:true,computerSessionEnabled:true})).toBe(true);
   });
 });

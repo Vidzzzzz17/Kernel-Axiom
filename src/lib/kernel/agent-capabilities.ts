@@ -9,6 +9,7 @@ export interface AgentToolCapability {
   description: string;
   requiresDesktop?: boolean;
   requiresComputerSession?: boolean;
+  requiresCommandScope?: boolean;
 }
 
 const capability = (
@@ -17,7 +18,7 @@ const capability = (
   risk: AgentCapabilityRisk,
   approval: AgentCapabilityApproval,
   description: string,
-  extra: Pick<AgentToolCapability, "requiresDesktop" | "requiresComputerSession"> = {},
+  extra: Pick<AgentToolCapability, "requiresDesktop" | "requiresComputerSession" | "requiresCommandScope"> = {},
 ): AgentToolCapability => ({ name, domain, risk, approval, description, ...extra });
 
 /**
@@ -27,12 +28,12 @@ const capability = (
  */
 export const AGENT_TOOL_CAPABILITIES: Readonly<Record<string, AgentToolCapability>> = Object.freeze({
   plan: capability("plan", "orchestration", "control", "none", "Create a bounded task plan."),
-  start_plan_step: capability("start_plan_step", "orchestration", "control", "none", "Start the next plan step."),
-  complete_plan_step: capability("complete_plan_step", "orchestration", "control", "none", "Submit step evidence for deterministic provenance checks."),
-  fail_plan_step: capability("fail_plan_step", "orchestration", "control", "none", "Mark a plan step failed."),
+  complete_task: capability("complete_task", "orchestration", "control", "none", "Complete the scheduler-assigned subtask."),
+  fail_task: capability("fail_task", "orchestration", "control", "none", "Fail the scheduler-assigned subtask and block dependents."),
   list_files: capability("list_files", "workspace", "read", "none", "List workspace or saved-note paths."),
   read_file: capability("read_file", "workspace", "read", "none", "Read a workspace or saved-note file."),
   write_file: capability("write_file", "workspace", "write", "user", "Write a workspace or saved-note file."),
+  run_command: capability("run_command", "workspace", "write", "user", "Execute an approved command through the native task scope.", { requiresDesktop: true, requiresCommandScope: true }),
   web_search: capability("web_search", "web", "read", "none", "Search public web content."),
   fetch_url: capability("fetch_url", "web", "read", "none", "Fetch a public web page."),
   open_url: capability("open_url", "device", "external", "user", "Open a link or communication address on the user's device."),
@@ -41,6 +42,8 @@ export const AGENT_TOOL_CAPABILITIES: Readonly<Record<string, AgentToolCapabilit
   notify: capability("notify", "device", "external", "none", "Display a local notification."),
   remember: capability("remember", "memory", "write", "user", "Save a user-approved memory note."),
   computer_inspect: capability("computer_inspect", "computer", "computer", "user", "Inspect exposed Windows accessibility information.", { requiresDesktop: true, requiresComputerSession: true }),
+  computer_visual_inspect: capability("computer_visual_inspect", "computer", "computer", "user", "Inspect an approved fresh selected-window screenshot.", { requiresDesktop: true, requiresComputerSession: true }),
+  computer_visual_click: capability("computer_visual_click", "computer", "computer", "user", "Click an explicitly grounded and approved screenshot target.", { requiresDesktop: true, requiresComputerSession: true }),
   computer_click: capability("computer_click", "computer", "computer", "user", "Click a control from a fresh inspection.", { requiresDesktop: true, requiresComputerSession: true }),
   computer_type: capability("computer_type", "computer", "computer", "user", "Type text into a focused control.", { requiresDesktop: true, requiresComputerSession: true }),
   computer_key: capability("computer_key", "computer", "computer", "user", "Send a keyboard shortcut.", { requiresDesktop: true, requiresComputerSession: true }),
@@ -50,10 +53,11 @@ export const AGENT_TOOL_CAPABILITIES: Readonly<Record<string, AgentToolCapabilit
 export interface AgentCapabilityEnvironment {
   desktop: boolean;
   computerSessionEnabled: boolean;
+  commandScopeReady?: boolean;
 }
 
 export function getAgentToolCapability(name: string): AgentToolCapability | undefined {
-  return AGENT_TOOL_CAPABILITIES[name];
+  return Object.prototype.hasOwnProperty.call(AGENT_TOOL_CAPABILITIES, name) ? AGENT_TOOL_CAPABILITIES[name] : undefined;
 }
 
 export function isAgentToolAvailable(name: string, environment: AgentCapabilityEnvironment): boolean {
@@ -61,6 +65,7 @@ export function isAgentToolAvailable(name: string, environment: AgentCapabilityE
   if (!entry) return false;
   if (entry.requiresDesktop && !environment.desktop) return false;
   if (entry.requiresComputerSession && !environment.computerSessionEnabled) return false;
+  if (entry.requiresCommandScope && !environment.commandScopeReady) return false;
   return true;
 }
 

@@ -5,7 +5,8 @@ import { isDesktop } from "./bridge";
 import { validateTaskPlan, type ValidatedTaskPlan } from "./taskPlan";
 import { blockDependents, completeTask, createExecutionSnapshot, failTask, startNextTask, type TaskExecutionSnapshot } from "./taskExecution";
 import { sleepWithAbort as sleep } from "./abortableSleep";
-import { assessOutcome } from "./assessor";
+import { getAgentToolPolicyDenial } from "./agent-policy";
+import { isAgentToolAvailable } from "./agent-capabilities";
 
 export interface RunAgentInput {
   prompt: string;
@@ -203,6 +204,11 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   let activePlan: ValidatedTaskPlan | null = null;
   let execution: TaskExecutionSnapshot | null = null;
   const taskRunToken = desktop && window.kernel?.taskJournal ? await window.kernel.taskJournal.beginRun() : null;
+  const environment = { desktop, computerSessionEnabled: !!computerReady, commandScopeReady: !!taskRunToken && typeof window.kernel?.workspace?.runCommand === "function" };
+  // The same trusted manifest governs both the tool schemas sent to a model
+  // and dispatch. Legacy/unknown names cannot gain permission from model args.
+  const availableTools = [...TOOLS, ...COMPUTER_TOOLS].filter(tool => isAgentToolAvailable(tool.function.name, environment));
+  const offeredToolNames = new Set(availableTools.map(tool => tool.function.name));
   let activeTaskId: string | null = null;
   let activeTaskToken: string | null = null;
   const taskById = (id: string) => activePlan?.tasks.find((task) => task.id === id);
@@ -254,9 +260,13 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     signal.throwIfAborted();
     if (name === "computer_visual_click" && visualInputUnavailable) return "The selected model cannot process screenshots. Use accessibility inspection only; no visual click was performed.";
     if (computerObservationPending) return "A fresh computer observation is waiting to be presented to the model. Wait for the next model turn before using another tool. No action was performed.";
-    if (computerAssessmentPending && name !== "computer_inspect" && name !== "computer_visual_inspect") return "A computer action is awaiting verification. Inspect the same target app now before using any other tool. No further action was performed.";
-    if (name !== "plan" && name !== "complete_task" && name !== "fail_task" && !activePlan) return "Create and validate a plan before using tools.";
-    if (name !== "plan" && name !== "complete_task" && name !== "fail_task" && activePlan && !activeTaskId) return "There is no active subtask. Wait for the scheduler or report that the plan is blocked/completed.";
+    const denial = getAgentToolPolicyDenial(name, environment, {
+      planAccepted: !!activePlan,
+      hasRunningPlanStep: !!activeTaskId,
+      computerAssessmentPending,
+    });
+    if (denial) return denial;
+    if (!offeredToolNames.has(name)) return "This tool is not offered for the current run. No action was performed.";
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -526,7 +536,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       res = await streamChat({
         settings,
         messages,
-        tools: computerReady ? [...TOOLS, ...COMPUTER_TOOLS] : TOOLS,
+        tools: availableTools,
         signal,
         onToken: (d) => {
           if (signal.aborted) return;
@@ -560,13 +570,16 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
     let transitioned = false;
     for (const call of res.toolCalls) {
-      let args: Args = {};
-      try {
-        args = JSON.parse(call.function.arguments || "{}");
-      } catch {
-        /* empty */
-      }
+      let args: Args;
       signal.throwIfAborted();
+      try {
+        const parsed: unknown = JSON.parse(call.function.arguments || "{}");
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Expected object");
+        args = parsed as Args;
+      } catch {
+        messages.push({ role: "tool", tool_call_id: call.id, content: "Invalid tool arguments: expected a JSON object. No action was performed." });
+        continue;
+      }
       if (transitioned) {
         messages.push({ role: "tool", tool_call_id: call.id, content: "A task transition already occurred in this tool batch. Wait for the scheduler assignment before issuing another tool call." });
         continue;
