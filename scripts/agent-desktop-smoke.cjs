@@ -1,0 +1,143 @@
+// Deterministic model-protocol fixture: exercises the shipped renderer -> agent -> native PC path.
+// This is not a benchmark of model reasoning or a live third-party model.
+const { _electron: electron } = require("../.smoke-tools/node_modules/playwright");
+const path=require("node:path"),fs=require("node:fs"),fsp=require("node:fs/promises"),os=require("node:os");
+const {spawn}=require("node:child_process");
+const assert=require("node:assert/strict");
+const endpoint="https://axiom-fixture.invalid/v1";
+const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"content-type,authorization","Content-Type":"text/event-stream"};
+const packet=(delta,finish_reason)=>"data: "+JSON.stringify({choices:[{index:0,delta,finish_reason}]})+"\n\n";
+const tool=(name,args,sequence)=>packet({tool_calls:[{index:0,id:"fixture-"+sequence,type:"function",function:{name,arguments:JSON.stringify(args)}}]},"tool_calls");
+const answer=(text)=>packet({content:text},"stop");
+const plan=()=>({tasks:[{id:"fixture",title:"Verify disposable fixture"}]});
+async function traceState(page){
+ return page.evaluate(()=>new Promise((resolve,reject)=>{
+   const open=indexedDB.open("kernel-axiom");
+   open.onerror=()=>reject(open.error);
+   open.onsuccess=()=>{
+     const db=open.result,tx=db.transaction(["agentTrace","agentActions"],"readonly");
+     const traces=tx.objectStore("agentTrace").getAll(),actions=tx.objectStore("agentActions").getAll();
+     tx.oncomplete=()=>{db.close();resolve({traces:traces.result,actions:actions.result});};
+     tx.onerror=()=>{db.close();reject(tx.error);};
+   };
+ }));
+}
+(async()=>{
+ const profile=await fsp.mkdtemp(path.join(os.tmpdir(),"axiom-agent-fixture-"));
+ let app,page,fixture;
+ try{
+   app=await electron.launch({executablePath:path.resolve("release/win-unpacked/Kernel Axiom.exe"),args:["--user-data-dir="+profile],env:{...process.env,APPDATA:profile,LOCALAPPDATA:profile},timeout:60000});
+   page=await app.firstWindow(); page.setDefaultTimeout(25000);
+   const errors=[];page.on("pageerror",e=>errors.push(e.message));
+   fixture=spawn("powershell.exe",["-NoLogo","-NoProfile","-STA","-ExecutionPolicy","Bypass","-File",path.resolve("scripts/desktop-fixture.ps1")],{windowsHide:false,stdio:["ignore","pipe","pipe"]});
+   fixture.stderr.on("data",d=>console.error("Fixture:",d.toString()));
+   const windowId=await new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>reject(Error("Fixture did not become ready")),30000);
+     let output="";
+     fixture.stdout.on("data",d=>{output+=d.toString();const m=output.match(/Fixture ready: (\d+)/);if(m){clearTimeout(timer);resolve(m[1]);}});
+     fixture.once("error",e=>{clearTimeout(timer);reject(e);});
+     fixture.once("exit",c=>{clearTimeout(timer);reject(Error("Fixture exited: "+c));});
+   });
+   let phase=0,turn=0,requests=0,verified=false,stoppedBeforeVerification=false;
+   let firstVisible=0,started=0;
+   const routeErrors=[];
+   await page.route(endpoint+"/chat/completions",async route=>{
+     try{
+       if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
+       assert.equal(route.request().method(),"POST");
+       const body=route.request().postDataJSON();requests++;
+       const offered=new Set(body.tools.map(t=>t.function.name));
+       assert(offered.has("computer_inspect"));assert(offered.has("computer_click"));assert(offered.has("computer_type"));
+       const last=body.messages.filter(m=>m.role==="tool").at(-1);
+       const observation=()=>{assert(last);return JSON.parse(last.content);};
+       let response;
+       const n=turn++;
+       if(n===0)response=tool("plan",plan(),requests);
+       else if(n===1)response=tool("computer_inspect",{windowId},requests);
+       else if(n===2){
+         const snapshot=observation();
+         const control=phase===0?snapshot.controls.find(c=>c.name==="Fixture click"):snapshot.controls.find(c=>c.type==="ControlType.Edit"||/EDIT/i.test(c.className));
+         assert(control,"Expected known disposable fixture control");
+         response=tool("computer_click",{snapshotId:snapshot.snapshotId,x:control.x,y:control.y,button:"left",count:1},requests);
+       }else if(n===3)response=tool("computer_inspect",{windowId},requests);
+       else if(n===4){
+         const snapshot=observation();
+         if(phase===0){
+           assert(snapshot.controls.some(c=>c.name==="Click verified"),"Actual click verification missing");
+           verified=true;
+           response=tool("complete_task",{summary:"Disposable fixture clicked.",verification:'Fresh native inspection contains "Click verified".'},requests);
+         }else response=tool("computer_type",{snapshotId:snapshot.snapshotId,text:"MUST NOT TYPE AFTER STOP"},requests);
+       }else if(phase===0&&n===5)response=answer("Fixture click verified by fresh inspection.");
+       else{stoppedBeforeVerification=true;throw Error("Unexpected continuation after Stop");}
+       await route.fulfill({status:200,headers,body:response});
+     }catch(e){routeErrors.push(String(e));await route.fulfill({status:500,headers,body:"Fixture protocol error"}).catch(()=>{});}
+   });
+   await page.getByRole("button",{name:"Get started",exact:true}).click();
+   await page.getByLabel("Model provider").selectOption("ollama");
+   const base=page.getByText("Base URL",{exact:true}).locator("..").getByRole("textbox");
+   await base.fill(endpoint);
+   await page.getByRole("button",{name:"Done",exact:true}).click();
+   await page.getByRole("heading",{name:"What can I help you get done?"}).waitFor();
+   // Stub only the OS-level enable dialog in CI; every renderer action
+   // still requires a separate actual Allow once click.
+   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});});
+   async function enable(){
+     const overlayReady=app.waitForEvent("window",{timeout:10000});
+     assert((await page.evaluate(()=>window.kernel.computer.enable())).enabled);
+     const overlay=await overlayReady;
+     await overlay.getByText("Kernel Axiom · PC control active",{exact:true}).waitFor();
+     return overlay;
+   }
+   let overlay=await enable();
+   const prompt=page.getByRole("textbox",{name:"Message",exact:true});
+   const approve=async title=>{
+     const dialog=page.getByRole("alertdialog",{name:"Approval request"}).filter({has:page.getByRole("heading",{name:title,exact:true})});
+     await dialog.waitFor(); if(!firstVisible)firstVisible=Date.now()-started;
+     await dialog.getByRole("button",{name:"Allow once",exact:true}).click();
+     await dialog.waitFor({state:"detached"});
+   };
+   await prompt.fill("Click the harmless disposable fixture and verify it.");
+   started=Date.now();
+   await page.getByRole("button",{name:"Send",exact:true}).click();
+   await approve("Inspect Windows apps");await approve("PC control: click");await approve("Inspect Windows apps");
+   await page.getByText("Fixture click verified by fresh inspection.",{exact:true}).waitFor();
+   await page.getByRole("button",{name:"Copy reply",exact:true}).waitFor();
+   assert(verified);assert.equal(turn,6);assert.equal(routeErrors.length,0);
+   let records=await traceState(page);
+   assert(records.traces.some(t=>t.kind==="run"&&t.status==="completed"));
+   assert.equal(records.actions.filter(a=>a.toolName==="computer_click"&&a.status==="completed").length,1);
+   console.log("PASS: packaged agent plan -> approved native click -> fresh inspection -> verified completion; first approval visible ms:",firstVisible,"total elapsed ms:",Date.now()-started);
+   phase=1;turn=0;firstVisible=0;
+   await prompt.fill("Focus the fixture input, then type the test marker.");
+   await page.getByRole("button",{name:"Send",exact:true}).click();
+   await approve("Inspect Windows apps");await approve("PC control: click");await approve("Inspect Windows apps");
+   const typeApproval=page.getByRole("alertdialog",{name:"Approval request"}).filter({has:page.getByRole("heading",{name:"PC control: type",exact:true})});
+   await typeApproval.waitFor();
+   const stopAt=Date.now(),callsAtStop=requests;
+   await overlay.getByRole("button",{name:"Stop",exact:true}).click();
+   await page.waitForFunction(async()=>!(await window.kernel.computer.status()).enabled);
+   const stopMs=Date.now()-stopAt;
+   await typeApproval.waitFor({state:"detached"});
+   await page.getByText("Stopped.",{exact:false}).last().waitFor();
+   await page.waitForFunction(()=>document.querySelectorAll('button[aria-label="Copy reply"]').length>=2);
+   assert.equal(requests,callsAtStop);
+   assert.equal(stoppedBeforeVerification,false);
+   assert.equal(routeErrors.length,0);
+   // Re-enable solely to read the disposable fixture and verify the text was not entered.
+   overlay=await enable();
+   const snapshot=await page.evaluate(id=>window.kernel.computer.execute({action:"inspect",windowId:id}),windowId);
+   assert(!JSON.stringify(snapshot.controls).includes("MUST NOT TYPE AFTER STOP"),"Queued typing reached fixture after stop");
+   const marker=JSON.stringify(snapshot.controls);
+   assert(marker.includes("Click verified"),"Expected original fixture label remained");
+   await overlay.getByRole("button",{name:"Stop",exact:true}).click();
+   records=await traceState(page);
+   assert(records.traces.some(t=>t.kind==="run"&&t.status==="cancelled"));
+   assert.equal(records.actions.filter(a=>a.toolName==="computer_type"&&a.status==="completed").length,0);
+   assert.equal(errors.length,0,errors.join("; "));
+   console.log("PASS: real native Stop while second action awaited approval; zero further model requests, marker absent, cancelled run recorded. Stop to disabled native session ms:",stopMs);
+ }catch(e){
+   fs.mkdirSync("release/smoke",{recursive:true});
+   if(page){console.error((await page.locator("body").innerText().catch(()=>"")).slice(0,3000));await page.screenshot({path:"release/smoke/agent-fixture-failure.png"}).catch(()=>{});}
+   throw e;
+ }finally{fixture?.kill();if(app)await app.close();await fsp.rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:1000}).catch(()=>{});}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -51,6 +51,10 @@ jobs:
       - name: Smoke-test packaged Windows app
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: node scripts/desktop-smoke.cjs
+      - name: Exercise full agent loop with disposable Windows PC fixture
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        timeout-minutes: 5
+        run: node scripts/agent-desktop-smoke.cjs
       - name: Verify real embedded CPU inference in packaged app
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         timeout-minutes: 25
