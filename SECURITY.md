@@ -8,7 +8,7 @@ Kernel Axiom is experimental, Windows-first, single-user software with a web wor
 
 **Do not post vulnerability details, credentials or exploit code in public issues.**
 
-Use GitHub's **Security → Report a vulnerability** if private vulnerability reporting is enabled. Otherwise contact the repository owner through a verified private channel to arrange safe disclosure; do not post the details publicly. Include:
+Private vulnerability reporting is enabled. Use the [GitHub Security tab](https://github.com/Vidzzzzz17/Kernel-Axiom/security) → **Report a vulnerability** as a community reporter. If the reporting interface is unavailable, contact the repository owner through a verified private channel to arrange safe disclosure; do not post the details publicly. Include:
 
 - Affected version or exact source commit, component and platform.
 - Reproduction conditions, expected vs actual behavior, potential impact.
@@ -32,6 +32,10 @@ Maintainers aim to assess reports as soon as practical; no SLA or bounty is prom
 ## Reportable findings
 
 Report bypasses of approval or revocation, unauthenticated/unauthorized IPC, cross-boundary file access, command injection, privilege escalation, credential exposure, unsafe URL routing/SSRF, persistent injection that leads to unintended actions, model/runtime tampering, and release or update-integrity failures. Assess severity by reachable attacker inputs, privileges, data exposure and practical impact. Do not treat tests or product claims as proof that a boundary cannot fail.
+
+## Repository controls
+
+GitHub private vulnerability reporting, dependency graph, Dependabot alerts, secret scanning, push protection and default CodeQL scanning are enabled. Automated checks are additional signals, not an independent security assessment or a guarantee that all vulnerabilities are detected. Review alerts and release audit reports before distribution.
 
 ## Known limitations
 
