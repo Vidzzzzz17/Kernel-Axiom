@@ -184,6 +184,12 @@ switch ($request.action) {
   }
   default { throw 'Unsupported action.' }
 }
+# SendInput reports that events were queued, not that the app consumed them.
+# The warm worker can re-inspect before even a short WinForms text input has
+# delivered its final character. Give the target a bounded UI-message settle
+# interval before returning the receipt, without sending input twice.
+$settleAfterInput = if ($request.action -eq 'type') { [Math]::Min(200, [Math]::Max(100, [int]$request.text.Length)) } else { 60 }
+Start-Sleep -Milliseconds $settleAfterInput
 @{ ok=$true; action=$request.action; note='Input sent. Inspect the target again to verify the result.' } | ConvertTo-Json -Compress
 
 }
