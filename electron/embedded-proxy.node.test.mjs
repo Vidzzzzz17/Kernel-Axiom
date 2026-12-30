@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EmbeddedEngine, EMBEDDED_MODEL, buildLaunchArgs } from "./embedded-engine.mjs";
+import { embeddedProxy } from "./embedded-proxy.mjs";
+const request=body=>new Request("app://kernel/api/local-embedded/chat/completions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+const input={model:EMBEDDED_MODEL,stream:true,messages:[{role:"user",content:"Hi"}]};
+const endpoint={status:async()=>({downloaded:true}),start:async()=>({origin:"http://127.0.0.1:5678",key:"private-token"})};
+test("embedded route is text-only and fixed",async()=>{
+  let captured=false;
+  for(const data of [{...input,tools:[{}]},{...input,model:"another"},{...input,messages:[{role:"user",content:[{type:"image_url"}]}]}]){
+    assert.equal((await embeddedProxy(request(data),endpoint,()=>{throw Error("Unexpected inference")})).status,400);
+  }
+  const response=await embeddedProxy(request({...input,apiKey:"not-used",url:"https://example.com"}),endpoint,async (url,opts)=>{
+    captured=true;assert.equal(url,"http://127.0.0.1:5678/v1/chat/completions");assert.equal(opts.headers.Authorization,"Bearer private-token");assert.deepEqual(JSON.parse(opts.body).messages,input.messages);assert.equal(JSON.parse(opts.body).url,undefined);
+    return new Response('data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',{headers:{"Content-Type":"text/event-stream","X-Secret":"private-token"}});
+  });
+  assert.ok(captured);assert.equal(response.headers.has("X-Secret"),false);assert.ok((await response.text()).includes("hello"));
+});
+test("no downloads or fallback on ordinary chat",async()=>{
+  assert.equal((await embeddedProxy(request(input),{status:async()=>({downloaded:false}),start:()=>{throw Error("Unexpected startup")}})).status,503);
+  const engine=new EmbeddedEngine("root",{platform:"linux",arch:"x64"});
+  assert.equal(engine.supported,false);assert.equal(engine.root.replaceAll("\\","/"),"root/Substrate/LocalModel/qwen-coder-v1");
+  assert.equal(engine.remove,undefined);
+  const args=buildLaunchArgs("model",5678,"private-token",4);
+  assert.equal(args[args.indexOf("--host")+1],"127.0.0.1");
+});

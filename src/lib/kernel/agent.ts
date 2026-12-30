@@ -27,15 +27,38 @@ export interface RunAgentInput {
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
-  const stopComputer = () => { void window.kernel?.computer?.stop().catch(() => undefined); };
+  const stopComputer = () => { if (input.settings.provider === "embedded") { void window.kernel?.embedded?.stop().catch(() => undefined); } else { void window.kernel?.computer?.stop().catch(() => undefined); } };
   input.signal.addEventListener("abort", stopComputer, { once: true });
   try {
+    if (input.settings.provider === "embedded") return await runLocalText(input);
     if (input.settings.provider === "demo") return await runDemo(input);
     return await runModel(input);
   } finally { input.signal.removeEventListener("abort", stopComputer); }
 }
 
 /* ------------------------------------------------------------------ */
+
+async function runLocalText({prompt,history,settings,signal,emit}:RunAgentInput) {
+  emit({type:"status",orb:"thinking",label:"Local text · waiting for model"});
+  const messages: WireMessage[] = [{role:"system",content:"You are Kernel Axiom's local text assistant. Answer accurately and directly. You cannot browse, see images, control the PC, or execute tools. Never claim that you completed real-world actions."}];
+  // Keep recent complete text messages within a conservative CPU-model context budget.
+  let remaining = Math.max(0, 16000 - prompt.length);
+  const recent: WireMessage[] = [];
+  for (const item of history.slice(-20).reverse()) {
+    if (item.content.length > remaining) break;
+    recent.unshift({role:item.role,content:item.content}); remaining -= item.content.length;
+  }
+  messages.push(...recent,{role:"user",content:prompt});
+  let wrote=false;
+  const result=await streamChat({settings,signal,messages,onToken:delta=>{
+    if(signal.aborted)return;
+    if(!wrote)emit({type:"status",orb:"speaking",label:"Writing local reply"});
+    wrote=true; emit({type:"text",delta});
+  }});
+  signal.throwIfAborted();
+  if(result.toolCalls.length || !result.text.trim())throw new Error("Local model did not return a usable text reply. No tools were executed.");
+  emit({type:"status",orb:"done",label:"Done"});
+}
 
 function stepper(emit: RunAgentInput["emit"]) {
   return {

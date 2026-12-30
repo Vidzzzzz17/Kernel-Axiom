@@ -10,7 +10,9 @@ export type TaskJournalRecord =
   | { taskId: string; kind: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[]; at?: number }
   | { taskId: string; kind: "subtask-state"; subtaskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string; at?: number };
 
+export interface EmbeddedStatus { supported: boolean; downloaded: boolean; running: boolean; installing: boolean }
 export interface KernelBridge {
+  embedded?: { status(): Promise<EmbeddedStatus>; install(): Promise<EmbeddedStatus>; stop(): Promise<EmbeddedStatus> };
   computer?: {
     status(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;
     enable(): Promise<{ supported: boolean; enabled: boolean; busy: boolean }>;

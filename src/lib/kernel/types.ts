@@ -95,7 +95,7 @@ export interface AgentTraceRecord {
   approval?: { id: string; kind: ApprovalRequest["kind"]; title: string; decision: ApprovalRecord["decision"] } | undefined;
 }
 
-export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama";
+export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama" | "embedded";
 
 export interface Settings {
   id: "settings";

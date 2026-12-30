@@ -463,3 +463,27 @@ describe("real dispatcher capability enforcement", () => {
     expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
   });
 });
+
+describe("embedded local text isolation", () => {
+  it("does ordinary chat in one call without tools, approvals or native actions", async () => {
+    const bridge = makeWorkspaceBridge();
+    Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
+    const requestApproval = vi.fn(async () => true);
+    const events: AgentEvent[] = [];
+    mocks.streamChat.mockImplementation(async opts => { opts.onToken("4"); return textReply("4"); });
+    await runAgent({ settings: {...BASE_SETTINGS,provider:"embedded"}, signal:new AbortController().signal, requestApproval, prompt:"2+2?", history:[], emit:e=>events.push(e), takeSteer:()=>[] });
+    expect(mocks.streamChat).toHaveBeenCalledTimes(1);
+    expect(mocks.streamChat.mock.calls[0]![0].tools).toBeUndefined();
+    expect(requestApproval).not.toHaveBeenCalled();
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
+    expect(events.some(e=>e.type==="text" && e.delta==="4")).toBe(true);
+  });
+  it("never executes an unexpected tool output from the text provider", async () => {
+    mocks.streamChat.mockResolvedValue(toolCallReply("computer_click",{x:1,y:1}));
+    const requestApproval=vi.fn(async()=>true);
+    await expect(runAgent({settings:{...BASE_SETTINGS,provider:"embedded"},signal:new AbortController().signal,prompt:"click",history:[],requestApproval,emit:()=>{},takeSteer:()=>[]})).rejects.toThrow("No tools were executed");
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(requestApproval).not.toHaveBeenCalled();
+  });
+});

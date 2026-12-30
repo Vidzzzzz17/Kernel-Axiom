@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PROVIDER_PRESETS, apiKeyName, listFreeOpenRouterModels, listOllamaModels, listOpenSourceModels, streamChat } from "@/lib/kernel/modelClient";
-import { secrets, isDesktop } from "@/lib/kernel/bridge";
+import { secrets, isDesktop, type EmbeddedStatus } from "@/lib/kernel/bridge";
 import type { ProviderKind, Settings } from "@/lib/kernel/types";
 import { cn } from "@/lib/utils";
 import { KButton } from "./ui";
@@ -22,6 +22,19 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
   const [feedback, setFeedback] = useState("");
   const testController = useRef<AbortController | null>(null);
   const preset = PROVIDER_PRESETS[provider];
+  const [embeddedStatus, setEmbeddedStatus] = useState<EmbeddedStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (provider === "embedded") void window.kernel?.embedded?.status().then(s => { if (live) setEmbeddedStatus(s); }).catch(() => { if (live) setEmbeddedStatus(null); });
+    return () => { live = false; };
+  }, [provider]);
+  const installEmbedded = async () => {
+    setBusy(true); setModelErr(""); setFeedback("");
+    try {
+      const state = await window.kernel?.embedded?.install();
+      if (state) { setEmbeddedStatus(state); setFeedback(state.downloaded ? "Local model files present. Test connection before saving." : "Download cancelled."); }
+    } catch(error) { setModelErr((error as Error).message); } finally { setBusy(false); }
+  };
 
   useEffect(() => {
     let live = true;
@@ -47,15 +60,15 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
     setModelErr("");
     const ctrl = new AbortController();
     testController.current = ctrl;
-    const timer = setTimeout(() => ctrl.abort(), 90000);
+    const timer = setTimeout(() => ctrl.abort(), provider === "embedded" ? 180000 : 90000);
     try {
       const result = await streamChat({
         settings: { ...settings, provider, baseUrl, model }, apiKey: key,
         signal: ctrl.signal, onToken: () => undefined,
-        messages: [{ role: "user", content: "Connection test. Call connection_check with no arguments. Do not perform any other action." }],
-        tools: [{ type: "function", function: { name: "connection_check", description: "Verify tool calling without taking any action.", parameters: { type: "object", properties: {}, required: [], additionalProperties: false } } }],
+        messages: [{ role: "user", content: provider === "embedded" ? "What is two plus two? Reply with one digit." : "Connection test. Call connection_check with no arguments. Do not perform any other action." }],
+        ...(provider !== "embedded" ? { tools: [{ type: "function" as const, function: { name: "connection_check", description: "Verify tool calling without taking any action.", parameters: { type: "object", properties: {}, required: [], additionalProperties: false } } }] } : {}),
       });
-      setFeedback(result.toolCalls.some(c => c.function.name === "connection_check") ? "Connected. Chat and tool calling work." : "Chat connected. Tool calling was not confirmed for this model.");
+      setFeedback(provider === "embedded" ? "Chat connected. The model returned a real text reply." : result.toolCalls.some(c => c.function.name === "connection_check") ? "Connected. Chat and tool calling work." : "Chat connected. Tool calling was not confirmed for this model.");
     } catch (error) {
       setModelErr(ctrl.signal.aborted ? "Connection test timed out or was cancelled." : (error as Error).message);
     } finally { clearTimeout(timer); setBusy(false); testController.current = null; }
@@ -96,18 +109,27 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         <legend className="label-mono text-muted-foreground">Provider</legend>
         <select aria-label="Model provider" disabled={busy} className={cn(field, "mt-2")} value={provider} onChange={e => pick(e.target.value as ProviderKind)}>
           <option value="opensource">{PROVIDER_PRESETS.opensource.label}</option>
+          {isDesktop() && window.kernel?.embedded && <option value="embedded">{PROVIDER_PRESETS.embedded.label}</option>}
           <optgroup label="Other connections">
-            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
+            {(Object.keys(PROVIDER_PRESETS) as ProviderKind[]).filter(p => p !== "opensource" && p !== "demo" && p !== "embedded").map(p => <option key={p} value={p}>{PROVIDER_PRESETS[p].label}</option>)}
           </optgroup>
           <optgroup label="Preview only"><option value="demo">{PROVIDER_PRESETS.demo.label}</option></optgroup>
         </select>
-        {provider !== "opensource" && <KButton className="mt-2" type="button" disabled={busy} onClick={() => pick("opensource")}>Use free GPT-OSS</KButton>}
+        {provider !== "opensource" && <KButton className="mt-2" type="button" disabled={busy} onClick={() => pick("opensource")}>Use legacy anonymous provider</KButton>}
       </fieldset>
 
       {provider === "kernel" ? (
         <p className="text-sm text-muted-foreground">
           Uses Kernel Axiom's hosted connection. Test it below to check availability and tool calling.
         </p>
+      ) : provider === "embedded" ? (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">Qwen2.5-Coder 1.5B with llama.cpp (Windows x64 CPU). Optional ~1.12 GB download. No Ollama, API key or account. Text chat only: no browsing, camera, images or PC actions. Small models can make mistakes on complex prompts.</p>
+          <div className="flex flex-wrap gap-2">
+            <KButton type="button" disabled={busy || !embeddedStatus?.supported} onClick={() => void installEmbedded()}>{busy ? "Working…" : embeddedStatus?.downloaded ? "Verify local model" : "Download free model"}</KButton>
+            <KButton type="button" onClick={async () => { try { testController.current?.abort(); const state = await window.kernel?.embedded?.stop(); if(state) setEmbeddedStatus(state); setFeedback("Local runtime stopped."); } catch(error) { setModelErr((error as Error).message); } }}>Stop local runtime</KButton>
+          </div>
+        </div>
       ) : provider === "demo" ? (
         <p className="text-sm text-muted-foreground">
           Runs a simulated agent so you can see every step, approval and orb state. No key needed.
@@ -116,7 +138,7 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
         <>
           {provider === "opensource" && (
             <p className="text-sm text-muted-foreground">
-              GPT-OSS 20B. Free, no key or account. Chat and approved tasks use the same model. Replies may take about 45 seconds; multi-step tasks wait automatically. Requires internet.
+              Legacy anonymous connection. Availability is limited and may require a different configured provider. Requires internet; requests are paced to respect provider limits.
             </p>
           )}
           {provider === "openrouterfree" && (
@@ -170,8 +192,8 @@ export function ProviderForm({ settings, onSave, submitLabel = "Save" }: { setti
       {modelErr && <p role="alert" className="text-sm text-destructive">{modelErr}</p>}
       {feedback && <p role="status" className="text-sm text-muted-foreground">{feedback}</p>}
       <div className="flex justify-end gap-2">
-        {provider !== "demo" && <KButton type="button" onClick={testConnection} disabled={busy || (preset.needsKey && !hasKey && !key) || !model.trim()}>{busy ? "Connecting…" : "Test connection"}</KButton>}
-        <KButton variant="primary" type="submit" disabled={busy || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)}>
+        {provider !== "demo" && <KButton type="button" onClick={testConnection} disabled={busy || (provider === "embedded" && !embeddedStatus?.downloaded) || (preset.needsKey && !hasKey && !key) || !model.trim()}>{busy ? "Connecting…" : "Test connection"}</KButton>}
+        <KButton variant="primary" type="submit" disabled={busy || (provider === "embedded" && !embeddedStatus?.downloaded) || (provider !== "demo" && !model.trim()) || (preset.needsKey && !hasKey && !key)}>
           {submitLabel}
         </KButton>
       </div>

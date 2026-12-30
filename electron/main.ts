@@ -11,6 +11,9 @@ import { appendTaskEvent, readTaskEvents } from "./task-journal";
 import { ExecutionGrantStore } from "./execution-grants";
 import { TaskAuthorizationStore } from "./task-authorization";
 import { assertApprovalInput, authorizeExecution } from "./execution-approval";
+import { EmbeddedEngine } from "./embedded-engine.mjs";
+import { embeddedProxy } from "./embedded-proxy.mjs";
+const embedded = new EmbeddedEngine(process.env.LOCALAPPDATA || app.getPath("userData"));
 
 const DEV_URL = process.env.KERNEL_DEV_URL ?? "http://localhost:8080";
 const APP_PATH = "/app";
@@ -175,6 +178,7 @@ app.whenReady().then(() => {
   protocol.handle("app", (req) => {
     const url = new URL(req.url);
     if (url.host !== "kernel") return new Response("Not found", { status: 404 });
+    if (url.pathname.startsWith("/api/local-embedded/")) return embeddedProxy(req, embedded);
     if (url.pathname.startsWith("/api/")) return proxyApi(req, process.env.KERNEL_REMOTE_URL || "https://kernel-axiom.vercel.app", net.fetch);
     const rel = decodeURIComponent(new URL(req.url).pathname);
     let file = path.join(root, rel);
@@ -205,7 +209,7 @@ app.whenReady().then(() => {
   if (!isDev) autoUpdater.checkForUpdatesAndNotify().catch(() => undefined);
 });
 
-app.on("before-quit", () => { quitting = true; if (win && !win.isDestroyed()) revokeTaskScopes(win.webContents.id); stopComputer(); stopAllWorkspaceProcesses(); });
+app.on("before-quit", () => { quitting = true; embedded.stop(); if (win && !win.isDestroyed()) revokeTaskScopes(win.webContents.id); stopComputer(); stopAllWorkspaceProcesses(); });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => {
   /* stay in tray */
@@ -213,6 +217,7 @@ app.on("window-all-closed", () => {
 
 /* ---------- IPC ---------- */
 const IPC_CAPABILITIES = {
+  "embedded:status": "embedded.status", "embedded:install": "embedded.install", "embedded:stop": "embedded.stop",
   "computer:status": "computer.status", "computer:enable": "computer.enable", "computer:stop": "computer.stop", "computer:execute": "computer.execute",
   "secrets:get": "secrets.read", "secrets:set": "secrets.write",
   "ws:choose": "workspace.choose", "ws:root": "workspace.root", "ws:read": "workspace.read", "ws:write": "workspace.write", "ws:list": "workspace.list",
@@ -228,6 +233,14 @@ const assertIpcCapability = (channel: string, capability: IpcCapability) => {
 };
 const handle = (channel: keyof typeof IPC_CAPABILITIES, capability: IpcCapability, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown) =>
   ipcMain.handle(channel, (event, ...args) => { assertSender(event); assertIpcCapability(channel, capability); return listener(event, ...args); });
+handle("embedded:status", "embedded.status", () => embedded.status());
+handle("embedded:install", "embedded.install", async () => {
+  if (!win || win.isDestroyed()) throw new Error("Open Axiom Settings to download a model.");
+  const answer = await dialog.showMessageBox(win, { type: "question", title: "Optional local model", message: "Download or verify the free local text model?", detail: "Downloads around 1.12 GB from GitHub and Hugging Face if needed. Uses local disk and CPU. No Ollama or API key. Text only; no vision or PC actions.", buttons: ["Continue", "Cancel"], defaultId: 1, cancelId: 1 });
+  if (answer.response !== 0) return embedded.status();
+  return embedded.install();
+});
+handle("embedded:stop", "embedded.stop", () => { embedded.stop(); return embedded.status(); });
 handle("computer:status", "computer.status", () => computer.status());
 handle("computer:enable", "computer.enable", async () => {
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");

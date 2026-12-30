@@ -1,5 +1,5 @@
 import type { ProviderKind, Settings } from "./types";
-import { secrets } from "./bridge";
+import { secrets, isDesktop } from "./bridge";
 import { normalizeProviderSettings } from "./providerSettings";
 
 export const PROVIDER_PRESETS: Record<ProviderKind, { label: string; baseUrl: string; model: string; needsKey: boolean }> = {
@@ -10,6 +10,7 @@ export const PROVIDER_PRESETS: Record<ProviderKind, { label: string; baseUrl: st
   openai: { label: "OpenAI-compatible", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needsKey: true },
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini", needsKey: true },
   together: { label: "Together", baseUrl: "https://api.together.xyz/v1", model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", needsKey: true },
+  embedded: { label: "Built-in local text (no Ollama)", baseUrl: "/api/local-embedded", model: "qwen2.5-coder-1.5b-instruct-q4_k_m", needsKey: false },
   ollama: { label: "Local (Ollama)", baseUrl: "http://localhost:11434/v1", model: "llama3.1", needsKey: false },
 };
 
@@ -43,6 +44,7 @@ export interface ToolDef {
 
 /** Turn a raw provider failure into something the user can act on. */
 export function friendlyMessage(provider: ProviderKind, status: number | undefined, raw: string): string {
+  if (provider === "embedded") return "Local text model could not respond. Open Settings → Model, download or verify the local model, and try a shorter prompt.";
   if (provider === "opensource" && [401, 402, 403, 404, 429].includes(status ?? 0)) {
     return "The legacy anonymous model is unavailable or rate limited. Choose a local or configured model for reliable tasks; do not retry repeatedly.";
   }
@@ -99,6 +101,10 @@ export async function streamChat(opts: {
 }): Promise<StreamResult> {
   const settings = normalizeProviderSettings(opts.settings);
   const preset = PROVIDER_PRESETS[settings.provider];
+  if (settings.provider === "embedded") {
+    if (!isDesktop() || !window.kernel?.embedded) throw new ModelError("Built-in local text requires the Windows desktop app.");
+    if (opts.tools?.length || opts.messages.some(m => typeof m.content !== "string" || m.role === "tool" || (m.role === "assistant" && m.tool_calls?.length))) throw new ModelError("Built-in local text cannot use tools or images. Choose another model for agent tasks.");
+  }
   const key = preset.needsKey ? (opts.apiKey || await secrets.get(apiKeyName(settings.provider))) : undefined;
   if (preset.needsKey && !key) throw new Error("No API key set for this provider. Add it in Settings.");
 

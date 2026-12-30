@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("kernel", {
+  embedded: { status: () => ipcRenderer.invoke("embedded:status"), install: () => ipcRenderer.invoke("embedded:install"), stop: () => ipcRenderer.invoke("embedded:stop") },
   computer: {
     status: () => ipcRenderer.invoke("computer:status"),
     enable: () => ipcRenderer.invoke("computer:enable"),

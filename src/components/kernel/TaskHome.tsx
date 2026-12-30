@@ -5,7 +5,7 @@ import { KButton } from "./ui";
 export function TaskControls({ settings, computerEnabled, onModel, onPermissions }: {
   settings: Settings; computerEnabled: boolean; onModel: () => void; onPermissions: () => void;
 }) {
-  const provider = settings.provider === "demo" ? "Demo mode" : settings.provider === "ollama" ? "Local endpoint" : "Configured model";
+  const provider = settings.provider === "demo" ? "Demo mode" : settings.provider === "embedded" ? "Local text only" : settings.provider === "ollama" ? "Local endpoint" : "Configured model";
   return <div className="mt-1 flex flex-wrap items-center gap-1 px-1 text-xs">
     <KButton variant="ghost" className="min-h-9 max-w-full gap-1.5 rounded-lg px-2 text-xs text-muted-foreground" onClick={onModel} aria-label="Model settings">
       <Laptop className="size-3.5 shrink-0" aria-hidden />
