@@ -29,3 +29,33 @@ describe("multimodal model messages", () => {
     expect(body.messages[1].content[1]).toEqual(image);
   });
 });
+
+describe("terminal stream latency",()=>{
+  const settings: Settings={id:"settings",onboarded:true,provider:"opensource",baseUrl:"/api/opensource",model:"openai-fast"};
+  const request=()=>streamChat({settings,messages:[{role:"user",content:"Test"}],onToken:()=>undefined});
+  const frame=(choice:unknown)=>"data: "+JSON.stringify({choices:[choice]})+"\n\n";
+  afterEach(()=>vi.unstubAllGlobals());
+  it("returns at DONE even when the connection stays open",async()=>{
+    const cancel=vi.fn();
+    const body=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(frame({delta:{content:"Ready"}})+"data: [DONE]\n\n"));},cancel});
+    vi.stubGlobal("fetch",vi.fn(async()=>new Response(body,{headers:{"Content-Type":"text/event-stream"}})));
+    expect((await request()).text).toBe("Ready");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+  it("returns completed tools without waiting for socket EOF", async()=>{
+    const cancel=vi.fn();
+    const body=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(frame({delta:{tool_calls:[{index:0,id:"t1",type:"function",function:{name:"read_file",arguments:'{"path":"a.txt"}'}}]},finish_reason:"tool_calls"})));},cancel});
+    vi.stubGlobal("fetch",vi.fn(async()=>new Response(body,{headers:{"Content-Type":"text/event-stream"}})));
+    expect((await request()).toolCalls[0]?.function.name).toBe("read_file");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+  it("rejects the entire malformed tool batch",async()=>{
+    const data=frame({delta:{tool_calls:[{index:0,id:"t1",function:{name:"read_file",arguments:'{"path":"a.txt"}'}},{index:1,id:"t2",function:{name:"write_file",arguments:'{"path":'}}]},finish_reason:"tool_calls"});
+    vi.stubGlobal("fetch",vi.fn(async()=>new Response(data,{headers:{"Content-Type":"text/event-stream"}})));
+    await expect(request()).rejects.toThrow(/did not complete valid tool/);
+  });
+  it("rejects tool calls before a terminal event",async()=>{
+    vi.stubGlobal("fetch",vi.fn(async()=>new Response(frame({delta:{tool_calls:[{index:0,id:"t1",function:{name:"write_file",arguments:'{}'}}]}}),{headers:{"Content-Type":"text/event-stream"}})));
+    await expect(request()).rejects.toThrow(/did not complete valid tool/);
+  });
+});

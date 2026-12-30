@@ -123,3 +123,28 @@ describe("computer tool approval boundaries", () => {
     expect(mocks.execute).not.toHaveBeenCalled();
   });
 });
+
+describe("task latency",()=>{
+  it("counts time spent on approval toward legacy provider cooldown",async()=>{
+    vi.useFakeTimers();
+    const request=input(undefined,vi.fn(async()=>{await new Promise(resolve=>setTimeout(resolve,60_000));return true;}));
+    request.settings={...settings,provider:"opensource"};
+    try{
+      const pending=runAgent(request);
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(mocks.streamChat).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.streamChat).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(45_000);
+      await pending;
+      expect(mocks.streamChat).toHaveBeenCalledTimes(4);
+    }finally{vi.useRealTimers();}
+  });
+  it("does not retransmit an already-delivered screenshot",async()=>{
+    mocks.execute.mockResolvedValueOnce({target:{title:"Notepad"},snapshotId:"123e4567-e89b-12d3-a456-426614174000",screenshotDataUrl:"data:image/jpeg;base64,ZmFrZQ=="});
+    mocks.streamChat.mockReset().mockResolvedValueOnce({text:"",toolCalls:[planCall]}).mockResolvedValueOnce({text:"",toolCalls:[visualInspectCall]}).mockResolvedValueOnce({text:"",toolCalls:[completeCall]}).mockResolvedValue({text:"Finished",toolCalls:[]});
+    await runAgent(input());
+    expect(JSON.stringify(mocks.streamChat.mock.calls[2]?.[0].messages)).toContain("data:image/jpeg;base64,ZmFrZQ==");
+    expect(JSON.stringify(mocks.streamChat.mock.calls[3]?.[0].messages)).not.toContain("data:image/jpeg;base64,ZmFrZQ==");
+  });
+});

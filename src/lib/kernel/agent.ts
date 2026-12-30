@@ -512,12 +512,18 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
   };
 
+  let lastFreeModelCompletedAt: number | null = null;
   try {
   for (let turn = 0; turn < 24; turn++) {
     signal.throwIfAborted();
-    if (settings.provider === "opensource" && turn > 0) {
-      emit({ type: "status", orb: "thinking", label: "Waiting for free model · up to 45 seconds" });
-      await sleep(45000, signal);
+    if (settings.provider === "opensource" && lastFreeModelCompletedAt !== null) {
+      // Time spent waiting for user approval or performing tools counts toward
+      // the conservative legacy cooldown. Never accelerate its request cadence.
+      const remaining = Math.max(0, 45_000 - (Date.now() - lastFreeModelCompletedAt));
+      if (remaining > 0) {
+        emit({ type: "status", orb: "thinking", label: "Waiting for legacy model · " + Math.ceil(remaining / 1000) + "s" });
+        await sleep(remaining, signal);
+      }
     }
     let visualMessageIndex = -1;
     if (computerObservationPending) {
@@ -535,7 +541,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     try {
       res = await streamChat({
         settings,
-        messages,
+        messages: messages.slice(),
         tools: availableTools,
         signal,
         onToken: (d) => {
@@ -546,6 +552,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         },
       });
     } catch (error) {
+      if (settings.provider === "opensource") lastFreeModelCompletedAt = Date.now();
       signal.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
       const status = error && typeof error === "object" && "status" in error ? Number((error as { status?: unknown }).status) : 0;
@@ -557,7 +564,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       emit({ type: "status", orb: "thinking", label: "Image input unavailable · using accessibility" });
       continue;
     }
+    if (settings.provider === "opensource") lastFreeModelCompletedAt = Date.now();
     signal.throwIfAborted();
+    // Keep the inspection metadata and answer, not image bytes on later turns.
+    if (visualMessageIndex >= 0) messages[visualMessageIndex] = {
+      role: "user", content: "The approved screenshot was delivered in the preceding turn. Request a fresh approved inspection if another image is necessary.",
+    };
     if (res.text) emit({ type: "text", delta: "\n\n" });
     messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.length ? res.toolCalls : undefined });
     if (!res.toolCalls.length) {
