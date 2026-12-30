@@ -12,19 +12,26 @@ This is a direction of travel, not a promise that every item is scheduled or alr
 
 ## Stage 2 — Establish a secure agent runtime
 
-- Separate planning, execution, and assessment responsibilities.
-- Introduce explicit capability manifests for each tool adapter.
-- Add bounded task plans, local event traces, and clear failure states.
-- Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
-- Preserve user interruption and least-privilege permissions as runtime invariants.
+**Progress:** bounded dependency-aware plans, serial subtask scheduling, completion/failure transitions, dependent-task blocking, local metadata journaling, and interruption detection are implemented. This is a model-guided single-run scheduler, not a parallel multi-agent runtime or automatic resume system.
+
+- [x] Add bounded task plans, dependency validation, local event traces, and explicit failure states.
+- [x] Preserve user interruption; cancellation marks the active subtask and does not replay work.
+- [ ] Separate planning, execution, and assessment into independently enforced runtime roles.
+- [ ] Introduce explicit capability manifests for each tool adapter.
+- [ ] Add enforceable process, filesystem, network, and resource isolation before offering autonomous command execution.
+- [ ] Move authorization enforcement for all consequential tools into a trusted runtime boundary.
 
 ## Stage 3 — Improve desktop perception and interaction
 
-- Combine accessibility metadata with carefully scoped visual context.
-- Improve target grounding and uncertainty reporting.
-- Explore continuous/low-latency interaction while preserving user visibility and interrupt priority.
-- Add visual guidance only where it helps users understand what the agent is doing.
-- Keep consequential actions behind explicit confirmation.
+**Progress:** one-shot approved screenshot inspection, multimodal delivery to the selected model, screenshot-relative visual clicks, bounds checks, and stale-frame fingerprint rejection are implemented for Windows. This is not continuous desktop streaming or full visual-agent parity.
+
+- [x] Combine accessibility metadata with carefully scoped, user-approved visual context.
+- [x] Ground visual clicks in the inspected screenshot and reject stale frames before input.
+- [ ] Improve target grounding and calibrated uncertainty reporting through evaluation.
+- [ ] Explore continuous/low-latency screen observation only with clear capture indicators, per-session consent, pause controls, and privacy-preserving evaluation.
+- [x] Add a persistent Windows control overlay with text steering and an independent stop action.
+- [ ] Add contextual visual guidance/annotations only after continuous capture privacy and performance are evaluated.
+- [x] Keep consequential computer actions behind explicit confirmation.
 
 ## Stage 4 — Expand platform coverage
 

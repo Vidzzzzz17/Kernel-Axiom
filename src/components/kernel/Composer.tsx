@@ -28,7 +28,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
     };
     return (
       <div className={className}><form
-        className={cn("glass flex items-end gap-1 rounded-[28px] p-1.5")}
+        className={cn("ka-composer glass flex flex-wrap items-center gap-1 rounded-2xl p-2")}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -42,7 +42,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
           catch { setFileError("Couldn't read this file."); }
           e.target.value = "";
         }} />
-        <IconButton type="button" label="Attach text file" onClick={() => fileRef.current?.click()} className="text-muted-foreground">
+        <IconButton type="button" label="Attach text file" onClick={() => fileRef.current?.click()} className="order-2 size-9 min-w-9 text-muted-foreground">
           <Plus className="size-5" aria-hidden />
         </IconButton>
         <label className="sr-only" htmlFor="composer">
@@ -61,22 +61,23 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
             }
           }}
           placeholder={placeholder}
-          className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-[15px] outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+          className="order-1 max-h-40 min-h-12 w-full resize-none bg-transparent px-2 py-2.5 text-[15px] outline-none placeholder:text-muted-foreground focus-visible:outline-none"
         />
         {hint && !value && (
-          <kbd className="mb-3 mr-1 hidden font-mono text-xs text-muted-foreground sm:block">⌘K</kbd>
+          <kbd className="order-3 hidden font-mono text-xs text-muted-foreground sm:block">Ctrl K</kbd>
         )}
         {onVoice && !running && (
-          <IconButton type="button" label="Voice mode" onClick={onVoice}>
+          <IconButton type="button" label="Voice mode" className="order-4 ml-auto size-9 min-w-9" onClick={onVoice}>
             <Mic className="size-5" aria-hidden />
           </IconButton>
         )}
+        {running && <IconButton type="submit" label="Send steering instruction" className="order-4 ml-auto size-9 min-w-9" disabled={!value.trim()}><ArrowUp className="size-4" aria-hidden /></IconButton>}
         {running ? (
-          <IconButton type="button" variant="primary" label="Stop" onClick={onStop}>
+          <IconButton type="button" variant="primary" label="Stop" className="order-5 size-9 min-w-9" onClick={onStop}>
             <Square className="size-4 fill-current" aria-hidden />
           </IconButton>
         ) : (
-          <IconButton type="submit" variant="primary" label="Send" disabled={!value.trim()}>
+          <IconButton type="submit" variant="primary" label="Send" className="order-5 size-9 min-w-9" disabled={!value.trim()}>
             <ArrowUp className="size-5" aria-hidden />
           </IconButton>
         )}

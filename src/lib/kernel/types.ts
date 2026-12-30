@@ -33,6 +33,7 @@ export interface Step {
   status: StepStatus;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
+  attempts?: number | undefined;
 }
 
 export interface ApprovalRequest {
@@ -71,7 +72,30 @@ export interface MemoryNote {
   updatedAt: number;
 }
 
-export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama";
+export interface AgentActionRecord {
+  id: string;
+  runId: string;
+  toolName: string;
+  status: "pending" | "completed" | "uncertain";
+  result?: string | undefined;
+  createdAt: number;
+  completedAt?: number | undefined;
+}
+
+export interface AgentTraceRecord {
+  id: string;
+  runId: string;
+  taskId?: string | undefined;
+  createdAt: number;
+  kind: "run" | "status" | "step" | "approval";
+  status?: "started" | "completed" | "failed" | "cancelled" | undefined;
+  orb?: OrbState | undefined;
+  label?: string | undefined;
+  step?: Step | undefined;
+  approval?: { id: string; kind: ApprovalRequest["kind"]; title: string; decision: ApprovalRecord["decision"] } | undefined;
+}
+
+export type ProviderKind = "opensource" | "openrouterfree" | "kernel" | "demo" | "openai" | "openrouter" | "together" | "ollama" | "embedded";
 
 export interface Settings {
   id: "settings";
@@ -93,5 +117,8 @@ export type AgentEvent =
   | { type: "step"; step: Step }
   | { type: "text"; delta: string }
   | { type: "workspace"; patch: Partial<WorkspaceView> }
-  | { type: "approval-result"; record: ApprovalRecord };
+  | { type: "approval-result"; record: ApprovalRecord }
+  | { type: "plan-created"; tasks: { id: string; title: string; dependsOn: string[] }[]; orderedIds: string[] }
+  | { type: "task-state"; taskId: string; title: string; status: "pending" | "running" | "completed" | "failed" | "blocked" | "cancelled"; error?: string }
+  | { type: "assessment"; result: import("./assessor").AssessmentResult };
 

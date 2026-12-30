@@ -16,6 +16,9 @@ extraMetadata:
   main: dist-electron/main.cjs
 asarUnpack:
   - dist-electron/computer.ps1
+  - dist-electron/AxiomInput.dll
+  - dist-electron/voice-recognition.ps1
+  - dist-electron/kernel-appcontainer.exe
 win:
   target:
     - target: nsis
