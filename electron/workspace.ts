@@ -177,7 +177,9 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
       cwd: stage.root, windowsHide: true, env: executionEnvironment({ ...extraEnv, ...stage.environment }), stdio: ["ignore", "pipe", "pipe"],
     });
     activeProcesses.add(p);
+    let cancelled = false;
     const cancel = () => {
+      cancelled = true;
       const fallbackKill = () => {
         if (p.pid && p.exitCode === null && p.signalCode === null) terminateProcessTree(p.pid, p);
       };
@@ -212,20 +214,31 @@ async function runWindowsIsolatedProcess(cmd: string, args: string[] | null, cwd
         owned?.delete(p);
         if (owned?.size === 0) taskProcesses.delete(taskToken);
       }
+      const helperTimedOut = code === 124;
       let syncNote = "";
+      let syncFailed = false;
       try {
-        const result = await stage.syncBack();
-        if (result.conflicts) syncNote = "\n" + result.conflicts + " workspace change(s) were not copied back because the original files changed concurrently.";
+        // Only a successful, non-cancelled isolated run may commit staged data.
+        // A failed or interrupted process must not silently publish partial work.
+        if (code === 0 && !cancelled && !timedOut && !error) {
+          const result = await stage.syncBack();
+          if (result.conflicts) {
+            syncFailed = true;
+            syncNote = "\n" + result.conflicts + " workspace change(s) were not copied back because the original files changed concurrently.";
+          }
+        } else {
+          syncNote = "\nIsolated workspace changes discarded because execution did not complete successfully.";
+        }
       } catch (syncError) {
+        syncFailed = true;
         syncNote = "\nWorkspace changes could not be synchronized: " + String(syncError);
       } finally {
         await stage.dispose().catch(() => undefined);
       }
-      const helperTimedOut = code === 124;
       resolve({
         stdout,
         stderr: (error ? String(error) : stderr) + (timedOut || helperTimedOut ? "\nProcess timed out after " + safeTimeout + " ms." : "") + syncNote,
-        code: timedOut || helperTimedOut || !!error ? -1 : code ?? -1,
+        code: cancelled || timedOut || helperTimedOut || !!error || syncFailed ? -1 : code ?? -1,
       });
     };
     p.stdout?.on("data", (chunk: Buffer) => { stdout = appendBounded(stdout, chunk, OUTPUT_LIMITS.stdout); });

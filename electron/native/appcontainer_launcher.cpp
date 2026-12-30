@@ -254,7 +254,16 @@ int wmain(int argc, wchar_t** argv) {
   if (!cancelEvent) { std::wcerr << L"Unable to create cancellation event.\\n"; CloseHandle(parentProcess); return 125; }
 
   std::wstring command = quote(executable.wstring());
-  for (int i = 7; i < argc; ++i) command += L" " + quote(argv[i]);
+  // cmd.exe parses /c as a raw command string, not as CRT argv. Keep the
+  // switches unquoted and use /s's outer quote pair without CRT escaping.
+  // This changes only argument serialization, never the AppContainer grants.
+  if (argc == 11 && _wcsicmp(executable.filename().c_str(), L"cmd.exe") == 0 &&
+      _wcsicmp(argv[7], L"/d") == 0 && _wcsicmp(argv[8], L"/s") == 0 &&
+      _wcsicmp(argv[9], L"/c") == 0) {
+    command += L" /d /s /c \"" + std::wstring(argv[10]) + L"\"";
+  } else {
+    for (int i = 7; i < argc; ++i) command += L" " + quote(argv[i]);
+  }
   std::vector<wchar_t> mutableCommand(command.begin(), command.end());
   mutableCommand.push_back(L'\0');
 
@@ -299,7 +308,7 @@ int wmain(int argc, wchar_t** argv) {
 
   PROCESS_INFORMATION process{};
   const std::wstring cwd = workspace.wstring();
-  const BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
+  const BOOL created = CreateProcessW(executable.c_str(), mutableCommand.data(), nullptr, nullptr, TRUE,
     EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
     nullptr, cwd.c_str(), &startup.StartupInfo, &process);
   DeleteProcThreadAttributeList(attributes);

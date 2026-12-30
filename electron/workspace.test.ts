@@ -32,9 +32,11 @@ describe("desktop safe folder", () => {
   });
   it("runs JavaScript and shell commands inside the folder", async () => {
     const r = await ws.run("console.log(process.cwd())", "javascript");
+    expect(r.code, r.stderr).toBe(0);
     if (process.platform === "win32") expect(r.stdout.trim()).toContain("kernel-appcontainer-");
     else expect(fs.realpathSync.native(r.stdout.trim())).toBe(fs.realpathSync.native(root));
     const c = await ws.cmd("echo hi");
+    expect(c.code, c.stderr).toBe(0);
     expect(c.stdout.trim()).toBe("hi");
   });
   it("does not pass unrelated application secrets into child processes", async () => {
@@ -103,6 +105,23 @@ describe("desktop safe folder", () => {
     } finally { fs.rmSync(linkRoot, { recursive: true, force: true }); }
   });
   if (process.platform === "win32") {
+    it("preserves cmd.exe quoting and redirection in the isolated workspace", async () => {
+      const result = await ws.cmd('echo hello>"shell output.txt"');
+      expect(result.code, result.stderr).toBe(0);
+      expect((await ws.read("shell output.txt")).trim()).toBe("hello");
+    });
+    it("discards isolated writes when the command fails", async () => {
+      const result = await runProcess(process.execPath, ["-e", "require('node:fs').writeFileSync('failed-output.txt','partial'); process.exit(3)"], root, 15_000);
+      expect(result.code).toBe(3);
+      expect(result.stderr).toContain("discarded");
+      expect(fs.existsSync(path.join(root, "failed-output.txt"))).toBe(false);
+    });
+    it("discards isolated writes on timeout", async () => {
+      const result = await runProcess(process.execPath, ["-e", "require('node:fs').writeFileSync('timed-output.txt','partial'); console.log('staged'); setInterval(()=>{},1000)"], root, 2_000);
+      expect(result.code).toBe(-1);
+      expect(result.stderr).toContain("discarded");
+      expect(fs.existsSync(path.join(root, "timed-output.txt"))).toBe(false);
+    });
     it("runs Windows commands inside AppContainer and syncs permitted workspace writes", async () => {
       const code = "require('node:fs').writeFileSync('appcontainer-output.txt','isolated')";
       const result = await runProcess(process.execPath, ["-e", code], root, 15_000);
