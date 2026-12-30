@@ -22,11 +22,11 @@ function distinctFrom(values: unknown[], newer: Map<string, number>): unknown[] 
   });
 }
 function sameTarget(value: Dict): string | null {
-  const target = value.target;
-  if (!isRecord(target) || typeof target.windowId !== "string" ||
-      typeof target.processId !== "number" || !Number.isInteger(target.processId) ||
-      typeof value.snapshotId !== "string" || !Array.isArray(value.controls) || !Array.isArray(value.windows)) return null;
-  return JSON.stringify([target.windowId, target.processId]);
+  const target = value["target"];
+  if (!isRecord(target) || typeof target["windowId"] !== "string" ||
+      typeof target["processId"] !== "number" || !Number.isInteger(target["processId"]) ||
+      typeof value["snapshotId"] !== "string" || !Array.isArray(value["controls"]) || !Array.isArray(value["windows"])) return null;
+  return JSON.stringify([target["windowId"], target["processId"]]);
 }
 
 /** Bound repeated native inspection context without touching the true observation
@@ -55,7 +55,7 @@ export function compactInspectionContext(messages: readonly WireMessage[]): Wire
     if (!isRecord(value)) continue;
     const target = sameTarget(value);
     if (!target) continue;
-    const controls = value.controls as unknown[], windows = value.windows as unknown[];
+    const controls = value["controls"] as unknown[], windows = value["windows"] as unknown[];
     const next = latest.get(target);
     if (!next) {
       latest.set(target, { controls: counts(controls), windows: counts(windows) });
