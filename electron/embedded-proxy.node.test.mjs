@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EmbeddedEngine, EMBEDDED_MODEL, buildLaunchArgs } from "./embedded-engine.mjs";
+import { EmbeddedEngine, EMBEDDED_MODEL, buildLaunchArgs, hashFile } from "./embedded-engine.mjs";
 import { embeddedProxy } from "./embedded-proxy.mjs";
 const request=body=>new Request("app://kernel/api/local-embedded/chat/completions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 const input={model:EMBEDDED_MODEL,stream:true,messages:[{role:"user",content:"Hi"}]};
@@ -36,4 +36,21 @@ test("candidate profile is fixed, separate and not the default text runtime",()=
   const agent=buildLaunchArgs("model",1,"key",4,"agent-preview");
   assert(!normal.includes("--jinja"));assert(agent.includes("--jinja"));
   assert.equal(agent[agent.indexOf("--host")+1],"127.0.0.1");
+});
+
+test("large buffered hash preserves exact pinned SHA-256 and rejects oversized files",async()=>{
+  const {mkdtemp,writeFile,rm}=await import("node:fs/promises");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {createHash}=await import("node:crypto");
+  const dir=await mkdtemp(join(tmpdir(),"axiom-hash-"));
+  try{
+    const file=join(dir,"fixture.gguf"), data=Buffer.alloc(2*1024*1024+17,0x6a);
+    data[data.length-1]=0x55;
+    await writeFile(file,data);
+    assert.equal(await hashFile(file,data.length),createHash("sha256").update(data).digest("hex"));
+    await assert.rejects(hashFile(file,data.length-1),/bounded file/);
+    const controller=new AbortController();controller.abort();
+    await assert.rejects(hashFile(file,data.length,controller.signal),/abort/i);
+  }finally{await rm(dir,{force:true,recursive:true});}
 });

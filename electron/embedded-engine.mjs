@@ -32,7 +32,8 @@ export async function hashFile(filename, maxSize, signal) {
   const stat = await fsp.lstat(filename);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maxSize) throw new Error("Local model file is not a regular, bounded file.");
   const h = createHash("sha256");
-  const stream = fs.createReadStream(filename, { signal });
+  // Bounded larger reads reduce event-loop and filesystem calls for GB-sized GGUFs.
+  const stream = fs.createReadStream(filename, { signal, highWaterMark: 1024 * 1024 });
   for await (const chunk of stream) h.update(chunk);
   return h.digest("hex");
 }
@@ -162,15 +163,24 @@ export class EmbeddedEngine {
       const signal = AbortSignal.timeout(120_000);
       if (!(await this.status()).downloaded) throw new Error("Download the built-in model in Settings first.");
       await this.ensureCache();
-      for (const asset of this.assets) {
-        if (await hashFile(this.assetPath(asset), asset.maxSize, signal) !== asset.sha256) throw new Error("Local model or runtime failed SHA-256 verification.");
-      }
+      const [runtimeAsset, modelAsset] = this.assets;
+      // Authenticate the archive before extraction. Model verification and
+      // extraction are independent; overlap them, but never start unverified code
+      // or load unverified weights.
+      if (await hashFile(this.assetPath(runtimeAsset), runtimeAsset.maxSize, signal) !== runtimeAsset.sha256) throw new Error("Local runtime failed SHA-256 verification.");
       if (generation !== this.generation) throw new Error("Local model startup cancelled.");
       const dir = await fsp.mkdtemp(path.join(this.root, "runtime-"));
       let child;
       try {
         const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
-        await runProcess(tar, ["-xf", this.assetPath(this.assets[0]), "-C", dir], dir, signal);
+        const [verified, extracted] = await Promise.allSettled([
+          hashFile(this.assetPath(modelAsset), modelAsset.maxSize, signal),
+          runProcess(tar, ["-xf", this.assetPath(runtimeAsset), "-C", dir], dir, signal),
+        ]);
+        // Wait for both jobs to finish before cleaning up a failed temp runtime.
+        if (verified.status === "rejected") throw verified.reason;
+        if (verified.value !== modelAsset.sha256) throw new Error("Local model failed SHA-256 verification.");
+        if (extracted.status === "rejected") throw extracted.reason;
         const exec = await findRuntime(dir);
         if (generation !== this.generation) throw new Error("Local model startup cancelled.");
         const port = await portOnLoopback(), key = randomBytes(32).toString("hex");
@@ -186,7 +196,7 @@ export class EmbeddedEngine {
           failed = true; if (this.process === child) { this.session = null; this.process = null; }
           void fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
         });
-        for (let i = 0; i < 240; i++) {
+        for (let i = 0; !signal.aborted; i++) {
           if (failed || generation !== this.generation || signal.aborted) throw new Error("Local model failed to start or was stopped.");
           try {
             const auth = { Authorization: "Bearer " + key };
@@ -197,7 +207,8 @@ export class EmbeddedEngine {
               if (denied.status === 401 && !failed && generation === this.generation) { this.session = { origin, key }; return this.session; }
             }
           } catch { /* Poll only loopback until child is ready. */ }
-          await delay(500);
+          // Detect readiness quickly; this polling is only over authenticated loopback.
+          await delay(i < 20 ? 100 : 250);
         }
         throw new Error("Local model startup timed out.");
       } catch (error) {

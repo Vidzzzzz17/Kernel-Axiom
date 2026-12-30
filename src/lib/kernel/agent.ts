@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
 import { resolveBase, streamChat, type ToolDef, type WireContentPart, type WireMessage } from "./modelClient";
+import { compactInspectionContext } from "./inspection-context";
 import { db, claimAgentAction, getInterruptedAgentRuns, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateTaskPlan, type ValidatedTaskPlan } from "./taskPlan";
@@ -280,8 +281,12 @@ async function ensureWorkspace(signal: AbortSignal) {
 async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId }: RunAgentInput) {
   const st = stepper(emit);
   const desktop = isDesktop() && !!window.kernel?.workspace;
-  const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
-  const memories = (await db.memory.where("path").startsWith("memory/").toArray()).map((m) => `- ${m.content}`).join("\n");
+  const [computerReady, memoryRows] = await Promise.all([
+    desktop ? window.kernel?.computer?.status().then(status=>status.enabled) : false,
+    db.memory.where("path").startsWith("memory/").toArray(),
+  ]);
+  signal.throwIfAborted();
+  const memories = memoryRows.map((m) => `- ${m.content}`).join("\n");
   const messages: WireMessage[] = [
     { role: "system", content: SYSTEM + COMPUTER_SYSTEM + `\nEnvironment: ${desktop ? "desktop app with a real workspace folder" : "web browser; files are the user's saved notes, run_command is unavailable"}. PC control: ${computerReady ? "enabled" : "disabled; use the PC setup button in the Windows app to enable it"}.` + (memories ? `\nKnown about the user:\n${memories}` : "") },
     ...history.map((m) => ({ role: m.role, content: m.content }) as WireMessage),
@@ -687,7 +692,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     try {
       res = await streamChat({
         settings,
-        messages: messages.slice(),
+        messages: compactInspectionContext(messages),
         tools: currentToolDefinitions(),
         signal,
         onToken: (d) => {

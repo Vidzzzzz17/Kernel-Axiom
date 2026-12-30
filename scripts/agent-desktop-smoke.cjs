@@ -39,7 +39,7 @@ async function traceState(page){
      fixture.once("exit",c=>{clearTimeout(timer);reject(Error("Fixture exited: "+c));});
    });
    let phase=0,turn=0,requests=0,verified=false,stoppedBeforeVerification=false;
-   let firstVisible=0,started=0,coveredPoint=null;
+   let firstVisible=0,started=0,coveredPoint=null,firstInspection=null;
    const routeErrors=[];
    await page.route(endpoint+"/chat/completions",async route=>{
      try{
@@ -57,6 +57,7 @@ async function traceState(page){
        else if(n===2){
          assert(offered.has("computer_click"));
          const snapshot=observation();
+         if(phase===0)firstInspection={id:last.tool_call_id,content:last.content};
          const control=phase===0?snapshot.controls.find(c=>c.name==="Fixture click"):snapshot.controls.find(c=>c.type==="ControlType.Edit"||/EDIT/i.test(c.className));
          assert(control,"Expected known disposable fixture control");
          if(phase===0){
@@ -85,6 +86,12 @@ async function traceState(page){
          if(phase===0){
            assert(offered.has("complete_task"));
            assert(snapshot.controls.some(c=>c.name==="Click verified"),"Actual click verification missing");
+           assert(!snapshot.historicalInspection,"Latest verification snapshot must remain complete");
+           const prior=body.messages.find(m=>m.role==="tool"&&m.tool_call_id===firstInspection?.id);
+           assert(prior,"Historical observation must remain in request");
+           const priorSize=Buffer.byteLength(firstInspection.content), sentSize=Buffer.byteLength(prior.content);
+           assert(sentSize<=priorSize,"Historical observation must not grow");
+           console.log("Native inspection context before/after bytes:",priorSize,sentSize);
            verified=true;
            response=tool("complete_task",{summary:"Disposable fixture clicked.",verification:'Fresh native inspection contains "Click verified".'},requests);
          }else{assert(offered.has("computer_type"));response=tool("computer_type",{snapshotId:snapshot.snapshotId,text:"MUST NOT TYPE AFTER STOP"},requests);}
