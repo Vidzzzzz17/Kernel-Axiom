@@ -32,7 +32,7 @@ const durableLedger: AgentActionLedger = {
   listForRun: runId => db.agentActions.where("runId").equals(runId).toArray(),
 };
 class UncertainActionError extends Error {
-  constructor() { super("Action outcome is uncertain. No further side effects in this run; inspect current state and start a new task if a fresh authorized attempt is needed."); }
+  constructor(diagnostic?: string) { super("Action outcome is uncertain. No further side effects in this run; inspect current state and start a new task if a fresh authorized attempt is needed."+(diagnostic?" Native diagnostic: "+diagnostic.split(/\r?\n/)[0]!.slice(0,240):"")); }
 }
 
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
@@ -400,7 +400,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       } catch (error) {
         signal.throwIfAborted();
         st.finish(step, { status: "failed" });
-        if (runId && isSideEffectTool(name)) throw new UncertainActionError();
+        if (runId && isSideEffectTool(name)) throw new UncertainActionError(error instanceof Error ? error.message : String(error));
         return `Computer action failed: ${(error as Error).message}`;
       }
     }

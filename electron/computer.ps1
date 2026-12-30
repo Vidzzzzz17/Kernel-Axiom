@@ -73,6 +73,18 @@ public static class AxiomInput {
 }
 '@
 [void][AxiomInput]::SetProcessDPIAware()
+# Wait for Windows to confirm foreground focus, never input to an unverified target.
+# Poll instead of always imposing a 180ms sleep on successful nonvisual actions.
+function Confirm-Foreground([IntPtr]$handle, [int]$settleMs) {
+  if ([AxiomInput]::GetForegroundWindow() -ne $handle) {
+    [void][AxiomInput]::SetForegroundWindow($handle)
+    $deadline = [DateTime]::UtcNow.AddMilliseconds(900)
+    while ([AxiomInput]::GetForegroundWindow() -ne $handle -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 35 }
+  }
+  if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Windows did not focus the target. Bring it to the front and retry.' }
+  if ($settleMs -gt 0) { Start-Sleep -Milliseconds $settleMs }
+  if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Target focus changed before action. Inspect again.' }
+}
 function Get-VisualHash([IntPtr]$handle) {
   $rect = [AxiomInput]::Bounds($handle)
   $width = [int]($rect.Right - $rect.Left)
@@ -144,9 +156,7 @@ if ($request.action -eq 'inspect') {
   if ($request.visual -eq $true) {
     # Capture only after the selected window is foregrounded. Otherwise the first
     # click would change focus styling and invalidate an otherwise fresh frame.
-    [void][AxiomInput]::SetForegroundWindow($handle)
-    Start-Sleep -Milliseconds 180
-    if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Windows did not focus the target for visual inspection.' }
+    Confirm-Foreground $handle 180
     $width = [int]($target.right - $target.left)
     $height = [int]($target.bottom - $target.top)
     if ($width -lt 1 -or $height -lt 1 -or $width -gt 12000 -or $height -gt 12000 -or ($width * $height) -gt 20000000) { throw 'Target window dimensions are outside the supported capture range.' }
@@ -199,9 +209,14 @@ foreach ($field in @('processId','title','left','top','right','bottom')) {
   if ($current[$field] -ne $expected.$field) { throw 'The target window changed. Inspect it again.' }
 }
 if ([AxiomInput]::IsIconic($handle)) { throw 'Target was minimized. Inspect again after restoring it.' }
-[void][AxiomInput]::SetForegroundWindow($handle)
-Start-Sleep -Milliseconds 180
-if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Windows did not focus the target. Bring it to the front and retry.' }
+$settle = if ($request.requireVisualMatch -eq $true) { 180 } else { 35 }
+Confirm-Foreground $handle $settle
+# Foregrounding a window can change its title or bounds. Recheck the same target before input.
+$current = Get-Target $handle
+foreach ($field in @('processId','title','left','top','right','bottom')) {
+  if ($current[$field] -ne $expected.$field) { throw 'The target window changed while focusing. Inspect it again.' }
+}
+if ([AxiomInput]::GetForegroundWindow() -ne $handle) { throw 'Target focus changed before action. Inspect again.' }
 switch ($request.action) {
   'click' {
     if ($request.requireVisualMatch -eq $true) {

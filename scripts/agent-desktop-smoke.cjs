@@ -70,7 +70,7 @@ async function traceState(page){
        }else if(phase===0&&n===5)response=answer("Fixture click verified by fresh inspection.");
        else{stoppedBeforeVerification=true;throw Error("Unexpected continuation after Stop");}
        await route.fulfill({status:200,headers,body:response});
-     }catch(e){routeErrors.push(String(e));await route.fulfill({status:500,headers,body:"Fixture protocol error"}).catch(()=>{});}
+     }catch(e){routeErrors.push(String(e));console.error("Fixture protocol diagnostic:",String(e),route.request().postDataJSON()?.messages?.filter(m=>m.role==="tool").at(-1)?.content?.slice(0,1800));await route.fulfill({status:500,headers,body:"Fixture protocol error"}).catch(()=>{});}
    });
    await page.getByRole("button",{name:"Get started",exact:true}).click();
    await page.getByLabel("Model provider").selectOption("ollama");

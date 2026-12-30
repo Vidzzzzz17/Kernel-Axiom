@@ -37,7 +37,7 @@ export function VoiceMode({running,orb,toolLabel,reply,hasPending,onSend,onStop,
   const latest=useRef({running,hasPending,onSend,onStop,autoSend});
   latest.current={running,hasPending,onSend,onStop,autoSend};
   const w=typeof window==="undefined"?undefined:window as unknown as Record<string,(new()=>SR)|undefined>;
-  const Ctor=w?.SpeechRecognition ?? w?.webkitSpeechRecognition;
+  const Ctor=w?.['SpeechRecognition'] ?? w?.['webkitSpeechRecognition'];
   useEffect(()=>{
     alive.current=true;
     let live=true;
