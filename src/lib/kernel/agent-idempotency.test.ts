@@ -109,3 +109,14 @@ describe("agent side-effect idempotency", () => {
     expect(secondExecution).not.toHaveBeenCalled();
   });
 });
+
+it("guards command and visual input and doesn't store raw results when redaction is enabled",async()=>{
+  const {store,rows}=ledger();
+  const execute=vi.fn(async()=>"private command output");
+  for(const name of ["run_command","computer_visual_click"]){
+    expect(await runActionOnce(store,"run",name,{value:"a"},execute,{redactResult:true})).toBe("private command output");
+    expect(await runActionOnce(store,"run",name,{value:"a"},execute,{redactResult:true})).toContain("not repeated");
+  }
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify([...rows.values()])).not.toContain("private command output");
+});

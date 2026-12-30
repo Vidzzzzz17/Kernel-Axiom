@@ -26,6 +26,22 @@ const path=require("node:path"),os=require("node:os"),fs=require("node:fs/promis
    const reply=await page.getByText(/^4[.!]?$/).first().textContent({timeout:3000});
    if(!reply)throw Error("Expected genuine reply");
    console.log("Warm question to verified reply elapsed ms:",Date.now()-warm);
+   await page.waitForFunction(async()=>{
+     const records=await new Promise((resolve,reject)=>{
+       const open=indexedDB.open("kernel-axiom");
+       open.onerror=()=>reject(open.error);
+       open.onsuccess=()=>{
+         const db=open.result;
+         const tx=db.transaction(["agentTrace","agentActions"],"readonly");
+         const trace=tx.objectStore("agentTrace").getAll();
+         const actions=tx.objectStore("agentActions").getAll();
+         tx.oncomplete=()=>{db.close();resolve({trace:trace.result,actions:actions.result});};
+         tx.onerror=()=>{db.close();reject(tx.error);};
+       };
+     });
+     return records.actions.length===0 && records.trace.some(row=>row.kind==="run"&&row.status==="completed");
+   },{},{timeout:10000});
+   console.log("PASS: actual IndexedDB recorded completed text run without any side effects.");
    console.log("PASS: packaged Windows Axiom UI got a genuine no-Ollama CPU model reply:",reply);
  }finally{if(app)await app.close();await new Promise(r=>setTimeout(r,1500));await fs.rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:1000}).catch(()=>{});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

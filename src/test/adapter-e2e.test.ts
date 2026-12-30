@@ -6,7 +6,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runAgent } from "../lib/kernel/agent";
-import type { AgentEvent, ApprovalRecord, Settings, Step } from "../lib/kernel/types";
+import { findInterruptedAgentRuns } from "../lib/kernel/agent-recovery";
+import type { AgentActionRecord, AgentTraceRecord, AgentEvent, ApprovalRecord, Settings, Step } from "../lib/kernel/types";
 
 /* ------------------------------------------------------------------ */
 /* Mocks                                                               */
@@ -19,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   writeMemory: vi.fn(),
   fetch: vi.fn(),
+  actions: new Map<string, AgentActionRecord>(),
+  traces: new Map<string, AgentTraceRecord>(),
 }));
 
 vi.mock("../lib/kernel/modelClient", () => ({
@@ -29,7 +32,18 @@ vi.mock("../lib/kernel/modelClient", () => ({
 vi.mock("../lib/kernel/db", () => ({
   uid: (() => { let n = 0; return () => `uid-${++n}`; })(),
   writeMemory: mocks.writeMemory,
+  claimAgentAction: async (row: AgentActionRecord) => {
+    if(mocks.actions.has(row.id) || [...mocks.actions.values()].some(a=>a.runId===row.runId && a.status!=="completed")) return false;
+    mocks.actions.set(row.id,row); return true;
+  },
+  getInterruptedAgentRuns: async (taskId:string) => findInterruptedAgentRuns([...mocks.traces.values()].filter(t=>t.taskId===taskId),[...mocks.actions.values()]),
   db: {
+    agentTrace: { put: async (row:AgentTraceRecord) => { mocks.traces.set(row.id,row); } },
+    agentActions: {
+      get: async (id:string) => mocks.actions.get(id),
+      put: async (row:AgentActionRecord) => { mocks.actions.set(row.id,row); },
+      where: () => ({equals:(runId:string)=>({toArray:async()=>[...mocks.actions.values()].filter(row=>row.runId===runId)})}),
+    },
     memory: {
       where: () => ({
         startsWith: () => ({ toArray: async () => [] }),
@@ -116,6 +130,7 @@ async function runAndCollect(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.actions.clear(); mocks.traces.clear();
   mocks.status.mockResolvedValue({ supported: true, enabled: false, busy: false });
   mocks.stop.mockResolvedValue({ supported: true, enabled: false, busy: false });
   global.fetch = mocks.fetch as unknown as typeof fetch;
@@ -216,7 +231,7 @@ describe("grant expiry", () => {
 /* 6–7. Idempotency                                                    */
 /* ------------------------------------------------------------------ */
 describe("idempotency", () => {
-  it("6. writing same file twice succeeds both times", async () => {
+  it("6. repeated identical file writes are not dispatched twice in a durable run", async () => {
     const bridge = makeWorkspaceBridge();
     Object.defineProperty(window, "kernel", { configurable: true, value: bridge });
 
@@ -230,6 +245,7 @@ describe("idempotency", () => {
     const events: AgentEvent[] = [];
     await runAgent({
       settings: BASE_SETTINGS,
+      taskId:"durable-task",
       signal: new AbortController().signal,
       requestApproval: vi.fn(async () => true),
       prompt: "write x.txt twice",
@@ -242,7 +258,10 @@ describe("idempotency", () => {
       .filter((e): e is Extract<AgentEvent, { type: "step" }> => e.type === "step")
       .filter((e) => (e.step as Step).status === "failed");
     expect(failedSteps).toHaveLength(0);
-    expect(bridge.workspace.writeFile).toHaveBeenCalledTimes(2);
+    expect(bridge.workspace.writeFile).toHaveBeenCalledTimes(1);
+    expect([...mocks.actions.values()]).toHaveLength(1);
+    expect([...mocks.actions.values()][0]).toMatchObject({status:"completed",result:undefined});
+    expect([...mocks.traces.values()].at(-1)).toMatchObject({kind:"run",status:"completed"});
   });
 
   it("7. two web_search calls both reach the network", async () => {
@@ -485,5 +504,33 @@ describe("embedded local text isolation", () => {
     await expect(runAgent({settings:{...BASE_SETTINGS,provider:"embedded"},signal:new AbortController().signal,prompt:"click",history:[],requestApproval,emit:()=>{},takeSteer:()=>[]})).rejects.toThrow("No tools were executed");
     expect(mocks.execute).not.toHaveBeenCalled();
     expect(requestApproval).not.toHaveBeenCalled();
+  });
+});
+
+describe("durable run recovery integration",()=>{
+  it("locks a failed write and refuses another side effect even across recovery",async()=>{
+    const bridge=makeWorkspaceBridge();
+    Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
+    bridge.workspace.writeFile.mockRejectedValueOnce(new Error("transport lost"));
+    const base={settings:BASE_SETTINGS,taskId:"recoverable-task",signal:new AbortController().signal,requestApproval:vi.fn(async()=>true),prompt:"write files",history:[],emit:vi.fn(),takeSteer:()=>[]};
+    const fail=toolCallReply("fail_task",{reason:"Uncertain previous write"});
+    mocks.streamChat.mockReset().mockResolvedValueOnce(planCall()).mockResolvedValueOnce(toolCallReply("write_file",{path:"secret.txt",content:"private text"})).mockResolvedValueOnce(fail).mockResolvedValue(textReply());
+    await runAgent(base);
+    const [interrupted]=findInterruptedAgentRuns([...mocks.traces.values()],[...mocks.actions.values()]);
+    expect(interrupted?.uncertainActions).toEqual([{toolName:"write_file",status:"uncertain"}]);
+    expect(JSON.stringify([...mocks.actions.values()])).not.toContain("private text");
+    expect([...mocks.traces.values()].at(-1)).toMatchObject({kind:"run",status:"failed"});
+    await expect(runAgent(base)).rejects.toThrow("unresolved prior action");
+    mocks.streamChat.mockReset().mockResolvedValueOnce(planCall()).mockResolvedValueOnce(toolCallReply("write_file",{path:"another.txt",content:"new"})).mockResolvedValueOnce(toolCallReply("read_file",{path:"secret.txt"})).mockResolvedValueOnce(fail).mockResolvedValue(textReply());
+    await runAgent({...base,runId:interrupted!.runId});
+    expect(bridge.workspace.writeFile).toHaveBeenCalledTimes(1);
+    expect(bridge.workspace.readFile).toHaveBeenCalledWith("secret.txt");
+    expect([...mocks.actions.values()]).toHaveLength(1);
+  });
+  it("refuses to resume an unknown durable run",async()=>{
+    const bridge=makeWorkspaceBridge();
+    Object.defineProperty(window,"kernel",{configurable:true,value:bridge});
+    await expect(runAgent({settings:BASE_SETTINGS,taskId:"unknown-task",runId:"missing-run",signal:new AbortController().signal,requestApproval:vi.fn(async()=>true),prompt:"write",history:[],emit:vi.fn(),takeSteer:()=>[]})).rejects.toThrow("no longer available");
+    expect(bridge.workspace.writeFile).not.toHaveBeenCalled();
   });
 });

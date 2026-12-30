@@ -80,6 +80,7 @@ export function KernelApp() {
   const [restOrb, setRestOrb] = useState<OrbState>("looking");
   const [now, setNow] = useState(Date.now());
   const abortRef = useRef<AbortController | null>(null);
+  const sendInFlight = useRef(false);
   const steerRef = useRef<string[]>([]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -152,6 +153,9 @@ export function KernelApp() {
         enqueueSteer(text);
         return;
       }
+      if (sendInFlight.current) return;
+      sendInFlight.current = true;
+      try {
       const s = settings ?? DEFAULT_SETTINGS;
       let taskId = activeId;
       const ts = Date.now();
@@ -252,6 +256,7 @@ export function KernelApp() {
       setRun(null);
       setTimeout(() => setRestOrb("idle"), 2400);
       composerRef.current?.focus();
+      } finally { sendInFlight.current = false; }
     },
     [running, settings, activeId, isMobile, enqueueSteer],
   );
@@ -270,7 +275,7 @@ export function KernelApp() {
     abortRef.current?.abort();
   };
   const removeTask = async (id: string) => {
-    if (run?.taskId === id) stop();
+    if (sendInFlight.current) { if (run?.taskId === id) stop(); return; }
     if (activeId === id) setActiveId(null);
     await deleteTask(id);
   };
@@ -498,7 +503,7 @@ export function KernelApp() {
       />
       {computerOpen && <ComputerSetup settings={settings} onClose={() => setComputerOpen(false)} onStatus={setComputerEnabled} />}
       <AnimatePresence>
-        {settingsOpen && <SettingsPanel settings={settings} initialTab={settingsOpen} onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsPanel settings={settings} busy={!!run} initialTab={settingsOpen} onClose={() => setSettingsOpen(false)} />}
       </AnimatePresence>
       <AnimatePresence>
         {voiceOpen && (

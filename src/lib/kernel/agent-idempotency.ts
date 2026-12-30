@@ -10,8 +10,10 @@ export interface AgentActionLedger {
 
 const SIDE_EFFECT_TOOLS = new Set([
   "write_file", "open_url", "copy_to_clipboard", "share", "notify", "remember",
-  "computer_click", "computer_type", "computer_key", "computer_scroll",
+  "computer_click", "computer_type", "computer_key", "computer_scroll", "computer_visual_click", "run_command",
 ]);
+
+export const isSideEffectTool = (name: string) => SIDE_EFFECT_TOOLS.has(name);
 
 // Serialize side effects within this renderer so two concurrent agent calls
 // cannot both pass the unresolved-action check before either writes its claim.
@@ -47,6 +49,7 @@ export async function runActionOnce(
   toolName: string,
   args: Record<string, unknown>,
   execute: () => Promise<string>,
+  options: { redactResult?: boolean } = {},
 ): Promise<string> {
   if (!SIDE_EFFECT_TOOLS.has(toolName)) return execute();
 
@@ -60,7 +63,7 @@ export async function runActionOnce(
   try {
     const id = actionLedgerId(runId, toolName, args);
     const existing = await ledger.get(id);
-    if (existing?.status === "completed") return existing.result ?? "Action already completed; cached result unavailable.";
+    if (existing?.status === "completed") return existing.result ?? "This action was already attempted and recorded. It was not repeated; inspect current state before claiming success.";
     if (existing) return "This action has an unresolved prior attempt. It was not repeated to avoid a duplicate side effect. Inspect the current state and ask the user before trying again.";
     const record: AgentActionRecord = { id, runId, toolName, status: "pending", createdAt: Date.now() };
     // The database implementation performs the unresolved-run check and insert
@@ -68,13 +71,13 @@ export async function runActionOnce(
     // not just calls serialized by the in-memory lock above.
     if (!(await ledger.claim(record))) {
       const raced = await ledger.get(id);
-      if (raced?.status === "completed") return raced.result ?? "Action already completed; cached result unavailable.";
+      if (raced?.status === "completed") return raced.result ?? "This action was already attempted and recorded. It was not repeated; inspect current state before claiming success.";
       const unresolved = (await ledger.listForRun(runId)).find((row) => row.status === "pending" || row.status === "uncertain");
       return `A prior ${unresolved?.toolName ?? toolName} action has an unresolved outcome. No further side effects are allowed in this recovery run; inspect current state and ask the user to start a new task if another attempt is needed.`;
     }
     try {
       const result = await execute();
-      await ledger.put({ ...record, status: "completed", result, completedAt: Date.now() });
+      await ledger.put({ ...record, status: "completed", result: options.redactResult ? undefined : result, completedAt: Date.now() });
       return result;
     } catch (error) {
       await ledger.put({ ...record, status: "uncertain", completedAt: Date.now() });

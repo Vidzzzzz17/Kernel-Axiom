@@ -1,12 +1,13 @@
-import type { AgentEvent, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
+import type { AgentEvent, AgentTraceRecord, ApprovalRequest, ChatMessage, Settings, Step } from "./types";
 import { resolveBase, streamChat, type ToolDef, type WireContentPart, type WireMessage } from "./modelClient";
-import { db, uid, writeMemory } from "./db";
+import { db, claimAgentAction, getInterruptedAgentRuns, uid, writeMemory } from "./db";
 import { isDesktop } from "./bridge";
 import { validateTaskPlan, type ValidatedTaskPlan } from "./taskPlan";
 import { blockDependents, completeTask, createExecutionSnapshot, failTask, startNextTask, type TaskExecutionSnapshot } from "./taskExecution";
 import { sleepWithAbort as sleep } from "./abortableSleep";
 import { getAgentToolPolicyDenial } from "./agent-policy";
 import { isAgentToolAvailable } from "./agent-capabilities";
+import { isSideEffectTool, runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 
 export interface RunAgentInput {
   prompt: string;
@@ -24,16 +25,81 @@ export interface RunAgentInput {
   runId?: string | undefined;
 }
 
+const durableLedger: AgentActionLedger = {
+  get: id => db.agentActions.get(id),
+  claim: record => claimAgentAction(record),
+  put: record => db.agentActions.put(record),
+  listForRun: runId => db.agentActions.where("runId").equals(runId).toArray(),
+};
+class UncertainActionError extends Error {
+  constructor() { super("Action outcome is uncertain. No further side effects in this run; inspect current state and start a new task if a fresh authorized attempt is needed."); }
+}
+
 /** Single entry point for all agent work. Swap providers in Settings; the UI never changes. */
 export async function runAgent(input: RunAgentInput): Promise<void> {
   input.signal.throwIfAborted();
   const stopComputer = () => { if (input.settings.provider === "embedded") { void window.kernel?.embedded?.stop().catch(() => undefined); } else { void window.kernel?.computer?.stop().catch(() => undefined); } };
   input.signal.addEventListener("abort", stopComputer, { once: true });
+  // All UI runs carry a task ID; explicit recovery retains the existing action ledger.
+  const runId = input.taskId ? input.runId ?? uid() : undefined;
+  let lastAt = Date.now() - 1;
+  let writes = Promise.resolve();
+  let traceError: unknown;
+  let terminal: AgentTraceRecord["status"] = "completed";
+  const enqueueTrace = (row: Omit<AgentTraceRecord, "id" | "runId" | "taskId" | "createdAt">) => {
+    if (!runId) return;
+    const createdAt = Math.max(Date.now(), lastAt + 1); lastAt = createdAt;
+    const entry: AgentTraceRecord = { ...row, id: uid(), runId, taskId: input.taskId, createdAt };
+    writes = writes.then(async () => { await db.agentTrace.put(entry); }).catch(error => { traceError ??= error; });
+  };
+  const emit = (event: AgentEvent) => {
+    // Only metadata, never model text, image bytes, tool arguments or approval previews.
+    if (event.type === "status") {
+      enqueueTrace({ kind: "status", orb: event.orb, label: event.label.slice(0, 120) });
+      if (event.orb === "paused") terminal = "failed";
+    } else if (event.type === "step") {
+      const { id,title,status,startedAt,endedAt } = event.step;
+      enqueueTrace({ kind: "step", step: { id,title:title.slice(0,120),status,startedAt,endedAt } });
+    } else if (event.type === "approval-result") {
+      const { id,kind,decision } = event.record;
+      enqueueTrace({ kind: "approval", approval: { id,kind,decision,title:kind } });
+    }
+    input.emit(event);
+  };
+  let started = false;
   try {
-    if (input.settings.provider === "embedded") return await runLocalText(input);
-    if (input.settings.provider === "demo") return await runDemo(input);
-    return await runModel(input);
-  } finally { input.signal.removeEventListener("abort", stopComputer); }
+    if (runId && input.taskId) {
+      const interrupted = await getInterruptedAgentRuns(input.taskId);
+      if (input.runId && input.settings.provider === "demo") throw new Error("Demo mode cannot resume real tasks; choose a real provider.");
+      if (input.runId && !interrupted.some(run=>run.runId===runId)) throw new Error("This recovery run is no longer available. Start a new task.");
+      if (interrupted.some(run=>run.runId!==runId && run.uncertainActions.length)) throw new Error("This task has an unresolved prior action. Use Review and continue or start a new task.");
+      lastAt = Math.max(lastAt, ...interrupted.map(run=>run.lastActivityAt));
+      enqueueTrace({ kind:"run",status:"started" });
+      await writes;
+      if (traceError) throw new Error("Task history could not be saved. No agent actions were started.");
+      started=true;
+    }
+    input.signal.throwIfAborted();
+    const current = { ...input, runId, emit };
+    if (current.settings.provider === "embedded") await runLocalText(current);
+    else if (current.settings.provider === "demo") await runDemo(current);
+    else await runModel(current);
+    input.signal.throwIfAborted();
+    if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) {
+      terminal="failed";
+      emit({type:"text",delta:"\n\nAn action has an unresolved outcome. No further side effects were permitted. Review its current state before starting another task."});
+      emit({type:"status",orb:"error",label:"Action outcome unresolved"});
+    }
+  } catch(error) {
+    terminal=input.signal.aborted ? "cancelled" : "failed";
+    throw error;
+  } finally {
+    input.signal.removeEventListener("abort", stopComputer);
+    if(started) {
+      enqueueTrace({kind:"run",status:terminal}); await writes;
+      if(traceError && terminal==="completed") throw new Error("Task history could not be fully persisted. Inspect results before retrying.");
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -81,7 +147,7 @@ async function streamText(text: string, emit: RunAgentInput["emit"], signal: Abo
   }
 }
 
-async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
+async function runDemo({ prompt, signal, emit, requestApproval, takeSteer, runId }: RunAgentInput) {
   const st = stepper(emit);
   const topic = prompt.replace(/\s+/g, " ").trim().slice(0, 60);
 
@@ -142,7 +208,8 @@ async function runDemo({ prompt, signal, emit, requestApproval, takeSteer }: Run
     emit({ type: "status", orb: "saving-memory", label: "Saving" });
     const save = st.start("Saving to notes", path);
     await sleep(900, signal);
-    await writeMemory(path, content);
+    if (runId) await runActionOnce(durableLedger,runId,"write_file",{path,content},async()=>{ signal.throwIfAborted(); await writeMemory(path,content); signal.throwIfAborted(); return "Demo note saved."; },{redactResult:true});
+    else await writeMemory(path, content);
     st.finish(save, { title: "Saved to notes" });
     await streamText(`\n\nDone. The summary is in ${path}.`, emit, signal);
     emit({ type: "status", orb: "celebrating", label: "Done" });
@@ -209,7 +276,7 @@ async function ensureWorkspace(signal: AbortSignal) {
   return chosen;
 }
 
-async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer }: RunAgentInput) {
+async function runModel({ history, prompt, settings, signal, emit, requestApproval, takeSteer, runId }: RunAgentInput) {
   const st = stepper(emit);
   const desktop = isDesktop() && !!window.kernel?.workspace;
   const computerReady = desktop && (await window.kernel?.computer?.status())?.enabled;
@@ -290,6 +357,14 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     });
     if (denial) return denial;
     if (!offeredToolNames.has(name)) return "This tool is not offered for the current run. No action was performed.";
+    if (runId && isSideEffectTool(name)) {
+      try { return await runActionOnce(durableLedger, runId, name, a, () => dispatch(name,a), { redactResult:true }); }
+      catch(error) { signal.throwIfAborted(); if (error instanceof UncertainActionError) return error.message; throw error; }
+    }
+    return dispatch(name,a);
+  };
+  const dispatch = async (name: string, a: Args): Promise<string> => {
+    signal.throwIfAborted();
     if (name.startsWith("computer_")) {
       const computer = window.kernel?.computer;
       if (!computer || !(await computer.status()).enabled) return "PC control is disabled. Open PC setup in the Windows desktop app.";
@@ -325,6 +400,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       } catch (error) {
         signal.throwIfAborted();
         st.finish(step, { status: "failed" });
+        if (runId && isSideEffectTool(name)) throw new UncertainActionError();
         return `Computer action failed: ${(error as Error).message}`;
       }
     }
@@ -353,6 +429,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       }
       case "complete_task": {
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
+        if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) return "A prior action is unresolved. Do not claim completion; call fail_task and report the uncertainty.";
         if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
         const completedId = activeTaskId;
         if (taskRunToken && activeTaskToken) await window.kernel!.taskJournal!.endTask(taskRunToken, activeTaskToken);
@@ -430,6 +507,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         } catch (e) {
           signal.throwIfAborted();
           st.finish(step, { title: "Couldn't write file", status: "failed" });
+          if (runId) throw new UncertainActionError();
           return `Error: ${(e as Error).message}`;
         }
       }
@@ -451,6 +529,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         } catch (error) {
           if (signal.aborted) throw error;
           st.finish(step, { title: "Command execution was blocked", status: "failed" });
+          if (runId) throw new UncertainActionError();
           return `Command was not run: ${error instanceof Error ? error.message : String(error)}`;
         }
       }
@@ -496,20 +575,23 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
           st.finish(st.start("Copied to clipboard", s(a["text"]).slice(0, 60)));
           return "Copied.";
         } catch {
+          if (runId) throw new UncertainActionError();
           return "Clipboard is not available here.";
         }
       }
       case "share": {
         if (!(await approve({ kind: "send-data", title: "Share to another app", preview: `${s(a["title"])}\n\n${s(a["text"])}` }))) return "The user declined.";
         if (!navigator.share) {
-          await navigator.clipboard?.writeText(s(a["text"])).catch(() => undefined);
+          if (!navigator.clipboard) return "Share and clipboard unavailable; nothing was shared.";
+          await navigator.clipboard.writeText(s(a["text"]));
           return "Share sheet unavailable on this device; copied the text to the clipboard instead.";
         }
         try {
           await navigator.share({ title: s(a["title"]), text: s(a["text"]) });
           st.finish(st.start("Shared", s(a["title"]).slice(0, 60)));
           return "Shared.";
-        } catch {
+        } catch (error) {
+          if (runId && (!(error instanceof Error) || error.name !== "AbortError")) throw new UncertainActionError();
           return "The user cancelled sharing.";
         }
       }
