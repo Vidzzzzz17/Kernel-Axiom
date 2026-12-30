@@ -33,6 +33,10 @@ await build({
 mkdirSync("build", { recursive: true });
 copyFileSync("src/assets/kernel-logo.png", "build/icon.png");
 copyFileSync("src/assets/kernel-logo.png", "build/tray.png");
+if (process.platform === "win32") {
+  run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-computer-helper.ps1"]);
+  copyFileSync("build/AxiomInput.dll", "dist-electron/AxiomInput.dll");
+}
 copyFileSync("electron/computer.ps1", "dist-electron/computer.ps1");
 copyFileSync("electron/voice-recognition.ps1", "dist-electron/voice-recognition.ps1");
 if (existsSync("build/kernel-appcontainer.exe")) copyFileSync("build/kernel-appcontainer.exe", "dist-electron/kernel-appcontainer.exe");

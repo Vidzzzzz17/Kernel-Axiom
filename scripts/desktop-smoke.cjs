@@ -80,7 +80,8 @@ const { spawn } = require('node:child_process');
     await overlay.getByRole("button", { name: "Send", exact: true }).click();
     const steeringNote = await page.evaluate(() => window.__overlaySteerPromise);
     if (steeringNote !== "Check the current window before continuing.") throw new Error("Overlay steering was not delivered to the app renderer");
-    const act = action => page.evaluate(value => window.kernel.computer.execute(value), action);
+    const nativeLatencies=[];
+    const act = async action => { const at=Date.now(); const result=await page.evaluate(value => window.kernel.computer.execute(value), action); nativeLatencies.push({action:action.action,ms:Date.now()-at}); return result; };
     const listing = await act({ action: 'inspect', windowId: fixtureWindowId });
     const target = listing.windows.find(window => window.title === 'Axiom Automation Fixture');
     if (!target) throw new Error('Fixture was not found by native inspection: ' + JSON.stringify({ exitCode: fixture.exitCode, listing }));
@@ -111,6 +112,7 @@ const { spawn } = require('node:child_process');
     try { await act({ action: 'type', snapshotId: snapshot.snapshotId, text: 'Must not run' }); } catch { rejected = true; }
     if (!rejected) throw new Error('Input was allowed after stop');
     if (errors.length) throw new Error('Renderer errors: ' + errors.join('; '));
+    console.log('Native action round trips (ms):', JSON.stringify(nativeLatencies));
     console.log('Packaged desktop smoke test passed: onboarding, branding, setup, persistence, overlay visibility, text steering, independent stop, native inspection, clicking, typing, Unicode and shortcuts.');
   } catch (error) {
     fs.mkdirSync('release/smoke', { recursive: true });
