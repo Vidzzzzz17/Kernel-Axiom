@@ -2,7 +2,7 @@
 
 This document separates the architecture that exists today from the direction being explored. Planned components are not implemented merely because they appear in the target design.
 
-## Current system
+## Current default-branch system
 
 Kernel Axiom is a local-first React application with an Electron desktop shell.
 
@@ -35,6 +35,10 @@ React UI
 The current implementation is Windows-only and uses Windows accessibility information through a native helper. It can inspect exposed controls and perform approved click, text-entry, keyboard, and scroll actions. The agent reinspects after actions to check outcomes.
 
 This is not a continuous screen-video pipeline, visual grounding model, or multi-machine runtime. Some apps do not expose usable accessibility information.
+
+## Release-candidate architecture
+
+The separate [RC1 source branch](https://github.com/Vidzzzzz17/Kernel-Axiom/tree/release/axiom-0.2.0-rc.1) adds a bounded execution and verification layer, faster reusable Windows helper, optional local text inference and explicit voice recognition. See [release status](releases.md) for what was actually tested. Main does not include that entire runtime.
 
 ## Target architecture
 

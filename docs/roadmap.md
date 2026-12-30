@@ -2,6 +2,12 @@
 
 This is a direction of travel, not a promise that every item is scheduled or already implemented.
 
+## Current milestones
+
+- Public marketing website and browser workspace shipped.
+- Default-branch desktop remains experimental; separate RC1 source has passed Windows runner tests.
+- Stable distribution is gated by security review, signing, physical-hardware and update/rollback checks; see [release status](releases.md).
+
 ## Stage 1 — Make the current Windows desktop app dependable
 
 - Improve task state, cancellation, and result verification.

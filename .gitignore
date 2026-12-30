@@ -32,3 +32,11 @@ dist-ssr
 *.sw?
 dist-electron
 release
+
+# Credentials and local model/build caches
+.env
+.env.*
+!.env.example
+*.gguf
+.smoke-tools/
+coverage/

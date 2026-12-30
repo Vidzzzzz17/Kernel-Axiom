@@ -1,37 +1,43 @@
 # Security Policy
 
-Kernel Axiom interacts with local applications and files. Security reports are especially important.
+## Supported versions and scope
 
-## Supported versions
+Kernel Axiom is experimental, Windows-first, single-user software with a web workspace and optional desktop capabilities. Security fixes are considered for the default branch and current candidate branches. There are no formal LTS or support deadlines. The 0.2.0 RC1 installer is an unsigned evaluation candidate, not a production release. Consult [release status](docs/releases.md).
 
-Security fixes are currently considered for the latest code on the default branch. There are no formal long-term-support branches or guaranteed maintenance windows yet.
+## Responsible disclosure
 
-## Reporting a vulnerability
+**Do not post vulnerability details, credentials or exploit code in public issues.**
 
-Please do not publish exploit details in a public issue, discussion, or pull request.
+Use GitHub's **Security → Report a vulnerability** if private vulnerability reporting is enabled. Otherwise contact the repository owner through a verified private channel to arrange safe disclosure; do not post the details publicly. Include:
 
-If GitHub private vulnerability reporting is enabled for this repository, use **Security → Report a vulnerability**. Otherwise, contact the repository owner privately through a trusted channel available from the GitHub profile and ask for a secure reporting route. Do not include secrets or personal data in the initial report.
+- Affected version or exact source commit, component and platform.
+- Reproduction conditions, expected vs actual behavior, potential impact.
+- Minimal sanitized proof using disposable accounts and files.
+- Any relevant logs without secrets, private data or third-party content.
 
-Please include, where safe:
+Maintainers aim to assess reports as soon as practical; no SLA or bounty is promised. Coordinate disclosure after the issue has been assessed and remediation timing agreed.
 
-- A concise description of the affected component.
-- The impact and conditions required to reproduce the issue.
-- A minimal proof of concept that does not access another person's data or cause damage.
-- The affected commit or release, if known.
+## System and security boundaries
 
-## What to expect
+| Surface | Required security properties |
+| --- | --- |
+| Electron main and preload | Validate sender/frame/origin, argument schema and permissions. Keep renderer sandboxed and Node integration disabled. |
+| Agent, tool registry and approval | Treat model output and application/page/document text as untrusted. Bind approval to the exact operation, target and scope. Reject stale, replayed or malformed actions. |
+| Native Windows input | Validate fresh, single-use observation, window identity, coordinates and foreground; stop/revoke promptly and never silently retry uncertain side effects. |
+| Workspace and process execution | Keep file operations inside selected roots, including links/junctions. Never claim directory selection restricts shell access. RC isolation requires independent testing. |
+| Provider and hosted routes | Validate destinations, bound inputs/outputs and maintain credential isolation; be transparent about data leaving the device. |
+| Credentials and local persistence | Keep keys out of browser persistent storage, logs, telemetry and public reports; OS-backed desktop protection when available. |
+| Release pipeline | Build from reviewed exact commits, pin/verify model and runtime assets, preserve signing and digest checks. Never silently publish unsigned artifacts. |
 
-This is a maintainer-led project and does not currently promise a response or remediation deadline. Reports will be assessed as soon as practical. Please allow maintainers time to investigate before public disclosure.
+## Reportable findings
 
-## Security-sensitive design areas
-
-- Electron main/preload process boundaries and IPC sender validation.
-- Credential storage and provider/backend request routing.
-- Approval, cancellation, and revocation for computer and workspace tools.
-- Workspace path validation and process execution.
-- Untrusted content passed to the agent.
-- Dependency and release workflow integrity.
+Report bypasses of approval or revocation, unauthenticated/unauthorized IPC, cross-boundary file access, command injection, privilege escalation, credential exposure, unsafe URL routing/SSRF, persistent injection that leads to unintended actions, model/runtime tampering, and release or update-integrity failures. Assess severity by reachable attacker inputs, privileges, data exposure and practical impact. Do not treat tests or product claims as proof that a boundary cannot fail.
 
 ## Known limitations
 
-The project is experimental. In particular, shell commands are not sandboxed: selecting a workspace sets the command's working directory but does not restrict operating-system access. Do not treat this as a security boundary. Computer interaction is Windows-only and approval-gated; it is not a guarantee that every downstream application action can be reversed.
+- Main-branch shell commands are not OS-sandboxed. A selected workspace is only a starting directory for arbitrary commands. RC1's staged AppContainer path is a separate experimental implementation.
+- Desktop control is Windows-only; the website cannot perform native PC actions. Accessibility can be incomplete, and delivered input may not be reversible.
+- Hosted model prompts and approved context leave the device. Local-only RC text inference is separate from the tool-enabled agent.
+- The candidate is unsigned, physical-device and update validation remain outstanding, and dependency audit advisories require triage. No security audit certification is claimed.
+
+These limitations are not blanket exclusions from reporting. Review unexpected boundary failures and real regressions. See [security model](docs/security.md) for implementation context.

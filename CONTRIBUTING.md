@@ -10,6 +10,12 @@ Thank you for considering a contribution. Kernel Axiom is an experimental, local
 4. Keep changes focused. Avoid unrelated formatting or generated-file churn.
 5. Never include API keys, tokens, personal data, private screenshots, or local machine paths in commits or test fixtures.
 
+## Branches and review
+
+Create a focused branch from the appropriate source branch; do not overwrite published history. The public product website and Windows RC runtime are separate source lines. See [release status](docs/releases.md) and [governance](GOVERNANCE.md). Use the issue templates for ordinary bugs/features and the private disclosure route for vulnerabilities.
+
+Contribute only material you are authorized to distribute under the existing [Apache-2.0 license](LICENSE) or compatible third-party terms with notices. Preserve copyright and attribution. Avoid adding unreviewed model weights, binaries, or proprietary assets.
+
 ## Development setup
 
 Requirements: Node.js 24 and Bun. Windows is required for the current native computer-control workflow.
@@ -38,13 +44,13 @@ bunx tsc -p tsconfig.electron.json
 bun run build
 ```
 
-For desktop packaging changes, also run:
+For documentation changes, run `node scripts/check-docs.mjs`. For desktop packaging changes, also run:
 
 ```powershell
 bun run electron:build
 ```
 
-Do not claim a check passed unless you ran it and observed a successful result. If a check cannot run on your platform, state that clearly in the pull request.
+See [development](docs/development.md) for the source map and workflow. Do not claim a check passed unless you ran it and observed a successful result. If a check cannot run on your platform, state that clearly in the pull request.
 
 ## Engineering principles
 

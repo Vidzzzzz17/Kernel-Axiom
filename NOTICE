@@ -8,3 +8,6 @@ and/or marks of their respective owners.
 Third-party components bundled with or used by this project may be subject to
 separate copyright notices and license terms. Consult the relevant dependency
 metadata and upstream notices when redistributing a build.
+
+Source licensing is described in LICENSE and docs/licensing.md. Optional model
+and runtime components in separate release branches retain their own terms.

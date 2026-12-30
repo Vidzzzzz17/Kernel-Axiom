@@ -21,7 +21,7 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 | App → provider | User-selected provider and server-side gateway routing | Prompts and approved visible text leave the device |
 | Desktop → credentials | Electron safeStorage; browser memory only | OS account/device compromise is outside this protection |
 
-## Current safeguards
+## Current default-branch safeguards
 
 - Computer control must be explicitly enabled for a session.
 - Each inspection/action requires user approval in the current flow.
@@ -32,6 +32,10 @@ Kernel Axiom is an experimental desktop assistant. It can interact with applicat
 - Workspace file operations reject paths outside the selected folder, including symlink/junction escapes.
 - API keys are not stored in IndexedDB or localStorage.
 - Electron renderer runs with context isolation, Node integration disabled, and sandbox enabled.
+
+## Release-candidate boundary
+
+The newer candidate has additional native policy, local inference and staged execution controls, documented in [release status](releases.md). Treat these as separate implementations requiring evidence; they do not remove the default-branch unsandboxed-shell limitation.
 
 ## Known gaps and limitations
 

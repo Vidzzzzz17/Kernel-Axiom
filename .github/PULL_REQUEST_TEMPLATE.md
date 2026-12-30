@@ -11,7 +11,9 @@ Describe the change and why it is needed.
 - [ ] Relevant tests passed.
 - [ ] Lint and type checks passed, or limitations are explained below.
 - [ ] User-facing documentation is updated.
-- [ ] No secrets, private data, or generated artifacts are included.
+- [ ] No secrets, private data, unreviewed model weights, or generated artifacts are included.
+- [ ] Third-party assets and licenses were reviewed if introduced.
+- [ ] Release claims match the exact verified source and artifacts.
 
 ## Security and privacy
 

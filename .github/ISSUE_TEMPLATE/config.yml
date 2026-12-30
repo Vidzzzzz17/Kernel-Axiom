@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation and support
+    url: https://github.com/Vidzzzzz17/Kernel-Axiom/blob/main/SUPPORT.md
+    about: Setup, troubleshooting, release status, and where to ask for help.
+  - name: Security vulnerability reporting
+    url: https://github.com/Vidzzzzz17/Kernel-Axiom/blob/main/SECURITY.md
+    about: Read the private disclosure guidance instead of opening a public issue.

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do not include API keys, tokens, private messages, personal data, or sensitive screenshots.
+        Do not include API keys, tokens, private messages, personal data, or sensitive screenshots. For suspected vulnerabilities, follow SECURITY.md instead.
   - type: textarea
     id: summary
     attributes:
@@ -37,6 +37,11 @@ body:
         - Other
     validations:
       required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Model provider category (optional, never include a key)
+      placeholder: Hosted / local / custom / not applicable
   - type: textarea
     id: logs
     attributes:

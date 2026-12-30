@@ -32,9 +32,9 @@ This code applies in project spaces, including issues, pull requests, discussion
 
 ## Enforcement
 
-Report unacceptable behavior to the project maintainers through the repository's available private contact or reporting mechanisms. Reports will be reviewed and handled as fairly and confidentially as possible.
+Report unacceptable behavior privately to the repository owner through a verified contact channel available from their GitHub profile, or use GitHub's reporting controls when appropriate. Avoid posting private incident details publicly. Include context and relevant links; redact unrelated personal information. Reports will be handled as fairly and confidentially as practical. Retaliation against someone making a good-faith report is unacceptable.
 
-Maintainers may take any action they consider appropriate, including a warning, temporary restriction, or removal from project spaces.
+Maintainers may respond proportionately to context and severity, including a private reminder, warning, temporary restriction, removal from project spaces, or referral to GitHub for platform violations. Participants may request reconsideration privately. Maintainers should avoid conflicts of interest and protect affected participants.
 
 ## Attribution
 
