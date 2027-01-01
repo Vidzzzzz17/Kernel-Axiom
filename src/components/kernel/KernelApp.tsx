@@ -15,6 +15,7 @@ import { Orb } from "./Orb";
 import { Sidebar, type SidebarAction } from "./Sidebar";
 import { LibraryPanel } from "./LibraryPanel";
 import { PROMPT_PREFIX } from "@/lib/kernel/library";
+import { useTaskDrafts } from "./useTaskDrafts";
 import { Composer } from "./Composer";
 import { RecentTasks, TaskControls } from "./TaskHome";
 import { StepsCard } from "./StepsCard";
@@ -53,16 +54,19 @@ export function KernelApp() {
   const tasks = useLiveQuery(() => db.tasks.orderBy("updatedAt").reverse().toArray(), []) ?? [];
   const notes = useLiveQuery(() => db.memory.orderBy("updatedAt").reverse().toArray(), []) ?? [];
   const [activeId, setActiveId] = useState<string | null>(null);
-  const interruptedRuns = useLiveQuery(
-    () => (activeId ? getInterruptedAgentRuns(activeId) : Promise.resolve([])),
-    [activeId],
-  ) ?? [];
+  const recoveryState = useLiveQuery(async () => ({
+    taskId: activeId,
+    runs: activeId ? await getInterruptedAgentRuns(activeId) : [],
+  }), [activeId]);
+  const interruptedRuns = recoveryState?.taskId === activeId ? recoveryState.runs : [];
   const messages =
     useLiveQuery(
       () => (activeId ? db.messages.where("taskId").equals(activeId).sortBy("createdAt") : Promise.resolve([] as ChatMessage[])),
       [activeId],
     ) ?? [];
 
+  const visibleTask = useRef(activeId);
+  useEffect(() => { visibleTask.current = activeId; }, [activeId]);
   const [run, setRun] = useState<RunState | null>(null);
   const [interruptedTaskIds, setInterruptedTaskIds] = useState<string[]>([]);
   const [pending, setPending] = useState<{ req: ApprovalRequest; resolve: (ok: boolean) => void } | null>(null);
@@ -71,10 +75,11 @@ export function KernelApp() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState<false | "Model" | "Memory" | "Data">(false);
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
-  const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const draft = useTaskDrafts(activeId);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [setup, setSetup] = useState<"pc" | "chat" | null>(null);
-  const [failedTask, setFailedTask] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [storageError, setStorageError] = useState("");
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -152,23 +157,36 @@ export function KernelApp() {
   const send = useCallback(
     async (text: string, recovery?: { runId: string }) => {
       if (running) {
+        if (run?.taskId !== activeId) return;
         enqueueSteer(text);
         return;
       }
       if (sendInFlight.current) return;
       sendInFlight.current = true;
+      let recorded = false;
       try {
-      setFailedTask(null);
+      setSaving(true);
+      setStorageError("");
       const s = settings ?? DEFAULT_SETTINGS;
-      let taskId = activeId;
+      const taskId = activeId ?? uid();
       const ts = Date.now();
-      if (!taskId) {
-        taskId = uid();
-        await db.tasks.put({ id: taskId, title: text.slice(0, 48), createdAt: ts, updatedAt: ts });
-        setActiveId(taskId);
-      } else await db.tasks.update(taskId, { updatedAt: ts });
-      const history = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
-      await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
+      const history = await db.transaction("rw", db.tasks, db.messages, async () => {
+        if (!activeId) {
+          await db.tasks.put({ id: taskId, title: text.slice(0, 48), createdAt: ts, updatedAt: ts });
+        } else if (!(await db.tasks.update(taskId, { updatedAt: ts }))) {
+          throw new Error("Task no longer available.");
+        }
+        const previous = await db.messages.where("taskId").equals(taskId).sortBy("createdAt");
+        await db.messages.put({ id: uid(), taskId, role: "user", content: text, createdAt: ts });
+        return previous.filter((message, index) => {
+          if (message.failed) return false;
+          const response = previous[index + 1];
+          return !(message.role === "user" && response?.failed && !response.steps?.length && !response.approvals?.length);
+        });
+      });
+      recorded = true;
+      if (!activeId) setActiveId(taskId);
+      setSaving(false);
 
       const ctrl = new AbortController();
       abortRef.current = ctrl;
@@ -229,7 +247,7 @@ export function KernelApp() {
             }
             if (e.type === "workspace") {
               setView((v) => ({ ...v, ...e.patch }));
-              if (e.patch.url && !isMobile) setWsOpen(true);
+              if (e.patch.url && !isMobile && visibleTask.current === taskId) setWsOpen(true);
             }
             if(e.type==="text")publisher.queue();else publisher.immediate();
           },
@@ -239,7 +257,6 @@ export function KernelApp() {
           if (state.orb !== "paused") Object.assign(state, { orb: "done", label: "Stopped" });
           state.text += state.text ? "\n\n_Stopped._" : "_Stopped._";
         } else {
-          setFailedTask(taskId);
           Object.assign(state, { orb: "error", label: "Error" });
           state.text += `\n\n${(err as Error).message}`;
         }
@@ -253,6 +270,7 @@ export function KernelApp() {
         taskId,
         role: "assistant",
         content: state.text,
+        failed: state.orb === "error",
         steps: state.steps,
         approvals: state.approvals,
         createdAt: Date.now(),
@@ -261,9 +279,16 @@ export function KernelApp() {
       setRun(null);
       setTimeout(() => setRestOrb("idle"), 2400);
       composerRef.current?.focus();
-      } finally { sendInFlight.current = false; }
+      } catch {
+        if (!recorded) draft.setValue(current => current || text);
+        setStorageError("Could not save this conversation. Check device storage and review any completed actions before trying again.");
+        setRun(null);
+      } finally {
+        setSaving(false);
+        sendInFlight.current = false;
+      }
     },
-    [running, settings, activeId, isMobile, enqueueSteer],
+    [running, run?.taskId, settings, activeId, isMobile, enqueueSteer],
   );
 
   useEffect(() => {
@@ -281,14 +306,14 @@ export function KernelApp() {
   };
   const removeTask = async (id: string) => {
     if (sendInFlight.current) { if (run?.taskId === id) stop(); return; }
-    if (activeId === id) setActiveId(null);
+    if (activeId === id) { setActiveId(null); setWsOpen(false); }
     await deleteTask(id);
+    draft.clear(id);
   };
   const newTask = () => {
     if (running) stop();
     setActiveId(null);
     setLibrary(null);
-    setDraft(null);
     setWsOpen(false);
     setNavOpen(false);
     setTimeout(() => composerRef.current?.focus(), 50);
@@ -300,12 +325,12 @@ export function KernelApp() {
     if (action === "notes" || action === "prompts") { setLibrary(action); setWsOpen(false); }
     if (action === "memory") setSettingsOpen("Memory");
     if (action === "data") setSettingsOpen("Data");
-    if (action === "voice") setVoiceOpen(true);
+    if (action === "voice" && !blocked) setVoiceOpen(true);
     if (action === "computer") setSetup("pc");
   };
   const usePrompt = (text: string) => {
     newTask();
-    setDraft({ text, nonce: Date.now() });
+    draft.insertPrompt(text);
   };
   const sidebarProps = {
     tasks, activeId, library, runningId: running ? run?.taskId : undefined,
@@ -325,6 +350,12 @@ export function KernelApp() {
   // Use its reserved ID, never content comparison (identical replies are valid).
   const showRun = run && run.taskId === activeId && !messages.some(m => m.id === run.responseId);
   const isHome = !activeId;
+  const blocked = saving || (!!run && (!running || run.taskId !== activeId));
+  const last = messages.at(-1);
+  const previous = messages.at(-2);
+  const failure = last?.taskId === activeId && last?.failed && !run ? last : null;
+  const editable = failure && !failure.steps?.length && !failure.approvals?.length &&
+    previous?.taskId === activeId && previous?.role === "user" ? previous.content : "";
 
   return (
     <div className="ka-app flex h-dvh flex-col">
@@ -384,6 +415,7 @@ export function KernelApp() {
             </div>
           )}
 
+          {storageError && <p role="alert" className="mx-auto px-4 py-2 text-sm text-destructive">{storageError}</p>}
           {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="mx-auto flex w-full max-w-[850px] flex-col px-4 pb-8 pt-[clamp(32px,10vh,112px)] sm:px-8">
@@ -392,17 +424,17 @@ export function KernelApp() {
                   <h2 className="ka-home-title mt-5 text-center text-2xl font-medium sm:text-[32px]">What can I help you get done?</h2>
                   <p className="mt-2 text-center text-sm text-muted-foreground">{settings.provider === "opensource" ? "Free online chat sends your message to Pollinations. Availability varies." : settings.provider === "embedded" ? "Local text chat runs on this PC." : settings.provider === "demo" ? "Demo replies are simulated." : "Type a request or use the microphone."}</p>
                 </div>
-                <Composer ref={composerRef} draft={draft} className="ka-composer-shell mt-6 w-full" onSend={send} onVoice={() => setVoiceOpen(true)} placeholder="Ask Axiom to do a task…" />
+                <Composer ref={composerRef} input={draft} blocked={blocked} className="ka-composer-shell mt-6 w-full" onSend={send} onVoice={() => setVoiceOpen(true)} placeholder="Ask Axiom to do a task…" />
                 <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSetup("chat")} onPermissions={() => setSetup("pc")} />
                 <div className="mt-5 flex flex-wrap gap-2">
-                  {SUGGESTIONS.map(s => <KButton key={s} variant="ghost" className="min-h-8 rounded-lg border border-border px-2.5 text-left text-xs text-muted-foreground" onClick={() => { setDraft({ text: s, nonce: Date.now() }); composerRef.current?.focus(); }}>{s}</KButton>)}
+                  {SUGGESTIONS.map(s => <KButton key={s} variant="ghost" className="min-h-8 rounded-lg border border-border px-2.5 text-left text-xs text-muted-foreground" onClick={() => { draft.insertPrompt(s); composerRef.current?.focus(); }}>{s}</KButton>)}
                 </div>
                 <RecentTasks tasks={tasks} runningId={running ? run?.taskId : undefined} onSelect={selectTask} onSearch={() => setPaletteOpen(true)} />
               </div>
             </div>
           ) : (
             <>
-              {interruptedRun && !running && (
+              {interruptedRun && !run && (!editable || interruptedRun.uncertainActions.length > 0) && (
                 <div role="status" className="mx-auto mt-3 flex w-full max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-border/70 bg-card/70 px-4 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">{interruptedRun.reason === "stopped" ? "This task was stopped" : interruptedRun.reason === "failed" ? "This task failed" : "This task was interrupted"}</p>
@@ -435,7 +467,7 @@ export function KernelApp() {
               <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
                 <div className={cn("mx-auto space-y-6 px-1 py-4", wsOpen ? "max-w-full" : "max-w-3xl")}>
                   <AnimatePresence initial={false}>
-                    {messages.map((m) => (
+                    {messages.filter(m => m.taskId === activeId).map((m) => (
                       <motion.div key={m.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={spring}>
                         {m.role === "user" ? (
                           <UserBubble text={m.content} />
@@ -460,14 +492,23 @@ export function KernelApp() {
                 </div>
               </div>
               <div className={cn("mx-auto w-full pt-2", wsOpen ? "max-w-full" : "max-w-3xl")}>
-                {failedTask === activeId && !running && <button className="mb-2 min-h-10 rounded-xl bg-secondary px-4 text-sm hover:underline" onClick={() => setSetup("chat")}>Check or change connection</button>}
+                {failure && <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                  <KButton className="rounded-xl text-xs" onClick={() => setSetup("chat")}>Check or change connection</KButton>
+                  {editable && !draft.value && <KButton variant="ghost" className="rounded-xl text-xs" onClick={() => {
+                    draft.setValue(editable);
+                    composerRef.current?.focus();
+                  }}>Edit request</KButton>}
+                </div>}
                 <Composer
+                  key={activeId}
                   ref={composerRef}
-                  running={running}
+                  input={draft}
+                  blocked={blocked}
+                  running={running && run?.taskId === activeId}
                   onSend={send}
                   onStop={stop}
                   onVoice={() => setVoiceOpen(true)}
-                  placeholder={running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined}
+                  placeholder={blocked ? "Draft a message" : running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined}
                 />
                 <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSetup("chat")} onPermissions={() => setSetup("pc")} />
               </div>
@@ -505,8 +546,8 @@ export function KernelApp() {
           if (a === "new") newTask();
           if (a === "settings") setSettingsOpen("Model");
           if (a === "memory") setSettingsOpen("Memory");
-          if (a === "voice") setVoiceOpen(true);
-          if (a === "workspace") setWsOpen(true);
+          if (a === "voice" && !blocked) setVoiceOpen(true);
+          if (a === "workspace" && activeId && !library) setWsOpen(true);
         }}
       />
       {setup && <ComputerSetup key={setup} mode={setup} settings={settings} onClose={() => setSetup(null)} onStatus={setComputerEnabled} />}

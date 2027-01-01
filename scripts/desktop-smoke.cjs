@@ -32,6 +32,24 @@ const { spawn } = require('node:child_process');
     await setupButton('Save').click();
     await setupButton('Back to chat').click();
     if (await page.locator('#composer').inputValue() !== 'Help me plan my day') throw Error('Lost unsent draft');
+    // No network or desktop actions: stop two demo tasks and switch between their drafts.
+    const composer = page.locator('#composer');
+    const newTask = setupButton('New task');
+    for (const title of ['First draft fixture', 'Second draft fixture']) {
+      await composer.fill(title);
+      await composer.press('Enter');
+      await setupButton('Stop').click();
+      await setupButton('Send').waitFor();
+      await composer.fill('Private note for ' + title);
+      await newTask.click();
+      await setupButton('Help me plan my day').waitFor();
+      if (await composer.inputValue()) throw Error('Task draft appeared on home');
+    }
+    for (const title of ['First draft fixture', 'Second draft fixture']) {
+      await page.locator('aside').getByRole('button', {name:title,exact:true}).click();
+      await page.waitForFunction(t => document.querySelector('#composer')?.value === 'Private note for ' + t, title);
+    }
+    await newTask.click();
     await page.getByRole('heading', { name: 'What can I help you get done?' }).waitFor();
     await page.getByRole('button',{name:'Hide sidebar',exact:true}).click();
     await page.getByRole('button',{name:'Show sidebar',exact:true}).waitFor();

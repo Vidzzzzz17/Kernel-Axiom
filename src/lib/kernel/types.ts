@@ -62,6 +62,7 @@ export interface ChatMessage {
   content: string;
   steps?: Step[];
   approvals?: ApprovalRecord[];
+  failed?: boolean;
   createdAt: number;
 }
 

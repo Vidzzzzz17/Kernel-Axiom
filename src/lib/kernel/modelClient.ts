@@ -50,7 +50,12 @@ export function friendlyMessage(provider: ProviderKind, status: number | undefin
   }
   if (status === 402) return "AI credits are used up for this workspace. Add credits to keep going.";
   if (status === 429) return "Too many requests right now. Wait a moment and try again.";
-  return raw;
+  if (status === 401 || status === 403) return "The model refused access. Check your API key or choose another connection.";
+  if (status === 404) return "Model not found. Check the model name and address.";
+  if (status === 408 || status === 504) return "The model took too long to reply. Try a shorter request or switch connections.";
+  if (status && status >= 500) return "The model service is unavailable. Try again later or change connection.";
+  if (/image_url|image input|vision|multimodal|unsupported.*image|image.*unsupported/i.test(raw)) return "The selected model rejected image input.";
+  return "The model could not answer this request. Check the connection or try a shorter message.";
 }
 
 export class ModelError extends Error {
@@ -125,10 +130,14 @@ export async function streamChat(opts: {
       tools: opts.tools?.length ? opts.tools : undefined,
       stream: true,
     }),
+  }).catch(() => {
+    if (opts.signal?.aborted) throw opts.signal.reason;
+    if (deadline.aborted) throw new ModelError("The model took too long to connect. Try another connection.");
+    throw new ModelError("Could not reach the model. Check your network or local model connection.");
   });
   if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    throw new ModelError(friendlyMessage(settings.provider, res.status, `Provider error ${res.status}: ${body.slice(0, 200)}`), res.status);
+    void res.body?.cancel().catch(() => undefined);
+    throw new ModelError(friendlyMessage(settings.provider, res.status, ""), res.status);
   }
 
   const reader = res.body.getReader();
@@ -168,7 +177,14 @@ export async function streamChat(opts: {
         for (const tc of delta.tool_calls ?? []) {
           const i = tc.index ?? 0;
           if (!Number.isInteger(i) || i < 0 || i >= 64) throw new ModelError("The provider returned an invalid tool call index.");
-          calls[i] ??= { id: tc.id ?? `call_${i}`, type: "function", function: { name: "", arguments: "" } };
+          if ((tc.type != null && tc.type !== "function") ||
+              (tc.id != null && typeof tc.id !== "string") ||
+              (tc.function?.name != null && typeof tc.function.name !== "string") ||
+              (tc.function?.arguments != null && typeof tc.function.arguments !== "string") ||
+              (tc.id && calls[i]?.id && calls[i].id !== tc.id)) {
+            throw new ModelError("The provider returned an invalid tool request.");
+          }
+          calls[i] ??= { id: tc.id ?? "", type: "function", function: { name: "", arguments: "" } };
           if (tc.id) calls[i].id = tc.id;
           if (tc.function?.name) calls[i].function.name += tc.function.name;
           if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
@@ -178,7 +194,7 @@ export async function streamChat(opts: {
         // Some compatible servers send a terminal choice but never send [DONE] or close the socket.
         // A terminal tool choice still passes the full atomic validation below; plain stop never authorizes tools.
         if (choice?.finish_reason === "tool_calls") { completed = true; break stream; }
-        if (choice?.finish_reason === "stop" && !calls.length) break stream;
+        if (choice?.finish_reason === "stop") break stream;
       } catch (e) {
         if (e instanceof ModelError) throw e;
         throw new ModelError("The provider returned an invalid stream frame. Retry the request.");
@@ -188,10 +204,11 @@ export async function streamChat(opts: {
   } } catch(error) {
     if(opts.signal?.aborted) throw opts.signal.reason;
     if(deadline.aborted) throw new ModelError("Model response timed out. Try a smaller local model or test your connection.");
-    throw error;
+    if (error instanceof ModelError) throw error;
+    throw new ModelError("The connection dropped before the reply finished. Review any completed steps before trying again.");
   } finally { signal.removeEventListener("abort", cancel); cancel(); reader.releaseLock(); }
   signal.throwIfAborted();
-  if (calls.length && (!completed || !validToolCalls(calls.filter(Boolean)))) {
+  if (calls.length && (!completed || !validToolCalls(calls))) {
     throw new ModelError("The model did not complete valid tool requests. Retry instead of executing them.");
   }
   if (!text.trim() && !calls.some(c => c.function.name)) throw new ModelError("The model returned an empty reply. Try again or check your model connection.");
