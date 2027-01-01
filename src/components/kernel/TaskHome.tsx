@@ -9,7 +9,7 @@ export function TaskControls({ settings, computerEnabled, onModel, onPermissions
   return <div className="mt-1 flex flex-wrap items-center gap-1 px-1 text-xs">
     <KButton variant="ghost" className="min-h-9 max-w-full gap-1.5 rounded-lg px-2 text-xs text-muted-foreground" onClick={onModel} aria-label="Chat connection">
       <Laptop className="size-3.5 shrink-0" aria-hidden />
-      <span className="truncate">{provider}</span><ChevronDown className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{provider}{!["demo","opensource","embedded"].includes(settings.provider) && settings.model ? " · " + settings.model : ""}</span><ChevronDown className="size-3 shrink-0" aria-hidden />
     </KButton>
     {typeof window !== "undefined" && window.kernel?.computer && <KButton variant="ghost" className="min-h-9 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground" onClick={onPermissions} aria-label="Review permissions">
       <ShieldCheck className="size-3.5" aria-hidden /><span>Ask first · PC {computerEnabled ? "on" : "off"}</span><ChevronDown className="size-3" aria-hidden />
