@@ -98,7 +98,7 @@ export function ComputerSetup({
         setError("Your model changed. Try again with the new connection.");
         return;
       }
-      if (pc) {
+      if (pc && !save) {
         stage = "permission";
         setBusy("Waiting for Windows…");
         const status = await window.kernel!.computer!.enable();
@@ -121,7 +121,8 @@ export function ComputerSetup({
           });
         }
         setNotice(
-          save ? "Connected. Your new chat model is ready." : "Connected. Your model replied.",
+          pc ? "Free online chat supports tools. PC access is still off." :
+            save ? "Connected. Your new chat model is ready." : "Connected. Your model replied.",
         );
       }
     } catch {
@@ -209,9 +210,22 @@ export function ComputerSetup({
                 ) : (
                   <>
                     {blocked ? (
-                      <p className="text-sm">
-                        Choose a model with tool support below to use PC control.
-                      </p>
+                      <div className="space-y-2">
+                        <p className="text-sm">This model only supports chat. PC control needs a model that can use tools.</p>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          Send a tool check to Pollinations without your files or chat. If it passes,
+                          future messages and conversation history will use this online service.
+                          PC access stays off until you enable it.
+                        </p>
+                        <KButton className="w-full" disabled={!!busy || !supported || advanced}
+                          onClick={() => void connect({
+                            ...settings, provider: "opensource",
+                            model: PROVIDER_PRESETS.opensource.model,
+                            baseUrl: PROVIDER_PRESETS.opensource.baseUrl,
+                          }, true)}>
+                          {busy || "Test and switch to free online chat"}
+                        </KButton>
+                      </div>
                     ) : (
                       <p className="text-xs leading-5 text-muted-foreground">
                         First we send a short tool check without your files or chat. If it passes,
@@ -224,7 +238,7 @@ export function ComputerSetup({
                       disabled={!!busy || blocked || !supported || advanced}
                       onClick={() => void connect(settings)}
                     >
-                      {busy || "Check and enable PC control"}
+                      {(!blocked && busy) || "Check and enable PC control"}
                     </KButton>
                   </>
                 )}
@@ -236,6 +250,7 @@ export function ComputerSetup({
               <>
                 <p className="text-sm leading-6 text-muted-foreground">
                   Test with a short question. Your chats, notes and files stay out of the test.
+                  Changing models applies to future messages, including their conversation history.
                 </p>
                 {settings.provider !== "demo" && (
                   <KButton
@@ -263,7 +278,7 @@ export function ComputerSetup({
                       )
                     }
                   >
-                    Try free online chat
+                    Try free online chat · Pollinations
                   </KButton>
                 )}
               </>
@@ -324,7 +339,12 @@ export function ComputerSetup({
               <ProviderForm
                 settings={settings}
                 onSave={async (patch) => {
-                  await saveSettings({ ...patch, onboarded: true });
+                  try {
+                    await saveSettings({ ...patch, onboarded: true });
+                  } catch {
+                    setError("Could not save the model. Check your device storage.");
+                    return;
+                  }
                   setError("");
                   setNotice("Model saved.");
                   setAdvanced(false);
