@@ -9,7 +9,7 @@ import { sleepWithAbort as sleep } from "./abortableSleep";
 import { getAgentToolPolicyDenial } from "./agent-policy";
 import { isAgentToolAvailable } from "./agent-capabilities";
 import { assessRuntimeEvidence,type RuntimeEvidence } from "./agent-assessment";
-import { isSideEffectTool, runActionOnce, type AgentActionLedger } from "./agent-idempotency";
+import { ActionDeclined, isSideEffectTool, runActionOnce, type AgentActionLedger } from "./agent-idempotency";
 
 export interface RunAgentInput {
   prompt: string;
@@ -87,7 +87,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
     else if (current.settings.provider === "demo") await runDemo(current);
     else await runModel(current);
     input.signal.throwIfAborted();
-    if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) {
+    if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed" && row.status!=="declined")) {
       terminal="failed";
       emit({type:"text",delta:"\n\nAn action has an unresolved outcome. No further side effects were permitted. Review its current state before starting another task."});
       emit({type:"status",orb:"error",label:"Action outcome unresolved"});
@@ -293,6 +293,17 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     { role: "user", content: prompt },
   ];
 
+  // A note can arrive during inference, an approval or a batch. Keep it until
+  // the next model turn and skip any remaining actions from the older reply.
+  const steering: string[] = [];
+  function redirected() {
+    steering.push(...takeSteer());
+    return steering.length > 0;
+  }
+  let hasComputerSnapshot = false;
+  let needsNewTarget = false;
+  const staleTarget = (name:string) => needsNewTarget && name.startsWith("computer_") &&
+    name !== "computer_inspect" && name !== "computer_visual_inspect";
   let computerAssessmentPending = false;
   let computerObservationPending = false;
   let visualInputUnavailable = false;
@@ -316,6 +327,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     if (!activeTaskId) return [];
     return availableTools.filter(tool=>{
       const name=tool.function.name;
+      if(staleTarget(name))return false;
       if(name==="plan" || (runId&&name==="complete_task"&&!evidence.length))return false;
       if(visualInputUnavailable&&(name==="computer_visual_inspect"||name==="computer_visual_click"))return false;
       return !getAgentToolPolicyDenial(name,environment,{planAccepted:true,hasRunningPlanStep:true,computerAssessmentPending});
@@ -362,7 +374,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     signal.throwIfAborted();
     emit({ type: "status", orb: "needs-approval", label: "Waiting for you" });
     const full = { ...req, id: uid() };
-    const ok = await requestApproval(full);
+    if (redirected()) return false;
+    const ok = (await requestApproval(full)) && !redirected();
     signal.throwIfAborted();
     emit({ type: "approval-result", record: { ...full, decision: ok ? "allowed" : "denied" } });
     return ok;
@@ -370,6 +383,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
 
   const exec = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    if (staleTarget(name)) return "The user changed direction. Inspect the target again before acting.";
     if ((name === "computer_visual_click" || name === "computer_visual_inspect") && visualInputUnavailable) return "The selected model cannot process screenshots. Use accessibility inspection only; no visual click was performed.";
     if (computerObservationPending) return "A fresh computer observation is waiting to be presented to the model. Wait for the next model turn before using another tool. No action was performed.";
     const denial = getAgentToolPolicyDenial(name, environment, {
@@ -387,6 +401,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
   };
   const dispatch = async (name: string, a: Args): Promise<string> => {
     signal.throwIfAborted();
+    if (redirected()) {
+      if (runId && isSideEffectTool(name)) throw new ActionDeclined();
+      return "The user redirected this task. No action was performed.";
+    }
     // Prior observations cannot certify the state after a new side effect.
     if (isSideEffectTool(name)) evidence=[];
     if (name.startsWith("computer_")) {
@@ -401,7 +419,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         : actionName === "visual_inspect"
           ? `Capture the selected app window, black out password controls exposed by Windows accessibility, and send the screenshot to ${settings.provider}/${settings.model}. Other sensitive visible information may remain in the image.`
           : JSON.stringify(action, null, 2);
-      if (!(await approve({ kind: "send-data", title: actionName === "inspect" ? "Inspect Windows apps" : `PC control: ${actionName}`, preview }))) return "The user denied this computer action. Do not retry it through another tool.";
+      if (!(await approve({ kind: "send-data", title: actionName === "inspect" ? "Inspect Windows apps" : `PC control: ${actionName}`, preview }))) {
+        if (runId && isSideEffectTool(name)) throw new ActionDeclined();
+        return "The user denied this computer action. Do not retry it through another tool.";
+      }
       signal.throwIfAborted();
       const step = st.start(`PC: ${actionName}`);
       try {
@@ -409,6 +430,8 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         signal.throwIfAborted();
         if (actionName === "inspect" || actionName === "visual_inspect") {
           computerAssessmentPending = false;
+          hasComputerSnapshot = typeof result["snapshotId"] === "string" && !!result["target"];
+          if (hasComputerSnapshot) needsNewTarget = false;
           computerObservationPending = true;
         } else computerAssessmentPending = true;
         const safeResult = { ...result };
@@ -455,7 +478,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       }
       case "complete_task": {
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
-        if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) return "A prior action is unresolved. Do not claim completion; call fail_task and report the uncertainty.";
+        if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed" && row.status!=="declined")) return "A prior action is unresolved. Do not claim completion; call fail_task and report the uncertainty.";
         if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
         if (runId) {
           const assessed=assessRuntimeEvidence(a["verification"],evidence);
@@ -676,6 +699,12 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
         await sleep(remaining, signal);
       }
     }
+    if (redirected()) {
+      if (hasComputerSnapshot) needsNewTarget = true;
+      pendingVisualImage = null;
+      evidence = [];
+      emit({type:"status",orb:"thinking",label:"Following your update"});
+    }
     let visualMessageIndex = -1;
     if (computerObservationPending) {
       if (pendingVisualImage) {
@@ -685,7 +714,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       pendingVisualImage = null;
       computerObservationPending = false;
     }
-    for (const note of takeSteer()) messages.push({ role: "user", content: `(Steering note from the user, mid-task) ${note}` });
+    for (const note of steering.splice(0)) messages.push({ role: "user", content: `(Steering note from the user, mid-task) ${note}` });
     emit({ type: "status", orb: "thinking", label: "Thinking" });
     let wrote = false;
     let res: Awaited<ReturnType<typeof streamChat>>;
@@ -724,6 +753,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     if (res.text) emit({ type: "text", delta: "\n\n" });
     messages.push({ role: "assistant", content: res.text || null, tool_calls: res.toolCalls.length ? res.toolCalls : undefined });
     if (!res.toolCalls.length) {
+      if (redirected()) continue;
       if (activePlan && activeTaskId) {
         messages.push({ role: "user", content: `The assigned subtask [${activeTaskId}] ${taskById(activeTaskId)?.title} is still running. Continue its work, then call complete_task after verification or fail_task if it cannot be completed safely. Do not provide a final answer yet.` });
         continue;
@@ -734,6 +764,10 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
     }
     let transitioned = false;
     for (const call of res.toolCalls) {
+      if (redirected()) {
+        messages.push({role:"tool",tool_call_id:call.id,content:"Skipped after a new user instruction. No action was performed."});
+        continue;
+      }
       let args: Args;
       signal.throwIfAborted();
       try {

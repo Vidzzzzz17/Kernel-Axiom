@@ -41,22 +41,40 @@ async function traceState(page){
    let phase=0,turn=0,requests=0,verified=false,stoppedBeforeVerification=false;
    let firstVisible=0,started=0,coveredPoint=null,firstInspection=null;
    const routeErrors=[];
+   let checks=0,redirected=false;
    await page.route(endpoint+"/chat/completions",async route=>{
      try{
        if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
        assert.equal(route.request().method(),"POST");
        const body=route.request().postDataJSON();requests++;
        const offered=new Set((body.tools??[]).map(t=>t.function.name));
+       if(offered.has("connection_check")){
+         assert.equal(body.messages.length,1);
+         assert.deepEqual([...offered],["connection_check"]);
+         const response=++checks===1?answer("Chat only"):tool("connection_check",{},requests);
+         await route.fulfill({status:200,headers,body:response});
+         return;
+       }
        // Phase-specific schemas reduce prompt size while policy checks remain authoritative.
        const last=body.messages.filter(m=>m.role==="tool").at(-1);
        const observation=()=>{assert(last);return JSON.parse(last.content);};
        let response;
+       if(phase===0 && turn===3 && !redirected){
+         assert(body.messages.some(m=>m.role==="user" && typeof m.content==="string" && m.content.includes("Inspect again before clicking.")));
+         assert(!offered.has("computer_click"),"Prior control must be invalidated when steering");
+         assert(offered.has("computer_inspect"));
+         redirected=true;
+         turn=2;
+         await route.fulfill({status:200,headers,body:tool("computer_inspect",{windowId},requests)});
+         return;
+       }
        const n=turn++;
        if(n===0){assert.deepEqual([...offered],["plan"]);response=tool("plan",plan(),requests);}
        else if(n===1){assert(offered.has("computer_inspect"));assert(!offered.has("plan"));assert(!offered.has("complete_task"));response=tool("computer_inspect",{windowId},requests);}
        else if(n===2){
          assert(offered.has("computer_click"));
          const snapshot=observation();
+         if(phase===0 && redirected)assert(!snapshot.controls.some(c=>c.name==="Click verified"),"Withdrawn click reached Windows");
          if(phase===0)firstInspection={id:last.tool_call_id,content:last.content};
          const control=phase===0?snapshot.controls.find(c=>c.name==="Fixture click"):snapshot.controls.find(c=>c.type==="ControlType.Edit"||/EDIT/i.test(c.className));
          assert(control,"Expected known disposable fixture control");
@@ -100,18 +118,29 @@ async function traceState(page){
        await route.fulfill({status:200,headers,body:response});
      }catch(e){routeErrors.push(String(e));console.error("Fixture protocol diagnostic:",String(e),route.request().postDataJSON()?.messages?.filter(m=>m.role==="tool").at(-1)?.content?.slice(0,1800));await route.fulfill({status:500,headers,body:"Fixture protocol error"}).catch(()=>{});}
    });
-   await page.getByRole("button",{name:"Get started",exact:true}).click();
+   const setupButton = name=>page.getByRole("button",{name,exact:true});
+   await setupButton("Chat connection").click();
+   await setupButton("Other models").click();
    await page.getByLabel("Model provider").selectOption("ollama");
    const base=page.getByText("Base URL",{exact:true}).locator("..").getByRole("textbox");
    await base.fill(endpoint);
-   await page.getByRole("button",{name:"Done",exact:true}).click();
+   await setupButton("Save").click();
+   await setupButton("Back to chat").click();
    await page.getByRole("heading",{name:"What can I help you get done?"}).waitFor();
    // Stub only the OS-level enable dialog in CI; every renderer action
    // still requires a separate actual Allow once click.
    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});});
    async function enable(){
-     const overlayReady=app.waitForEvent("window",{timeout:10000});
-     assert((await page.evaluate(()=>window.kernel.computer.enable())).enabled);
+     const overlayReady=app.waitForEvent("window",{timeout:25000});
+     await setupButton("PC setup").click();
+     if (checks===0) {
+       await setupButton("Check and enable PC control").click();
+       await page.getByText(/could not confirm computer actions/).waitFor();
+       assert.equal((await page.evaluate(()=>window.kernel.computer.status())).enabled,false);
+     }
+     await setupButton("Check and enable PC control").click();
+     await page.getByRole("dialog",{name:"PC control"}).waitFor({state:"detached"});
+     assert((await page.evaluate(()=>window.kernel.computer.status())).enabled);
      const overlay=await overlayReady;
      await overlay.getByText("Kernel Axiom · PC control active",{exact:true}).waitFor();
      return overlay;
@@ -127,12 +156,23 @@ async function traceState(page){
    await prompt.fill("Click the harmless disposable fixture and verify it.");
    started=Date.now();
    await page.getByRole("button",{name:"Send",exact:true}).click();
-   await approve("Inspect Windows apps");await approve("PC control: click");await approve("Inspect Windows apps");
+   await approve("Inspect Windows apps");
+   const oldApproval=page.getByRole("alertdialog").filter({has:page.getByRole("heading",{name:"PC control: click",exact:true})});
+   await oldApproval.waitFor();
+   await overlay.getByLabel("Steering instruction").fill("Inspect again before clicking.");
+   await overlay.getByRole("button",{name:"Send",exact:true}).click();
+   await oldApproval.waitFor({state:"detached"});
+   await approve("Inspect Windows apps");
+   assert(redirected,"Steering must reach the model before an action");
+   await approve("PC control: click");await approve("Inspect Windows apps");
+   console.log("PASS: steering withdrew a pending click and required a fresh observation and fresh approval.");
    await page.getByText("Fixture click verified by fresh inspection.",{exact:true}).waitFor();
    await page.getByRole("button",{name:"Copy reply",exact:true}).waitFor();
    assert(verified);assert.equal(turn,6);assert.equal(routeErrors.length,0);
    let records=await traceState(page);
    assert(records.traces.some(t=>t.kind==="run"&&t.status==="completed"));
+   // Both decisions are journaled. Only the approved click may reach Windows.
+   assert.equal(records.actions.filter(a=>a.toolName==="computer_click"&&a.status==="declined").length,1);
    assert.equal(records.actions.filter(a=>a.toolName==="computer_click"&&a.status==="completed").length,1);
    console.log("PASS: packaged agent plan -> approved native click -> fresh inspection -> verified completion; visible Stop panel repositioned away from input; first approval visible ms:",firstVisible,"total elapsed ms:",Date.now()-started);
    phase=1;turn=0;firstVisible=0;
@@ -141,6 +181,10 @@ async function traceState(page){
    await approve("Inspect Windows apps");await approve("PC control: click");await approve("Inspect Windows apps");
    const typeApproval=page.getByRole("alertdialog",{name:"Approval request"}).filter({has:page.getByRole("heading",{name:"PC control: type",exact:true})});
    await typeApproval.waitFor();
+   await overlay.getByText("Waiting for approval",{exact:true}).waitFor();
+   await overlay.getByRole("button",{name:"Review in Axiom",exact:true}).click();
+   assert(await typeApproval.isVisible(),"Review must not accept an action");
+   console.log("PASS: floating task status reflects a pending approval. Review left the decision to the user.");
    const stopAt=Date.now(),callsAtStop=requests;
    await overlay.getByRole("button",{name:"Stop",exact:true}).click();
    await page.waitForFunction(async()=>!(await window.kernel.computer.status()).enabled);

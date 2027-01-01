@@ -62,6 +62,7 @@ export interface ChatMessage {
   content: string;
   steps?: Step[];
   approvals?: ApprovalRecord[];
+  failed?: boolean;
   createdAt: number;
 }
 
@@ -76,7 +77,7 @@ export interface AgentActionRecord {
   id: string;
   runId: string;
   toolName: string;
-  status: "pending" | "completed" | "uncertain";
+  status: "pending" | "completed" | "uncertain" | "declined";
   result?: string | undefined;
   createdAt: number;
   completedAt?: number | undefined;
