@@ -1,10 +1,12 @@
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ArrowUp, Mic, Plus, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./ui";
 
 interface Props {
   running?: boolean;
+  blocked?: boolean;
+  input?: { value: string; setValue: Dispatch<SetStateAction<string>> };
   onSend: (text: string) => void;
   onStop?: () => void;
   onVoice?: () => void;
@@ -15,14 +17,16 @@ interface Props {
 }
 
 export const Composer = forwardRef<HTMLTextAreaElement, Props>(
-  ({ running, onSend, onStop, onVoice, placeholder = "Ask Kernel Axiom to do something", hint, className, draft }, ref) => {
-    const [value, setValue] = useState("");
+  ({ running, blocked, input, onSend, onStop, onVoice, placeholder = "Ask Kernel Axiom to do something", hint, className, draft }, ref) => {
+    const [localValue, setLocalValue] = useState("");
+    const { value, setValue } = input ?? { value: localValue, setValue: setLocalValue };
+    const [reading, setReading] = useState(false);
     const [fileError, setFileError] = useState("");
     const fileRef = useRef<HTMLInputElement>(null);
-    useEffect(() => { if (draft) setValue(draft.text); }, [draft]);
+    useEffect(() => { if (draft) setLocalValue(draft.text); }, [draft]);
     const submit = () => {
       const t = value.trim();
-      if (!t) return;
+      if (!t || blocked || reading) return;
       onSend(t);
       setValue("");
     };
@@ -36,13 +40,15 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
       >
         <input ref={fileRef} type="file" accept=".txt,.md,.csv,.json,.log" className="hidden" onChange={async e => {
           const file = e.target.files?.[0]; if (!file) return;
+          setReading(true);
           setFileError("");
           if (file.size > 100000) setFileError("Choose a text file smaller than 100 KB.");
           else try { const text = await file.text(); setValue(v => `${v}${v ? "\n\n" : ""}Attached file: ${file.name}\n\n${text}`); }
           catch { setFileError("Couldn't read this file."); }
+          setReading(false);
           e.target.value = "";
         }} />
-        <IconButton type="button" label="Attach text file" onClick={() => fileRef.current?.click()} className="text-muted-foreground">
+        <IconButton type="button" label="Attach text file" disabled={reading} onClick={() => fileRef.current?.click()} className="text-muted-foreground">
           <Plus className="size-5" aria-hidden />
         </IconButton>
         <label className="sr-only" htmlFor="composer">
@@ -55,7 +61,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }
@@ -66,17 +72,18 @@ export const Composer = forwardRef<HTMLTextAreaElement, Props>(
         {hint && !value && (
           <kbd className="mb-3 mr-1 hidden font-mono text-xs text-muted-foreground sm:block">⌘K</kbd>
         )}
-        {onVoice && !running && (
+        {onVoice && !running && !blocked && (
           <IconButton type="button" label="Voice mode" onClick={onVoice}>
             <Mic className="size-5" aria-hidden />
           </IconButton>
         )}
+        {running && <IconButton type="submit" label="Send steering instruction" disabled={blocked || reading || !value.trim()}><ArrowUp className="size-4" aria-hidden /></IconButton>}
         {running ? (
           <IconButton type="button" variant="primary" label="Stop" onClick={onStop}>
             <Square className="size-4 fill-current" aria-hidden />
           </IconButton>
         ) : (
-          <IconButton type="submit" variant="primary" label="Send" disabled={!value.trim()}>
+          <IconButton type="submit" variant="primary" label="Send" disabled={blocked || reading || !value.trim()}>
             <ArrowUp className="size-5" aria-hidden />
           </IconButton>
         )}

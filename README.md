@@ -57,7 +57,17 @@ Follow the URL printed by Vite; use `/app` for the workspace. For desktop develo
 bun run electron:dev
 ```
 
-Choose a model, test its connection, and select a disposable workspace. Enable PC control explicitly and start with a harmless task in a blank Notepad window. Review each approval. Press **Stop PC** or **Ctrl+Alt+Escape** to revoke access; input already delivered cannot be undone.
+Axiom opens directly in chat. Type a request or choose an example to edit before sending.
+Existing model settings stay in place. On a fresh profile, online messages go to
+Pollinations. Availability varies. Open **Change connection** to test with a
+short question or select **Other models** for advanced settings.
+
+In the Windows app, open **PC setup** and choose **Check and enable PC control**.
+Axiom tests the current model with a single harmless tool request, then asks for
+native session permission. Review each action. Try inspecting a blank Notepad
+window first. **Stop PC** or **Ctrl+Alt+Esc** revokes access. Actions already
+sent cannot be undone. Choose a folder under **Files and commands** only for
+file tasks. Approved commands run without a sandbox.
 
 For the optional no-Ollama local text model, see the separate [RC1 implementation documentation](https://github.com/Vidzzzzz17/Kernel-Axiom/tree/release/axiom-0.2.0-rc.1/docs/EMBEDDED-TEXT.md). It needs a one-time verified download (~1.12 GB) and is not a tool-capable or vision model.
 
