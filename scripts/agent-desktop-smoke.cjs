@@ -41,12 +41,20 @@ async function traceState(page){
    let phase=0,turn=0,requests=0,verified=false,stoppedBeforeVerification=false;
    let firstVisible=0,started=0,coveredPoint=null,firstInspection=null;
    const routeErrors=[];
+   let checks=0;
    await page.route(endpoint+"/chat/completions",async route=>{
      try{
        if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
        assert.equal(route.request().method(),"POST");
        const body=route.request().postDataJSON();requests++;
        const offered=new Set((body.tools??[]).map(t=>t.function.name));
+       if(offered.has("connection_check")){
+         assert.equal(body.messages.length,1);
+         assert.deepEqual([...offered],["connection_check"]);
+         const response=++checks===1?answer("Chat only"):tool("connection_check",{},requests);
+         await route.fulfill({status:200,headers,body:response});
+         return;
+       }
        // Phase-specific schemas reduce prompt size while policy checks remain authoritative.
        const last=body.messages.filter(m=>m.role==="tool").at(-1);
        const observation=()=>{assert(last);return JSON.parse(last.content);};
@@ -100,18 +108,29 @@ async function traceState(page){
        await route.fulfill({status:200,headers,body:response});
      }catch(e){routeErrors.push(String(e));console.error("Fixture protocol diagnostic:",String(e),route.request().postDataJSON()?.messages?.filter(m=>m.role==="tool").at(-1)?.content?.slice(0,1800));await route.fulfill({status:500,headers,body:"Fixture protocol error"}).catch(()=>{});}
    });
-   await page.getByRole("button",{name:"Get started",exact:true}).click();
+   const setupButton = name=>page.getByRole("button",{name,exact:true});
+   await setupButton("Chat connection").click();
+   await setupButton("Other models").click();
    await page.getByLabel("Model provider").selectOption("ollama");
    const base=page.getByText("Base URL",{exact:true}).locator("..").getByRole("textbox");
    await base.fill(endpoint);
-   await page.getByRole("button",{name:"Done",exact:true}).click();
+   await setupButton("Save").click();
+   await setupButton("Back to chat").click();
    await page.getByRole("heading",{name:"What can I help you get done?"}).waitFor();
    // Stub only the OS-level enable dialog in CI; every renderer action
    // still requires a separate actual Allow once click.
    await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1,checkboxChecked:false});});
    async function enable(){
-     const overlayReady=app.waitForEvent("window",{timeout:10000});
-     assert((await page.evaluate(()=>window.kernel.computer.enable())).enabled);
+     const overlayReady=app.waitForEvent("window",{timeout:25000});
+     await setupButton("PC setup").click();
+     if (checks===0) {
+       await setupButton("Check and enable PC control").click();
+       await page.getByText(/could not confirm computer actions/).waitFor();
+       assert.equal((await page.evaluate(()=>window.kernel.computer.status())).enabled,false);
+     }
+     await setupButton("Check and enable PC control").click();
+     await page.getByRole("dialog",{name:"PC control"}).waitFor({state:"detached"});
+     assert((await page.evaluate(()=>window.kernel.computer.status())).enabled);
      const overlay=await overlayReady;
      await overlay.getByText("Kernel Axiom · PC control active",{exact:true}).waitFor();
      return overlay;

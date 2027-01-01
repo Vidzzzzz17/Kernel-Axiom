@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Copy, Download, Menu, Monitor, PanelLeft, PanelRight, X } from "lucide-react";
+import { Copy, Download, Menu, Monitor, PanelLeft, PanelRight } from "lucide-react";
 import ReactMarkdownLite from "./MessageText";
-import { db, DEFAULT_SETTINGS, deleteTask, getInterruptedAgentRuns, getSettings, saveSettings, uid } from "@/lib/kernel/db";
+import { db, DEFAULT_SETTINGS, deleteTask, getInterruptedAgentRuns, getSettings, uid } from "@/lib/kernel/db";
 import { runAgent } from "@/lib/kernel/agent";
 import { createFramePublisher } from "@/lib/kernel/framePublisher";
 import type { ApprovalRecord, ApprovalRequest, ChatMessage, OrbState, Step, WorkspaceView } from "@/lib/kernel/types";
@@ -23,16 +23,15 @@ import { Workspace } from "./Workspace";
 import { CommandPalette } from "./CommandPalette";
 import { VoiceMode } from "./VoiceMode";
 import { SettingsPanel } from "./SettingsPanel";
-import { ProviderForm } from "./ProviderForm";
+import { isDesktop } from "@/lib/kernel/bridge";
 import { TitleBar } from "./TitleBar";
 import { ComputerSetup } from "./ComputerSetup";
-import kernelLogo from "@/assets/kernel-logo.png";
 import { IconButton, KButton, spring } from "./ui";
 
 const SUGGESTIONS = [
-  "Find the best open models for tool calling and save a shortlist",
-  "Summarise my notes into a one-page brief",
-  "Plan a launch checklist for next week",
+  "Help me plan my day",
+  "Turn my notes into a checklist",
+  "Walk me through a Windows setting",
 ];
 
 interface RunState {
@@ -74,7 +73,8 @@ export function KernelApp() {
   const [library, setLibrary] = useState<"notes" | "prompts" | null>(null);
   const [draft, setDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [computerOpen, setComputerOpen] = useState(false);
+  const [setup, setSetup] = useState<"pc" | "chat" | null>(null);
+  const [failedTask, setFailedTask] = useState<string | null>(null);
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -158,6 +158,7 @@ export function KernelApp() {
       if (sendInFlight.current) return;
       sendInFlight.current = true;
       try {
+      setFailedTask(null);
       const s = settings ?? DEFAULT_SETTINGS;
       let taskId = activeId;
       const ts = Date.now();
@@ -238,6 +239,7 @@ export function KernelApp() {
           if (state.orb !== "paused") Object.assign(state, { orb: "done", label: "Stopped" });
           state.text += state.text ? "\n\n_Stopped._" : "_Stopped._";
         } else {
+          setFailedTask(taskId);
           Object.assign(state, { orb: "error", label: "Error" });
           state.text += `\n\n${(err as Error).message}`;
         }
@@ -299,7 +301,7 @@ export function KernelApp() {
     if (action === "memory") setSettingsOpen("Memory");
     if (action === "data") setSettingsOpen("Data");
     if (action === "voice") setVoiceOpen(true);
-    if (action === "computer") setComputerOpen(true);
+    if (action === "computer") setSetup("pc");
   };
   const usePrompt = (text: string) => {
     newTask();
@@ -315,7 +317,7 @@ export function KernelApp() {
   };
 
   if (settings === undefined) return <Backdrop />; // loading from IndexedDB
-  if (!settings.onboarded) return <Onboarding onDone={(p) => saveSettings({ ...p, onboarded: true })} />;
+  const desktop = isDesktop() && !!window.kernel?.computer;
 
   const activeTask = tasks.find((t) => t.id === activeId);
   const interruptedRun = interruptedRuns[0];
@@ -354,9 +356,9 @@ export function KernelApp() {
             </IconButton>
             <h1 className="truncate text-sm">{library ? (library === "notes" ? "Library" : "Task templates") : activeTask?.title ?? "Home"}</h1>
             <div className="ml-auto flex items-center gap-1">
-              <KButton variant="glass" className="gap-2 text-xs" onClick={() => setComputerOpen(true)}>
+              {desktop && <KButton variant="glass" className="gap-2 text-xs" onClick={() => setSetup("pc")}>
                 <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}
-              </KButton>
+              </KButton>}
               {computerEnabled && <KButton className="text-xs text-destructive" onClick={() => { abortRef.current?.abort(); void window.kernel?.computer?.stop().catch(() => undefined); }}>Stop PC</KButton>}
               {activeId && !wsOpen && (
                 <IconButton label="Open workspace" variant="glass" onClick={() => setWsOpen(true)}>
@@ -388,12 +390,12 @@ export function KernelApp() {
                 <div className="flex flex-col items-center">
                   <Orb size={52} state="looking" follow />
                   <h2 className="ka-home-title mt-5 text-center text-2xl font-medium sm:text-[32px]">What can I help you get done?</h2>
-                  <p className="mt-2 text-center text-sm text-muted-foreground">Delegate a task. Stay in control.</p>
+                  <p className="mt-2 text-center text-sm text-muted-foreground">{settings.provider === "opensource" ? "Free online chat sends your message to Pollinations. Availability varies." : settings.provider === "embedded" ? "Local text chat runs on this PC." : settings.provider === "demo" ? "Demo replies are simulated." : "Type a request or use the microphone."}</p>
                 </div>
                 <Composer ref={composerRef} draft={draft} className="ka-composer-shell mt-6 w-full" onSend={send} onVoice={() => setVoiceOpen(true)} placeholder="Ask Axiom to do a task…" />
-                <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSettingsOpen("Model")} onPermissions={() => setComputerOpen(true)} />
+                <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSetup("chat")} onPermissions={() => setSetup("pc")} />
                 <div className="mt-5 flex flex-wrap gap-2">
-                  {SUGGESTIONS.map(s => <KButton key={s} variant="ghost" className="min-h-8 rounded-lg border border-border px-2.5 text-left text-xs text-muted-foreground" onClick={() => setDraft({ text: s, nonce: Date.now() })}>{s}</KButton>)}
+                  {SUGGESTIONS.map(s => <KButton key={s} variant="ghost" className="min-h-8 rounded-lg border border-border px-2.5 text-left text-xs text-muted-foreground" onClick={() => { setDraft({ text: s, nonce: Date.now() }); composerRef.current?.focus(); }}>{s}</KButton>)}
                 </div>
                 <RecentTasks tasks={tasks} runningId={running ? run?.taskId : undefined} onSelect={selectTask} onSearch={() => setPaletteOpen(true)} />
               </div>
@@ -458,6 +460,7 @@ export function KernelApp() {
                 </div>
               </div>
               <div className={cn("mx-auto w-full pt-2", wsOpen ? "max-w-full" : "max-w-3xl")}>
+                {failedTask === activeId && !running && <button className="mb-2 min-h-10 rounded-xl bg-secondary px-4 text-sm hover:underline" onClick={() => setSetup("chat")}>Check or change connection</button>}
                 <Composer
                   ref={composerRef}
                   running={running}
@@ -466,7 +469,7 @@ export function KernelApp() {
                   onVoice={() => setVoiceOpen(true)}
                   placeholder={running ? "Steer while it works" : wsOpen ? "Ask anything" : undefined}
                 />
-                <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSettingsOpen("Model")} onPermissions={() => setComputerOpen(true)} />
+                <TaskControls settings={settings} computerEnabled={computerEnabled} onModel={() => setSetup("chat")} onPermissions={() => setSetup("pc")} />
               </div>
             </>
           )}
@@ -506,7 +509,7 @@ export function KernelApp() {
           if (a === "workspace") setWsOpen(true);
         }}
       />
-      {computerOpen && <ComputerSetup settings={settings} onClose={() => setComputerOpen(false)} onStatus={setComputerEnabled} />}
+      {setup && <ComputerSetup key={setup} mode={setup} settings={settings} onClose={() => setSetup(null)} onStatus={setComputerEnabled} />}
       <AnimatePresence>
         {settingsOpen && <SettingsPanel settings={settings} busy={!!run} initialTab={settingsOpen} onClose={() => setSettingsOpen(false)} />}
       </AnimatePresence>
@@ -592,39 +595,3 @@ function AssistantBlock({
     </div>
   );
 }
-
-function Onboarding({ onDone }: { onDone: (p: Parameters<typeof saveSettings>[0]) => void }) {
-  const [step, setStep] = useState(0);
-  return (
-    <div className="grid min-h-dvh place-items-center p-4">
-      <Backdrop />
-      <motion.div layout transition={spring} className="glass w-full max-w-xl rounded-3xl p-6 sm:p-8">
-        <AnimatePresence mode="wait">
-          {step === 0 ? (
-            <motion.div key="a" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="flex flex-col items-center text-center">
-              <img src={kernelLogo} alt="Kernel Axiom" className="size-24 rounded-3xl" />
-              <h1 className="mt-6 text-4xl">Kernel Axiom</h1>
-              <p className="mt-3 max-w-sm text-muted-foreground">
-                A calm agent that lives on your device. No accounts. It asks before it changes anything.
-              </p>
-              <KButton variant="primary" className="mt-8" onClick={() => setStep(1)}>
-                Get started
-              </KButton>
-            </motion.div>
-          ) : (
-            <motion.div key="b" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-              <div className="mb-6 flex items-center justify-between">
-                <h2 className="text-2xl">Pick a model</h2>
-                <IconButton label="Back" onClick={() => setStep(0)}>
-                  <X className="size-4" aria-hidden />
-                </IconButton>
-              </div>
-              <ProviderForm settings={DEFAULT_SETTINGS} onSave={onDone} submitLabel="Done" />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-    </div>
-  );
-}
-

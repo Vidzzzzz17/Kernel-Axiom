@@ -52,12 +52,19 @@ In a second terminal:
 bun run electron:dev
 ```
 
-Complete onboarding, then open **PC setup** in the top bar:
+Axiom opens directly in chat. Type a request or choose an example to edit before sending.
+Existing model settings stay in place. On a fresh profile, online messages go to
+Pollinations. Availability varies. Open **Free online chat** to test with a
+short question or select **Other models** for advanced settings.
 
-1. Choose a model and enter an API key if required. **Test connection** sends a small model request and checks tool calling without executing an action.
-2. Choose a workspace folder for file operations. Native code execution requires explicit separate approval and the Windows isolation helper.
-3. Select **Enable PC control** and accept the native session permission dialog.
-4. Open Notepad and try: “Inspect Notepad and type Hello from Axiom.” Review and approve each proposed action.
+For private text chat, choose **Download and use local chat** and confirm the 1.12 GB download. Axiom tests a local reply before switching. This model cannot use PC tools.
+
+In the Windows app, open **PC setup** and choose **Check and enable PC control**.
+Axiom tests the current model with a single harmless tool request, then asks for
+native session permission. Review each action. Try inspecting a blank Notepad
+window first. **Stop PC** or **Ctrl+Alt+Esc** revokes access. Actions already
+sent cannot be undone. Choose a folder under **Files and commands** only for
+file tasks. Command execution requires separate approval and the isolation helper.
 
 Legacy hosted free models and Kernel AI require a working backend and available provider quota. For offline text, select Built-in local text and approve the one-time verified download; no Ollama required. For agent tasks, use a configured reliable tool-capable provider or Ollama model. Configure Ollama origins for `app://kernel` and `http://localhost:8080`. OpenAI-compatible endpoints can also be configured. Demo mode cannot enable PC control.
 
