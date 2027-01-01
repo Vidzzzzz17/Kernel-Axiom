@@ -6,6 +6,12 @@ Kernel Axiom brings model-powered chat, a personal workspace, and approval-gated
 
 > **Project status:** Windows-first release candidate (0.2.0-rc.1). The build is an unsigned, owner-test prerelease, not a stable public release. Computer interaction and user-invoked code execution can affect real files and applications. Review every approval request and keep backups of important data.
 
+## Working alongside a Windows app
+
+- **Show me where.** With PC control off, open **Screen guide** from the header or tray. Choose a visible window, type a label such as “Where is the Save button?” or use **Mic**, then select **Find**. Choose a result if several match. The guide reads Windows accessibility labels locally. It never clicks or sends the labels to a model. It rechecks the highlighted control for up to eight seconds and clears the marker if the control disappears, moves or becomes covered. Press Escape in the panel to close it. Custom canvases and controls without accessible names may have no match.
+- **Do it with me.** Choose a tool-capable model, enable **PC setup**, and use the floating panel to start a task or change the instructions. **Mic** drafts text locally for review. Only **Send** submits the draft. A new instruction withdraws a pending approval and skips remaining calls from the old reply. After steering, pointer actions require another inspection. Work already sent to Windows cannot be undone by steering.
+- **Review or stop.** **Review in Axiom** opens the app for a decision. It cannot approve a request. Use **Stop** or **Ctrl + Alt + Esc** to revoke control immediately.
+
 ## What it does today
 
 - **Local-first conversations and notes.** Chats, tasks, memory notes, and settings are stored in the browser's IndexedDB database through Dexie.

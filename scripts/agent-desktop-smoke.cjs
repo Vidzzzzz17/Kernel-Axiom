@@ -41,7 +41,7 @@ async function traceState(page){
    let phase=0,turn=0,requests=0,verified=false,stoppedBeforeVerification=false;
    let firstVisible=0,started=0,coveredPoint=null,firstInspection=null;
    const routeErrors=[];
-   let checks=0;
+   let checks=0,redirected=false;
    await page.route(endpoint+"/chat/completions",async route=>{
      try{
        if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
@@ -59,12 +59,22 @@ async function traceState(page){
        const last=body.messages.filter(m=>m.role==="tool").at(-1);
        const observation=()=>{assert(last);return JSON.parse(last.content);};
        let response;
+       if(phase===0 && turn===3 && !redirected){
+         assert(body.messages.some(m=>m.role==="user" && typeof m.content==="string" && m.content.includes("Inspect again before clicking.")));
+         assert(!offered.has("computer_click"),"Prior control must be invalidated when steering");
+         assert(offered.has("computer_inspect"));
+         redirected=true;
+         turn=2;
+         await route.fulfill({status:200,headers,body:tool("computer_inspect",{windowId},requests)});
+         return;
+       }
        const n=turn++;
        if(n===0){assert.deepEqual([...offered],["plan"]);response=tool("plan",plan(),requests);}
        else if(n===1){assert(offered.has("computer_inspect"));assert(!offered.has("plan"));assert(!offered.has("complete_task"));response=tool("computer_inspect",{windowId},requests);}
        else if(n===2){
          assert(offered.has("computer_click"));
          const snapshot=observation();
+         if(phase===0 && redirected)assert(!snapshot.controls.some(c=>c.name==="Click verified"),"Withdrawn click reached Windows");
          if(phase===0)firstInspection={id:last.tool_call_id,content:last.content};
          const control=phase===0?snapshot.controls.find(c=>c.name==="Fixture click"):snapshot.controls.find(c=>c.type==="ControlType.Edit"||/EDIT/i.test(c.className));
          assert(control,"Expected known disposable fixture control");
@@ -146,12 +156,23 @@ async function traceState(page){
    await prompt.fill("Click the harmless disposable fixture and verify it.");
    started=Date.now();
    await page.getByRole("button",{name:"Send",exact:true}).click();
-   await approve("Inspect Windows apps");await approve("PC control: click");await approve("Inspect Windows apps");
+   await approve("Inspect Windows apps");
+   const oldApproval=page.getByRole("alertdialog").filter({has:page.getByRole("heading",{name:"PC control: click",exact:true})});
+   await oldApproval.waitFor();
+   await overlay.getByLabel("Steering instruction").fill("Inspect again before clicking.");
+   await overlay.getByRole("button",{name:"Send",exact:true}).click();
+   await oldApproval.waitFor({state:"detached"});
+   await approve("Inspect Windows apps");
+   assert(redirected,"Steering must reach the model before an action");
+   await approve("PC control: click");await approve("Inspect Windows apps");
+   console.log("PASS: steering withdrew a pending click and required a fresh observation and fresh approval.");
    await page.getByText("Fixture click verified by fresh inspection.",{exact:true}).waitFor();
    await page.getByRole("button",{name:"Copy reply",exact:true}).waitFor();
    assert(verified);assert.equal(turn,6);assert.equal(routeErrors.length,0);
    let records=await traceState(page);
    assert(records.traces.some(t=>t.kind==="run"&&t.status==="completed"));
+   // Both decisions are journaled. Only the approved click may reach Windows.
+   assert.equal(records.actions.filter(a=>a.toolName==="computer_click"&&a.status==="declined").length,1);
    assert.equal(records.actions.filter(a=>a.toolName==="computer_click"&&a.status==="completed").length,1);
    console.log("PASS: packaged agent plan -> approved native click -> fresh inspection -> verified completion; visible Stop panel repositioned away from input; first approval visible ms:",firstVisible,"total elapsed ms:",Date.now()-started);
    phase=1;turn=0;firstVisible=0;

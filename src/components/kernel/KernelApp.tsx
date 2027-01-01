@@ -90,6 +90,7 @@ export function KernelApp() {
   const abortRef = useRef<AbortController | null>(null);
   const sendInFlight = useRef(false);
   const steerRef = useRef<string[]>([]);
+  const dismissApproval = useRef<(() => void) | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
@@ -102,6 +103,8 @@ export function KernelApp() {
     if (!note) return;
     if (steerRef.current.length >= 20) steerRef.current.shift();
     steerRef.current.push(note);
+    // A new instruction invalidates the old approval, never accepts it.
+    dismissApproval.current?.();
   }, []);
   useEffect(() => {
     void window.kernel?.computer?.status().then(s => setComputerEnabled(s.enabled)).catch(() => undefined);
@@ -213,11 +216,14 @@ export function KernelApp() {
             new Promise<boolean>((resolve) => {
               if (ctrl.signal.aborted) { resolve(false); return; }
               const done = (ok: boolean) => {
+                if (dismissApproval.current !== cancelled) return;
+                dismissApproval.current = null;
                 ctrl.signal.removeEventListener("abort", cancelled);
                 setPending(null);
                 resolve(ok);
               };
               const cancelled = () => done(false);
+              dismissApproval.current = cancelled;
               ctrl.signal.addEventListener("abort", cancelled, { once: true });
               setPending({ req, resolve: done });
             }),
