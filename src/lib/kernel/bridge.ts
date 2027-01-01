@@ -13,6 +13,7 @@ export type TaskJournalRecord =
 export interface EmbeddedStatus { supported: boolean; downloaded: boolean; running: boolean; installing: boolean }
 export interface VoiceResult { status: "recognized" | "empty" | "unavailable" | "cancelled" | "error"; text: string; confidence: number }
 export interface KernelBridge {
+  openGuide?: () => Promise<boolean>;
   voice?: { status(): Promise<{supported:boolean}>; recognize(): Promise<VoiceResult>; cancel(): Promise<void> };
   embedded?: { status(): Promise<EmbeddedStatus>; install(): Promise<EmbeddedStatus>; stop(): Promise<EmbeddedStatus> };
   computer?: {

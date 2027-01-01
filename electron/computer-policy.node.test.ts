@@ -56,3 +56,16 @@ test("stop, re-enable, mismatched IDs and expiration invalidate snapshots", () =
   assert.throws(() => session.consume("different"));
   assert.throws(() => session.consume(id));
 });
+
+import { guideMatches, sameGuideControl } from "./guide-match.ts";
+test("guide ranks named controls and excludes hidden, disabled and out-of-window results", () => {
+  const bounds = {left:-640,top:0,right:0,bottom:480};
+  const button = {name:"Save",type:"ControlType.Button",automationId:"save",x:-80,y:50,enabled:true};
+  const controls = [{...button,name:"Save as"},button,{...button,enabled:false},{...button,x:0},{...button,name:""}];
+  assert.deepEqual(guideMatches("Where is the save button?",controls,bounds).map(m=>m.control.name),["Save","Save as"]);
+  assert.equal(guideMatches("unrelated",controls,bounds).length,0);
+  assert.equal(guideMatches("",controls,bounds).length,0);
+  assert.equal(sameGuideControl(button,{...button,x:-79}),false);
+  assert.equal(sameGuideControl(button,{...button,automationId:"cancel"}),false);
+  assert.equal(sameGuideControl(button,button),true);
+});

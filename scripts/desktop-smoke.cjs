@@ -103,6 +103,29 @@ const { spawn } = require('node:child_process');
       fixture.once('error', error => { clearTimeout(timeout); reject(error); });
       fixture.once('exit', code => { clearTimeout(timeout); reject(new Error('Fixture exited before readiness: ' + code)); });
     });
+    const guideReady=app.waitForEvent("window",{timeout:12000});
+    await page.getByRole("button",{name:"Screen guide",exact:true}).click();
+    const guide=await guideReady;
+    guide.setDefaultTimeout(12000);
+    try {
+      await guide.getByLabel("Window to guide").selectOption({label:"Axiom Automation Fixture"});
+      await guide.getByLabel("Find a control").fill("Where is the Fixture click button?");
+      const ringReady=app.waitForEvent("window",{timeout:12000});
+      await guide.getByRole("button",{name:"Find",exact:true}).click();
+      const ring=await ringReady;
+      await guide.getByText("Highlighted.",{exact:false}).waitFor();
+      const shown=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().some(w=>w.getTitle()==="Axiom highlight"&&w.isVisible()&&!w.isFocusable()));
+      if(!shown || await page.evaluate(async()=>(await window.kernel.computer.status()).enabled))throw Error("Guide must point without enabling input");
+      await guide.getByLabel("Find a control").fill("No subject here");
+      await guide.getByRole("button",{name:"Find",exact:true}).click();
+      await guide.getByText("No visible match.",{exact:false}).waitFor();
+      if(!ring.isClosed())throw Error("Changing search left a stale pointer");
+      await guide.getByLabel("Close guide").click();
+      console.log("PASS: local guide found a live fixture control, showed and cleared a non-focusable highlight with PC input disabled.");
+    }catch(error){
+      console.error("Guide state:",await guide.locator("body").innerText().catch(()=>"unavailable"));
+      throw error;
+    }
     const overlayReady = app.waitForEvent("window", { timeout: 10000 });
     const enabled = await page.evaluate(() => window.kernel.computer.enable());
     if (!enabled.enabled) throw new Error('Native PC session did not enable');
@@ -122,6 +145,7 @@ const { spawn } = require('node:child_process');
     let snapshot = await inspect();
     const button = snapshot.controls.find(control => control.name === 'Fixture click');
     if (!button) throw new Error('Native accessibility controls were not returned');
+    if(snapshot.controls.some(control=>control.name==="Click verified"))throw Error("Guide activated the target");
     await act({ action: 'click', snapshotId: snapshot.snapshotId, x: button.x, y: button.y, button: 'left', count: 1 });
     snapshot = await inspect();
     if (!snapshot.controls.some(control => control.name === 'Click verified')) throw new Error('Native click was not delivered');

@@ -79,6 +79,7 @@ export function KernelApp() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [setup, setSetup] = useState<"pc" | "chat" | null>(null);
   const [saving, setSaving] = useState(false);
+  const [guideError,setGuideError] = useState("");
   const [storageError, setStorageError] = useState("");
   const [computerEnabled, setComputerEnabled] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
@@ -387,6 +388,15 @@ export function KernelApp() {
             </IconButton>
             <h1 className="truncate text-sm">{library ? (library === "notes" ? "Library" : "Task templates") : activeTask?.title ?? "Home"}</h1>
             <div className="ml-auto flex items-center gap-1">
+              {desktop && window.kernel?.openGuide && !computerEnabled && <KButton
+                variant="ghost" className="gap-2 text-xs" title="Find and highlight a window control locally"
+                onClick={async()=>{
+                  setGuideError("");
+                  try {
+                    if(await window.kernel?.openGuide?.())return;
+                  } catch { /* Show a recoverable message below the header. */ }
+                  setGuideError("Screen guide needs Windows with PC control off. Try again from the tray.");
+                }}>Screen guide</KButton>}
               {desktop && <KButton variant="glass" className="gap-2 text-xs" onClick={() => setSetup("pc")}>
                 <Monitor className="size-4" aria-hidden />{computerEnabled ? "PC control on" : "PC setup"}
               </KButton>}
@@ -415,6 +425,7 @@ export function KernelApp() {
             </div>
           )}
 
+          {guideError && <p role="alert" className="mx-auto px-4 py-2 text-sm text-destructive">{guideError}</p>}
           {storageError && <p role="alert" className="mx-auto px-4 py-2 text-sm text-destructive">{storageError}</p>}
           {library ? <LibraryPanel key={library} kind={library} onClose={() => setLibrary(null)} onUse={usePrompt} /> : isHome ? (
             <div className="min-h-0 flex-1 overflow-y-auto">

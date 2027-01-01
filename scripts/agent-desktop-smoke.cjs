@@ -160,6 +160,10 @@ async function traceState(page){
    await approve("Inspect Windows apps");await approve("PC control: click");await approve("Inspect Windows apps");
    const typeApproval=page.getByRole("alertdialog",{name:"Approval request"}).filter({has:page.getByRole("heading",{name:"PC control: type",exact:true})});
    await typeApproval.waitFor();
+   await overlay.getByText("Waiting for approval",{exact:true}).waitFor();
+   await overlay.getByRole("button",{name:"Review in Axiom",exact:true}).click();
+   assert(await typeApproval.isVisible(),"Review must not accept an action");
+   console.log("PASS: floating task status reflects a pending approval. Review left the decision to the user.");
    const stopAt=Date.now(),callsAtStop=requests;
    await overlay.getByRole("button",{name:"Stop",exact:true}).click();
    await page.waitForFunction(async()=>!(await window.kernel.computer.status()).enabled);

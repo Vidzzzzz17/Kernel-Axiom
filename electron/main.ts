@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { workspaceApi, stopAllWorkspaceProcesses, stopWorkspaceTask } from "./workspace";
+import { createScreenGuide } from "./screen-guide";
 import { computerApi } from "./computer";
 import { validateSteeringNote } from "./computer-policy";
 import { proxyApi } from "./api-proxy";
@@ -33,7 +34,14 @@ const taskAuthorizations = new TaskAuthorizationStore();
 function revokeTaskScopes(ownerId: number) {
   for (const token of taskAuthorizations.revokeOwner(ownerId)) stopWorkspaceTask(token);
 }
-const computer = computerApi(path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1"), process.pid, moveOverlayAwayFromInput);
+const computerScript = path.join(__dirname.replace(/app\.asar(?=[\\/])/, "app.asar.unpacked"), "computer.ps1");
+const guide = createScreenGuide(computerScript, () => voice.cancel());
+const computer = computerApi(computerScript, process.pid, moveOverlayAwayFromInput);
+function showGuide(){
+  if(process.platform !== "win32" || computer.status().enabled || quitting)return false;
+  guide.open();
+  return true;
+}
 let controlEpoch = 0;
 function moveOverlayAwayFromInput(physicalPoint: {x:number;y:number}) {
   const overlay=overlayWin;
@@ -56,11 +64,35 @@ function showComputerOverlay() {
   if (overlayWin && !overlayWin.isDestroyed()) { overlayWin.showInactive(); return; }
   const html = [
     "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-    "<style>*{box-sizing:border-box}body{margin:0;background:#f7f6f3;color:#20201f;font:13px Segoe UI,Arial,sans-serif;-webkit-app-region:drag}.panel{padding:14px 16px;border:1px solid #dedbd5;border-radius:14px}.top{display:flex;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;background:#27966b}.name{font-weight:650;flex:1}.muted{color:#777;font-size:11px;margin-top:5px}.actions{display:flex;gap:8px;margin-top:12px;-webkit-app-region:no-drag}input{min-width:0;flex:1;border:1px solid #dedbd5;border-radius:8px;padding:9px;background:#fff;color:#222;outline:none}button{border:0;border-radius:8px;padding:8px 11px;font-weight:600;cursor:pointer;background:#262626;color:white}button.stop{background:#a83232}button.hide{background:transparent;color:#666;padding:5px 7px;-webkit-app-region:no-drag}</style></head>",
+    "<style>*{box-sizing:border-box}body{margin:0;background:#f7f6f3;color:#20201f;font:13px Segoe UI,Arial,sans-serif;-webkit-app-region:drag}.panel{padding:14px 16px;border:1px solid #dedbd5;border-radius:14px}.top{display:flex;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;background:#27966b}.name{font-weight:650;flex:1}.muted{color:#777;font-size:11px;margin-top:5px}.actions{display:flex;gap:8px;margin-top:12px;-webkit-app-region:no-drag}input{min-width:0;flex:1;border:1px solid #dedbd5;border-radius:8px;padding:9px;background:#fff;color:#222;outline:none}button{border:0;border-radius:8px;padding:8px 11px;font-weight:600;cursor:pointer;background:#262626;color:white}button.stop{background:#a83232}#mic,#review{background:#edece6;color:#222;-webkit-app-region:no-drag}#progress{display:flex;align-items:center;gap:8px;font-size:12px;height:32px;margin-top:4px}#stage{flex:1;color:#345d4c}#review{padding:5px 10px}button:disabled{opacity:.5}.actions{margin-top:7px}.muted{color:#54554f}button.hide{background:transparent;color:#666;padding:5px 7px;-webkit-app-region:no-drag}</style></head>",
     "<body><main class='panel'><div class='top'><span class='dot'></span><span class='name'>Kernel Axiom · PC control active</span></div>",
-    "<div class='muted'>Computer actions still require your approval. Steer the active task, start a task, or stop PC control at any time.</div>",
-    "<form class='actions' id='steer'><input id='note' maxlength='500' placeholder='Steer the current task…' aria-label='Steering instruction'><button type='submit'>Send</button><button type='button' class='stop' id='stop'>Stop</button></form></main>",
-    "<script>const api=window.kernelOverlay;document.getElementById('steer').addEventListener('submit',e=>{e.preventDefault();const el=document.getElementById('note');const value=el.value.trim();if(value){api.steer(value);el.value='';}});document.getElementById('stop').addEventListener('click',()=>api.stop());</script></body></html>"
+    "<div class='muted'>Actions require approval in Axiom. Mic drafts a message locally.</div><div id='progress'><span id='stage' role='status'>Ready for a task</span><button id='review'>Open Axiom</button></div>",
+    "<form class='actions' id='steer'><input id='note' maxlength='500' placeholder='Steer the current task…' aria-label='Steering instruction'><button id='mic' type='button' aria-label='Dictate instruction'>Mic</button><button type='submit'>Send</button><button type='button' class='stop' id='stop'>Stop</button></form></main>",
+    `<script>
+      const api=window.kernelOverlay, el=id=>document.getElementById(id);
+      const note=el('note'),mic=el('mic'),stage=el('stage');
+      el('steer').onsubmit=e=>{
+        e.preventDefault();
+        const text=note.value.trim();
+        if(text&&!mic.disabled){api.steer(text);note.value='';stage.textContent='Instruction sent'}
+      };
+      el('stop').onclick=()=>api.stop();
+      el('review').onclick=()=>api.review();
+      api.onProgress(value=>{
+        stage.textContent=value;
+        el('review').textContent=value==='Waiting for approval'?'Review in Axiom':'Open Axiom';
+      });
+      mic.onclick=async()=>{
+        mic.disabled=true;mic.textContent='Listening…';
+        try{
+          const text=await api.dictate();
+          const draft=(note.value+' '+text).trim();
+          if(!text||draft.length>500){stage.textContent='Try a shorter phrase or type it.';return}
+          note.value=draft;note.focus();stage.textContent='Review before sending';
+        }catch{stage.textContent='Speech unavailable. Type instead.'}
+        finally{mic.disabled=false;mic.textContent='Mic'}
+      };
+    </script></body></html>`
   ].join("");
   const display=win?screen.getDisplayMatching(win.getBounds()):screen.getPrimaryDisplay();
   const position=overlayCorners(display.workArea,{width:410,height:146})[0]??{x:display.workArea.x,y:display.workArea.y};
@@ -87,6 +119,7 @@ function assertOverlaySender(event: Electron.IpcMainEvent) {
 }
 
 function stopComputer() {
+  guide.close();
   voice.cancel();
   executionGrants.revokeAll();
   controlEpoch++;
@@ -209,6 +242,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Kernel Axiom", click: () => showWindow() },
+      ...(process.platform==="win32" ? [{label:"Screen guide",click:()=>{showGuide();}}] : []),
       { label: "Stop PC control", click: () => { stopComputer(); showWindow(); } },
       { type: "separator" },
       { label: "Quit", click: () => { quitting = true; app.quit(); } },
@@ -234,6 +268,7 @@ app.on("window-all-closed", () => {
 
 /* ---------- IPC ---------- */
 const IPC_CAPABILITIES = {
+  "screen-guide:open": "screen-guide.open",
   "voice:status": "voice.status", "voice:recognize": "voice.recognize", "voice:cancel": "voice.cancel",
   "embedded:status": "embedded.status", "embedded:install": "embedded.install", "embedded:stop": "embedded.stop",
   "computer:status": "computer.status", "computer:enable": "computer.enable", "computer:stop": "computer.stop", "computer:execute": "computer.execute",
@@ -265,6 +300,23 @@ handle("embedded:install", "embedded.install", async () => {
   return embedded.install();
 });
 handle("embedded:stop", "embedded.stop", () => { embedded.stop(); return embedded.status(); });
+handle("screen-guide:open","screen-guide.open",()=>{
+  if(!win?.isVisible())return false;
+  return showGuide();
+});
+ipcMain.handle("screen-guide:request",guide.request);
+ipcMain.handle("overlay:dictate", async event=>{
+  const focused=()=>guide.owns(event) ? guide.focused() :
+    !!overlayWin && !overlayWin.isDestroyed() && event.sender===overlayWin.webContents &&
+    event.senderFrame===overlayWin.webContents.mainFrame && overlayWin.isFocused() && computer.status().enabled;
+  if(!focused())return "";
+  const result=await voice.recognize();
+  return focused() && result.status==="recognized" && result.confidence>=0.55 ? validateSteeringNote(result.text) ?? "" : "";
+});
+ipcMain.on("computer:review",event=>{
+  assertOverlaySender(event);
+  if(computer.status().enabled)showWindow();
+});
 handle("computer:status", "computer.status", () => computer.status());
 handle("computer:enable", "computer.enable", async () => {
   if (!globalShortcut.isRegistered("Control+Alt+Escape")) throw new Error("Ctrl+Alt+Escape is unavailable. Close the app using that shortcut and restart Axiom.");
@@ -276,6 +328,7 @@ handle("computer:enable", "computer.enable", async () => {
     detail: "Visible app text can be sent to your selected AI provider after approval. Clicks, typing and shortcuts ask first. Press Ctrl+Alt+Escape to stop. Access resets when you close or reload Axiom.",
   });
   if (answer.response !== 1 || epoch !== controlEpoch) return computer.status();
+  guide.close();
   const status = computer.enable();
   showComputerOverlay();
   return status;
@@ -393,5 +446,17 @@ handle("ws:cmd", "process.execute-command", async (event, command: string, runTo
 });
 
 
-handle("tasks:record-event", "tasks.record", (_event, event: unknown) => appendTaskEvent(path.join(userData(), "task-journal"), event));
+handle("tasks:record-event", "tasks.record", (_event, event: unknown) => {
+  if (overlayWin && !overlayWin.isDestroyed() && computer.status().enabled && event && typeof event==="object") {
+    const {kind,state,status}=event as {kind?:string;state?:string;status?:string};
+    // Keep app content and model-supplied labels out of the floating panel.
+    const progress = kind==="task-started" ? "Working" :
+      kind==="task-stopped" ? "Task stopped" : kind==="task-failed" ? "Task needs attention" :
+      kind==="task-finished" ? "Task finished" : kind==="approval" ? "Decision received" :
+      kind==="step" && status==="running" ? "Working on a step" :
+      kind==="status" ? (state==="needs-approval" ? "Waiting for approval" : state==="speaking" ? "Writing a reply" : "Working") : "";
+    if(progress)overlayWin.webContents.send("computer:progress",progress);
+  }
+  return appendTaskEvent(path.join(userData(),"task-journal"),event);
+});
 handle("tasks:read-events", "tasks.read", (_event, taskId: string, limit?: number) => readTaskEvents(path.join(userData(), "task-journal"), taskId, limit));
