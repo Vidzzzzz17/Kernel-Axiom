@@ -87,7 +87,7 @@ export async function runAgent(input: RunAgentInput): Promise<void> {
     else if (current.settings.provider === "demo") await runDemo(current);
     else await runModel(current);
     input.signal.throwIfAborted();
-    if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) {
+    if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed" && row.status!=="declined")) {
       terminal="failed";
       emit({type:"text",delta:"\n\nAn action has an unresolved outcome. No further side effects were permitted. Review its current state before starting another task."});
       emit({type:"status",orb:"error",label:"Action outcome unresolved"});
@@ -478,7 +478,7 @@ async function runModel({ history, prompt, settings, signal, emit, requestApprov
       }
       case "complete_task": {
         if (!activePlan || !execution || !activeTaskId) return "No running planned subtask is assigned.";
-        if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed")) return "A prior action is unresolved. Do not claim completion; call fail_task and report the uncertainty.";
+        if (runId && (await durableLedger.listForRun(runId)).some(row=>row.status!=="completed" && row.status!=="declined")) return "A prior action is unresolved. Do not claim completion; call fail_task and report the uncertainty.";
         if (!s(a["summary"]).trim() || !s(a["verification"]).trim()) return "To complete this subtask, provide a concise result summary and a concrete verification check.";
         if (runId) {
           const assessed=assessRuntimeEvidence(a["verification"],evidence);

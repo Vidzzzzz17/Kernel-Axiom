@@ -63,6 +63,7 @@ test("guide ranks named controls and excludes hidden, disabled and out-of-window
   const button = {name:"Save",type:"ControlType.Button",automationId:"save",x:-80,y:50,enabled:true};
   const controls = [{...button,name:"Save as"},button,{...button,enabled:false},{...button,x:0},{...button,name:""}];
   assert.deepEqual(guideMatches("Where is the save button?",controls,bounds).map(m=>m.control.name),["Save","Save as"]);
+  assert.equal(guideMatches("Where is the Save button?",[{...button,type:"ControlType.Pane"}],bounds).length,1);
   assert.equal(guideMatches("unrelated",controls,bounds).length,0);
   assert.equal(guideMatches("",controls,bounds).length,0);
   assert.equal(sameGuideControl(button,{...button,x:-79}),false);

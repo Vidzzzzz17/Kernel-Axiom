@@ -76,7 +76,7 @@ export function createScreenGuide(script:string, cancelVoice:()=>void) {
       const fresh=await scan(session.app,session.query);
       return token===generation && fresh.some(m=>sameGuideControl(m.control,control));
     };
-    if(!await current())return false;
+    if(!await current() || token!==generation)return false;
     const p=screen.screenToDipPoint({x:control.x,y:control.y});
     const mark=ring=new BrowserWindow({
       x:p.x-32,y:p.y-32,width:64,height:64,frame:false,resizable:false,show:false,
@@ -90,12 +90,12 @@ export function createScreenGuide(script:string, cancelVoice:()=>void) {
     const html='<title>Axiom highlight</title><style>body{margin:7px;border-radius:50%;border:4px solid #3273eb;box-shadow:0 0 0 2px white,0 0 0 5px #3273eb55;height:42px;animation:pulse 1s infinite alternate}@keyframes pulse{to{border-color:#1f48ae;transform:scale(.91)}}</style>';
     try {
       await mark.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html));
-      if(!await current()){finish();return false}
+      if(!await current() || token!==generation){finish();return false}
       mark.showInactive();
       expiry=setTimeout(finish,8000);
       const watch=async()=>{
         try {
-          if(!await current()){finish();return}
+          if(!await current() || token!==generation){finish();return}
           next=setTimeout(watch,450);
         } catch { finish(); }
       };

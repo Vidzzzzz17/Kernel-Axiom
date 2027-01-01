@@ -104,11 +104,12 @@ if ($request.action -eq 'inspect' -or $request.action -eq 'guideInspect') {
     foreach ($key in 'processId','title','left','top','right','bottom') {
       if ($fresh[$key] -ne $target[$key]) { throw 'Window changed while reading controls.' }
     }
-    $visible = @($controls.ToArray() | Where-Object {
+    $visible = @(foreach ($control in $controls.ToArray()) {
       $p = New-Object AxiomInput+POINT
-      $p.X = $_.x
-      $p.Y = $_.y
-      [AxiomInput]::GetAncestor([AxiomInput]::WindowFromPoint($p),2) -eq $handle
+      $p.X = [int]$control.x
+      $p.Y = [int]$control.y
+      $hit = [AxiomInput]::GetAncestor([AxiomInput]::WindowFromPoint($p),2)
+      if ($hit.ToInt64() -eq $handle.ToInt64()) { $control }
     })
     @{ target=$fresh; controls=$visible } | ConvertTo-Json -Depth 5 -Compress
     return

@@ -110,16 +110,27 @@ const { spawn } = require('node:child_process');
     try {
       await guide.getByLabel("Window to guide").selectOption({label:"Axiom Automation Fixture"});
       await guide.getByLabel("Find a control").fill("Where is the Fixture click button?");
-      const ringReady=app.waitForEvent("window",{timeout:12000});
+      await app.evaluate(({BrowserWindow,screen})=>{
+        const panel=BrowserWindow.getAllWindows().find(w=>w.getTitle().includes("Screen guide"));
+        if(!panel)throw Error("Guide window missing");
+        const area=screen.getPrimaryDisplay().workArea;
+        panel.setPosition(area.x+area.width-panel.getBounds().width,area.y);
+      });
       await guide.getByRole("button",{name:"Find",exact:true}).click();
-      const ring=await ringReady;
+      await guide.getByText(/Highlighted\.|No visible match\.|The target moved|refresh the list/).waitFor();
+      if(!(await guide.getByText("Highlighted.",{exact:false}).isVisible())){
+        await guide.getByLabel("Find a control").fill("Fixture");
+        await guide.getByRole("button",{name:"Find",exact:true}).click();
+        await guide.getByText(/Select a match|Highlighted\.|No visible match\.|The target moved|refresh the list/).waitFor();
+        throw Error("Unable to point to fixture by label and role");
+      }
       await guide.getByText("Highlighted.",{exact:false}).waitFor();
       const shown=await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().some(w=>w.getTitle()==="Axiom highlight"&&w.isVisible()&&!w.isFocusable()));
       if(!shown || await page.evaluate(async()=>(await window.kernel.computer.status()).enabled))throw Error("Guide must point without enabling input");
       await guide.getByLabel("Find a control").fill("No subject here");
       await guide.getByRole("button",{name:"Find",exact:true}).click();
       await guide.getByText("No visible match.",{exact:false}).waitFor();
-      if(!ring.isClosed())throw Error("Changing search left a stale pointer");
+      if(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().some(w=>w.getTitle()==="Axiom highlight")))throw Error("Changing search left a stale pointer");
       await guide.getByLabel("Close guide").click();
       console.log("PASS: local guide found a live fixture control, showed and cleared a non-focusable highlight with PC input disabled.");
     }catch(error){
